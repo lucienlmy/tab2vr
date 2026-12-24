@@ -115,3 +115,24 @@ test('a glow does not take in a point that is not a number, and the points besid
   expect([['0', '0', '0', '0'], ['0', '0.5', '0.5', '1']]).toContainEqual(out.slice(0, 4));
   expect(out.slice(4)).toEqual(['0.25', '3', '0.5', '1']);
 });
+
+for (const three of ['three', 'three-r150']) {
+  test(`${three}: what a river shows is as deep below it for both eyes, though the page draws it once`, async ({ page }) => {
+    await page.addInitScript({ path: 'dist/test/emulator.js' });
+    await page.addInitScript({ path: 'dist/tab2vr.user.js' });
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.goto(`/?three=${three}&mode=hdr&river=on`);
+    await expect.poll(() => frames(page)).toBeGreaterThan(5);
+    await page.evaluate(() => { (window.__xrDevice as unknown as { ipd: number }).ipd = 0.3; }); // to see it better
+    await enterVr(page);
+    await page.waitForTimeout(500);
+    const shown = await eyes(page, 'magenta'), there = await eyes(page, 'cyan');
+    expect(Math.min(shown.left.count, shown.right.count, there.left.count, there.right.count)).toBeGreaterThan(100);
+    const apart = there.left.x - there.right.x;
+    expect(apart, 'stereo').toBeGreaterThan(0.02);
+    expect(Math.abs(shown.left.x - shown.right.x - apart), 'as far away as what is really there').toBeLessThan(0.005);
+    expect(Math.abs(shown.left.y - shown.right.y)).toBeLessThan(0.004);
+    expect(errors).toEqual([]);
+  });
+}

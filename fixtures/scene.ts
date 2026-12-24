@@ -321,6 +321,46 @@ if (mode === 'hdr' || mode === 'water') {
   }
 }
 
+// A river (?mode=hdr&river=on) shows what stands above it: a magenta box that is only in the reflection. A cyan one is as deep below the water, beside it.
+let river: { water: THREE.Mesh; box: THREE.Mesh; twin: THREE.Mesh; mirror: THREE.Matrix4 } | null = null;
+if (hdr && params.get('river') === 'on') {
+  const mirror = new THREE.Matrix4(), water = new THREE.Mesh(new THREE.PlaneGeometry(40, 40), new THREE.ShaderMaterial({
+    uniforms: { shown: { value: hdr.reflection.texture }, mirror: { value: mirror } },
+    vertexShader: 'uniform mat4 mirror; varying vec4 at; void main() { vec4 p = modelMatrix * vec4(position, 1.0); at = mirror * p; gl_Position = projectionMatrix * viewMatrix * p; }',
+    fragmentShader: 'uniform sampler2D shown; varying vec4 at; void main() { gl_FragColor = vec4(texture2D(shown, at.xy / at.w * 0.5 + 0.5).rgb, 1.0); }',
+  }));
+  water.rotation.x = -Math.PI / 2;
+  const plain = (color: number, x: number, y: number) => {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.5, 0.1), new THREE.MeshBasicMaterial({ color }));
+    m.position.set(x, y, -1);
+    scene.add(m);
+    return m;
+  };
+  river = { water, box: plain(0xff00ff, -0.5, 0.8), twin: plain(0x00ffff, 0.5, -0.8), mirror };
+  (river.twin.material as THREE.Material).depthTest = false;
+  (river.twin.material as THREE.Material).transparent = true; // after the water
+  scene.add(water);
+}
+function reflect(): void {
+  const { below, reflection } = hdr!, { water, box, twin, mirror } = river!, ahead = camera.getWorldDirection(new THREE.Vector3());
+  camera.updateMatrixWorld();
+  below.position.setFromMatrixPosition(camera.matrixWorld);
+  below.position.y *= -1;
+  below.up.set(0, 1, 0).applyQuaternion(camera.quaternion);
+  below.up.y *= -1;
+  ahead.y *= -1;
+  below.lookAt(ahead.add(below.position));
+  below.updateMatrixWorld();
+  below.projectionMatrix.copy(camera.projectionMatrix);
+  mirror.copy(below.matrixWorld).invert().premultiply(below.projectionMatrix);
+  water.visible = twin.visible = false;
+  box.visible = true;
+  renderer.setRenderTarget(reflection);
+  renderer.render(scene, below);
+  water.visible = twin.visible = true;
+  box.visible = false;
+}
+
 // Cyan while the page's camera sees something red straight ahead: known from a picture of the scene drawn before the frame.
 let before: THREE.WebGLRenderTarget | null = null;
 const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.6, 0.6), new THREE.ShaderMaterial({
@@ -845,8 +885,11 @@ function frame(time = 0): void {
       below.updateMatrixWorld();
       Object.assign(state, { ahead, mirror: way.toArray(), mirrorLens: below.projectionMatrix.elements.slice(), lens: camera.projectionMatrix.elements.slice() });
     }
-    renderer.setRenderTarget(hdr.reflection);
-    renderer.render(scene, hdr.below);
+    if (river) reflect();
+    else {
+      renderer.setRenderTarget(hdr.reflection);
+      renderer.render(scene, hdr.below);
+    }
     renderer.setRenderTarget(hdr.world);
     renderer.render(scene, camera);
     renderer.setRenderTarget(null);

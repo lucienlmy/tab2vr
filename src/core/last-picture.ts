@@ -712,20 +712,21 @@ export class LastPicture {
     camera.layers.mask = layers;
     const values = uniforms.map(({ uniform }) => uniform.value), unshift = shift && shifted(camera, shift);
     const others = shows.map(({ uniform }) => uniform.value), moved: Array<{ uniform: Uniform; own: unknown }> = [];
-    for (const { uniform, value, places } of shows) {
-      const seen = uniform.value = places === null ? value : this.asSeen(value);
-      for (const { uniform: at, second } of (seen !== value && places) || []) { const to = second(); if (to) { moved.push({ uniform: at, own: at.value }); at.value = to; } }
-    }
+    for (const { uniform, value } of shows) uniform.value = this.asSeen(value);
     const blur = !camera.isPerspectiveCamera && worn.some(([, m]) => [m].flat().some((one) => this.blurs.has(one, this.to)));
     if (blur) this.blurring?.(true);
     for (const { uniform, value, live } of uniforms) uniform.value = live ? live(this.camera, this.eye) : this.asSeen(value);
     if (blur) this.blurring?.(false);
     if (this.told.size && this.heads) for (const { value } of [...uniforms, ...shows]) if (this.told.has(value as Texture)) this.heads.blur.notice(value as Texture, this.heads.ways(this.eye), this.asSeen(value) as Texture);
     if (blur) for (const [uniform, texture] of this.steady(uniforms, this.eye)) uniform.value = texture;
+    for (const { uniform, value, places } of shows) {
+      if (places === null) uniform.value = value;
+      else if (places && uniform.value !== value) for (const { uniform: at, second } of places) { const to = second(); if (to) { moved.push({ uniform: at, own: at.value }); at.value = to; } }
+    }
     try { this.renderer.render(...args); } finally {
+      for (const { uniform, own } of moved.reverse()) uniform.value = own;
       uniforms.forEach(({ uniform }, i) => { uniform.value = values[i]; });
       shows.forEach(({ uniform }, i) => { uniform.value = others[i]; });
-      for (const { uniform, own } of moved.reverse()) uniform.value = own;
       unshift?.();
       for (const o of seen ?? []) o.visible = false;
       for (const o of hide ?? []) o.visible = true;
