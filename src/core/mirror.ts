@@ -1,0 +1,120 @@
+// Still water and wet floors: the page draws its world from below them first, and that picture lies on them. Drawn from one eye only it would be
+// flat for the two of them, like a sticker on the water. This works out where that camera is for the other eye, and what the water has to know then.
+import type { Matrix4, Object3D } from 'three';
+import type { Material, Mesh, PerspectiveCamera } from './three';
+import { reflectsBelow } from './passes';
+
+interface Uniform { value: unknown }
+/** What the page has drawn for the first eye. */
+interface Pose { world: Matrix4; lens: Matrix4 }
+
+const poseOf = ({ matrixWorld, projectionMatrix }: PerspectiveCamera): Pose => ({ world: matrixWorld.clone(), lens: projectionMatrix.clone() });
+const close = (a: ArrayLike<number>, b: ArrayLike<number>, by: number): boolean => { for (let i = 0; i < a.length; i++) if (Math.abs(a[i]! - b[i]!) > by * Math.max(1, Math.abs(b[i]!))) return false; return true; };
+const viewOf = ({ world, lens }: Pose): Matrix4 => lens.clone().multiply(world.clone().invert());
+
+/** The other side of the surface in the middle between the two cameras. */
+function across(player: Matrix4, below: Matrix4): Matrix4 {
+  const out = player.clone().identity();
+  out.elements[5] = -1;
+  out.elements[13] = player.elements[13]! + below.elements[13]!;
+  return out;
+}
+
+/** What turns the mirrored player into the page's camera: a mirrored one has its left and right the wrong way round. */
+const flipOf = (player: Matrix4, below: Matrix4): Matrix4 => across(player, below).multiply(player).invert().multiply(below);
+
+/** The camera is upside down, as if one stood on his head below the water: no map is drawn like that. It also tells where he looks straight ahead. */
+function isUpsideDown(player: Matrix4, below: Matrix4): boolean {
+  if (player.elements[13]! - below.elements[13]! < 0.05) return false;
+  const flip = flipOf(player, below), e = flip.elements;
+  return close(e, flip.clone().identity().elements.map((v, i) => (i ? v : -1)), 0.005);
+}
+
+/** The lens of the page's camera for the other eye. Many pages cut off at the surface with it: that has to be the same surface from there. */
+function lensFor(page: Pose, first: Matrix4, second: Matrix4, world: Matrix4): Matrix4 {
+  const p = page.lens.elements, f = first.elements, rest = [0, 1, 3, 4, 5, 7, 8, 9, 11, 12, 13, 15];
+  if (!rest.every((i) => Math.abs(p[i]! - f[i]!) < 1e-5)) return page.lens.clone(); // a lens of its own
+  const out = second.clone(), o = out.elements;
+  if ([2, 6, 10, 14].every((i) => Math.abs(p[i]! - f[i]!) < 1e-5 * Math.max(1, Math.abs(f[i]!)))) return out;
+  // The near plane is the third row and the fourth together. From the page's camera into the world, and from there to the new one.
+  const plane = [0, 1, 2, 3].map((i) => p[2 + i * 4]! + p[3 + i * 4]!), by = page.world.clone().invert().multiply(world).elements;
+  const cut = [0, 1, 2, 3].map((c) => plane.reduce((sum, v, r) => sum + v * by[c * 4 + r]!, 0));
+  // As far as before in the far corner of the view.
+  const corner = [(Math.sign(cut[0]!) + o[8]!) / o[0]!, (Math.sign(cut[1]!) + o[9]!) / o[5]!, -1, (1 + f[10]!) / f[14]!], k = 2 / cut.reduce((sum, v, i) => sum + v * corner[i]!, 0);
+  for (let i = 0; i < 4; i++) o[2 + i * 4] = cut[i]! * k - o[3 + i * 4]!;
+  return out;
+}
+
+/** One camera of the page below its water, and what it has drawn last. */
+export class Mirror {
+  private page!: Pose;
+  private player!: Pose;
+  /** Its picture for the other eye, as numbers for the water: null, there is none yet. */
+  private views: { first: Matrix4; second: Matrix4 } | null = null;
+
+  constructor(readonly camera: PerspectiveCamera) {}
+
+  /** The page is about to draw with it. */
+  note(player: PerspectiveCamera): void { this.page = poseOf(this.camera); this.player = poseOf(player); }
+
+  /** `draw` runs with the camera where it is for the other eye: `player` is there already. */
+  during(player: PerspectiveCamera, draw: () => void): void {
+    const { camera: c, page } = this, still = c as unknown as Record<string, unknown>, flip = flipOf(this.player.world, page.world);
+    // The water is where it was, also when the other eye is higher than the first one.
+    const world = across(this.player.world, page.world).multiply(player.matrixWorld).multiply(flip), lens = lensFor(page, this.player.lens, player.projectionMatrix, world);
+    const own = [c.matrix, c.matrixWorld, c.matrixWorldInverse, c.projectionMatrix, c.projectionMatrixInverse].map((m) => [m, m.clone()] as const), place = [c.position.clone(), c.quaternion.clone(), c.scale.clone()] as const;
+    const asks = ['matrixAutoUpdate', 'matrixWorldAutoUpdate'].filter((k) => still[k] === true);
+    for (const k of asks) still[k] = false;
+    c.matrixWorld.copy(world);
+    c.matrix.copy(world);
+    if (c.parent) c.matrix.premultiply(c.parent.matrixWorld.clone().invert());
+    c.matrix.decompose(c.position, c.quaternion, c.scale);
+    c.matrixWorldInverse.copy(world).invert();
+    c.projectionMatrix.copy(lens);
+    c.projectionMatrixInverse.copy(lens).invert();
+    try { draw(); this.views = { first: viewOf(page), second: viewOf({ world, lens }) }; } finally {
+      for (const [m, was] of own) m.copy(was);
+      c.position.copy(place[0]); c.quaternion.copy(place[1]); c.scale.copy(place[2]);
+      for (const k of asks) still[k] = true;
+    }
+  }
+
+  /** Which of the water's numbers say where a point of it is in the picture, and how to make them for the other eye. Null: nobody can tell. */
+  numbersOf(material: Material, water: Mesh): Array<{ uniform: Uniform; second: () => Matrix4 | null }> | null {
+    const all = Object.values((material as Material & { uniforms?: Record<string, Uniform> }).uniforms ?? {}).filter((u) => (u.value as { isMatrix4?: boolean } | null)?.isMatrix4);
+    const view = viewOf(this.page), half = view.clone().set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1);
+    const ways = [null, half].flatMap((before) => [null, water.matrixWorld].map((after) => (v: Matrix4) => { const m = before ? before.clone().multiply(v) : v.clone(); return after ? m.multiply(after) : m; }));
+    const found = all.flatMap((uniform) => {
+      const way = ways.find((w) => close((uniform.value as Matrix4).elements, w(view).elements, 1e-4));
+      return way ? [{ uniform, second: () => this.views && way(this.views.second) }] : [];
+    });
+    return found.length || !all.length ? found : null;
+  }
+}
+
+/** The cameras of a page that draw what its water shows. */
+export class Mirrors {
+  private readonly known = new WeakMap<object, Mirror>();
+
+  /** The page draws its world with this camera, and `player` is where the first eye is. */
+  of(camera: PerspectiveCamera, player: PerspectiveCamera): Mirror | null {
+    let own = this.known.get(camera);
+    if (!own && (reflectsBelow(camera, player) || isUpsideDown(player.matrixWorld, camera.matrixWorld))) this.known.set(camera, (own = new Mirror(camera)));
+    own?.note(player);
+    return own ?? null;
+  }
+}
+
+/** Where the page can tell its world that this draw is for the reflection alone. Bare numbers: anything else is the same object all the time. */
+export function switchesIn(world: Object3D): Uniform[] {
+  const found = new Set<Uniform>(), seen = new Set<Material>();
+  world.traverse((o) => {
+    const { material } = o as Mesh;
+    for (const m of (material ? [material].flat() : []) as Array<Material & { uniforms?: Record<string, Uniform> }>) {
+      if (seen.has(m)) continue;
+      seen.add(m);
+      for (const u of Object.values(m.uniforms ?? {})) if (u && (typeof u.value === 'number' || typeof u.value === 'boolean')) found.add(u);
+    }
+  });
+  return [...found];
+}

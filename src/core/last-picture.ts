@@ -4,6 +4,7 @@
 import { ownDepth, turnDepth, type OwnDepth } from './reversed-depth';
 import type { Matrix4, Texture, Vector3 } from 'three';
 import type { HeadBlur, Ways } from './head-blur';
+import { type Mirror, Mirrors, switchesIn } from './mirror';
 import { Poses } from './poses';
 import type { Material, Mesh, Object3D, PerspectiveCamera, Scene, WebGLRenderer, WebGLRenderTarget } from './three';
 
@@ -55,13 +56,15 @@ interface Call {
   side: boolean;
   uniforms: Kept[];
   /** Things in front of the player's camera that show a picture of the page's: a wet window with what is behind it. Which picture that was. */
-  shows: Array<{ uniform: Uniform; value: unknown }>;
+  shows: Array<{ uniform: Uniform; value: unknown; /** where a point of the water is in that picture */ places?: ReturnType<Mirror['numbersOf']> }>;
   /** By how much of a pixel the page has moved its picture, another way in each frame: it finds smooth edges like that. In numbers of its projection. */
   shift: readonly [number, number] | null;
   /** The world from a camera that is not the player's: a reflection, a map, a screen on a wall. */
   apart: boolean;
   /** The page has turned the depth round for this draw. Its later steps read distances from that. */
   depth: OwnDepth | null;
+  /** … and that one is a mirror on the ground, seen from where the player's camera is. */
+  mirror: Mirror | null;
 }
 
 /** What pages give their world for one draw only: other air under the water, another sky in a reflection. */
@@ -330,9 +333,14 @@ export class LastPicture {
   /** How the page has left the buffers that are drawn to again. */
   private readonly turned = new Map<WebGLRenderTarget, Part['own']>();
   private readonly poses = new Poses();
-  private readonly windows = new WeakMap<object, { left: number; uniforms: Uniform[]; common: Uniform[] }>();
+  private readonly windows = new WeakMap<object, { left: number; uniforms: Array<{ uniform: Uniform; material: Material; mesh: Mesh }>; common: Uniform[] }>();
   private range: Range = [0, 1];
   private setRange: ((...range: Range) => void) | null = null;
+  private readonly mirrors = new Mirrors();
+  /** Buffers with what the water shows, and those of them that something in the world shows in a way that is understood: the second eye gets its own. */
+  private readonly waters = new Map<WebGLRenderTarget, Mirror>();
+  private readonly wet = new Set<WebGLRenderTarget>();
+  private readonly switches = new WeakMap<object, { left: number; uniforms: Uniform[] }>();
   private readonly restore: () => void;
 
   /** `drawing`: the renderer is in the middle of a draw, and clears for itself. */
@@ -413,7 +421,19 @@ export class LastPicture {
     if (!this.playing) this.now = null;
     if (this.playing || !this.noted) return;
     if (this.always && (args[0] as Scene).isScene) { this.poses.find(args[0]); this.poses.draws(); }
-    this.noted.push(this.now = this.call(args, [], follows, side));
+    const call = this.call(args, [], follows, side);
+    this.noted.push(this.now = call);
+    if (this.always && call.apart && call.target && isFlat(call.target)) this.aside(() => this.noteMirror(call, call.target!));
+  }
+
+  private noteMirror(call: Call, target: WebGLRenderTarget): void {
+    const [world, camera] = call.args as unknown as [Scene, PerspectiveCamera];
+    if (!camera.parent && camera.matrixWorldAutoUpdate !== false) camera.updateMatrixWorld(); // three.js is about to do it
+    if (!(call.mirror = this.mirrors.of(camera, this.camera))) return;
+    this.waters.set(target, call.mirror);
+    let known = this.switches.get(world);
+    if (!known || !known.left--) this.switches.set(world, (known = { left: LOOK, uniforms: switchesIn(world).filter(settable) }));
+    call.uniforms = known.uniforms.map((uniform) => ({ uniform, value: uniform.value, live: null }));
   }
 
   /** The page copies the screen into a picture of its own. In the middle of a draw that is part of it, and comes again with it. */
@@ -424,6 +444,7 @@ export class LastPicture {
   /** The page's frame is over. `drawn`: with a picture. */
   end(drawn: boolean): void {
     if (drawn && this.noted) this.calls = this.noted;
+    for (const c of this.noted ?? []) if (c.mirror) c.uniforms = c.uniforms.filter(({ uniform, value }) => uniform.value !== value);
     const roots = new Set<Object3D>();
     for (const { scene, args } of this.noted ?? []) if (scene) {
       const root = rootOf(args![0]);
@@ -445,6 +466,10 @@ export class LastPicture {
     try {
       const done = this.finished();
       if (apart) {
+        for (const t of this.wet) {
+          if (!this.twins.has(t)) this.twins.set(t, null);
+          for (const c of this.calls) if (c.target === t) done.delete(c);
+        }
         const of = (v: unknown): WebGLRenderTarget | undefined => this.owners.get(v as object);
         for (const t of memories(this.calls, of)) if (!this.twins.has(t) && !this.common.has(t)) this.twins.set(t, null);
         this.moves = new Set();
@@ -474,7 +499,7 @@ export class LastPicture {
         this.set(c);
         this.now = apart ? c : null; // else the page has gone on since
         const again = () => this.redo(c), draw = c.args && this.steps ? () => { this.steps!(c.args![0], c.args![1] as PerspectiveCamera, c.target, again); } : again;
-        if (c.follows) stand(c.args![1] as PerspectiveCamera, draw); else draw();
+        if (c.follows) stand(c.args![1] as PerspectiveCamera, draw); else if (apart && c.mirror && this.wet.has(c.target!)) c.mirror.during(this.camera, draw); else draw();
       }
     } finally {
       this.playing = this.apart = false;
@@ -632,6 +657,8 @@ export class LastPicture {
   }
 
   private forget(target: WebGLRenderTarget): void {
+    this.wet.delete(target);
+    this.waters.delete(target);
     this.twins.get(target)?.twin.dispose();
     this.twins.delete(target);
   }
@@ -684,8 +711,11 @@ export class LastPicture {
     for (const { m, material } of changed) m.material = material;
     camera.layers.mask = layers;
     const values = uniforms.map(({ uniform }) => uniform.value), unshift = shift && shifted(camera, shift);
-    const others = shows.map(({ uniform }) => uniform.value);
-    for (const { uniform, value } of shows) uniform.value = this.asSeen(value);
+    const others = shows.map(({ uniform }) => uniform.value), moved: Array<{ uniform: Uniform; own: unknown }> = [];
+    for (const { uniform, value, places } of shows) {
+      const seen = uniform.value = places === null ? value : this.asSeen(value);
+      for (const { uniform: at, second } of (seen !== value && places) || []) { const to = second(); if (to) { moved.push({ uniform: at, own: at.value }); at.value = to; } }
+    }
     const blur = !camera.isPerspectiveCamera && worn.some(([, m]) => [m].flat().some((one) => this.blurs.has(one, this.to)));
     if (blur) this.blurring?.(true);
     for (const { uniform, value, live } of uniforms) uniform.value = live ? live(this.camera, this.eye) : this.asSeen(value);
@@ -695,6 +725,7 @@ export class LastPicture {
     try { this.renderer.render(...args); } finally {
       uniforms.forEach(({ uniform }, i) => { uniform.value = values[i]; });
       shows.forEach(({ uniform }, i) => { uniform.value = others[i]; });
+      for (const { uniform, own } of moved.reverse()) uniform.value = own;
       unshift?.();
       for (const o of seen ?? []) o.visible = false;
       for (const o of hide ?? []) o.visible = true;
@@ -719,7 +750,7 @@ export class LastPicture {
     const color: Color = { r: 0, g: 0, b: 0, alpha: r.getClearAlpha() };
     r.getClearColor({ copy: ({ r, g, b }: Color) => Object.assign(color, { r, g, b }) } as never);
     return {
-      side, apart: !!camera?.isPerspectiveCamera && !follows && !side && camera !== this.camera && !!scene?.isScene,
+      side, mirror: null, apart: !!camera?.isPerspectiveCamera && !follows && !side && camera !== this.camera && !!scene?.isScene,
       shift: camera === this.camera && this.middle ? shiftFrom(this.middle(), camera!) : null,
       args, clear, blit: null, copy: null, depth: ownDepth(r, camera), follows, target, part: target && isFlat(target) && target !== this.screen?.() ? this.partOf(target) : null, face: r.getActiveCubeFace(), level: r.getActiveMipmapLevel(), color,
       state: some(own, 'outputColorSpace' in own ? NEW_STATE : STATE), range: this.range,
@@ -737,19 +768,28 @@ export class LastPicture {
   private shownIn(object: Object3D): Call['shows'] {
     let known = this.windows.get(object);
     if (!known || !known.left--) {
-      const uniforms = new Set<Uniform>(), seen = new Set<Material>(), once = new Set<Uniform>(), common = new Set<Uniform>();
+      const uniforms = new Map<Uniform, { uniform: Uniform; material: Material; mesh: Mesh }>(), seen = new Set<Material>(), once = new Set<Uniform>(), common = new Set<Uniform>();
       object.traverse((o) => {
         const { material } = o as Mesh;
         for (const m of (material ? [material].flat() : []) as WithUniforms[]) {
           if (seen.has(m)) continue;
           seen.add(m);
-          for (const u of givenTo(m, this.renderer)) if (this.owners.has(u.value as object) && settable(u)) uniforms.add(u);
+          for (const u of givenTo(m, this.renderer)) if (this.owners.has(u.value as object) && settable(u)) uniforms.set(u, { uniform: u, material: m, mesh: o as Mesh });
           for (const u of plainOf(m, this.renderer)) if (once.has(u)) common.add(u); else once.add(u);
         }
       });
-      this.windows.set(object, (known = { left: LOOK, uniforms: [...uniforms], common: [...common].filter(settable) }));
+      this.windows.set(object, (known = { left: LOOK, uniforms: [...uniforms.values()], common: [...common].filter(settable) }));
     }
-    return [...(this.always ? known.uniforms : []), ...known.common].map((uniform) => ({ uniform, value: uniform.value }));
+    const shows: Call['shows'] = known.common.map((uniform) => ({ uniform, value: uniform.value }));
+    if (this.always) for (const { uniform, material, mesh } of known.uniforms) {
+      const { value } = uniform, target = this.owners.get(value as object), mirror = target && this.waters.get(target);
+      if (!mirror) { shows.push({ uniform, value }); continue; }
+      let places: ReturnType<Mirror['numbersOf']> = null; // null: each eye would look for it in the wrong place
+      this.aside(() => { places = mirror.numbersOf(material, mesh); });
+      if (places) this.wet.add(target!);
+      shows.push({ uniform, value, places });
+    }
+    return shows;
   }
 
   private turnBack(): void { for (const [to, own] of this.turned) turn(to, own); }
