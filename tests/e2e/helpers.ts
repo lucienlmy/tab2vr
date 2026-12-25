@@ -137,3 +137,16 @@ export async function expectReadyMenu(page: Page): Promise<void> {
   expect(made.filter((s) => /\.prepare/.test(s)).length, 'made in the first frame').toBeGreaterThan(0);
   expect(made.filter((s) => !/\.prepare/.test(s))).toEqual([]);
 }
+
+/** A screen with 72 frames in a second, by the clock of its frames: however slow the computer of the test is. */
+export async function screenWith72(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    let id = 0, time = 1000;
+    performance.now = () => time;
+    const asked = new Map<number, FrameRequestCallback>();
+    window.requestAnimationFrame = (cb) => { asked.set(++id, cb); return id; };
+    window.cancelAnimationFrame = (n) => { asked.delete(n); };
+    const beat = () => { time += 1000 / 72; const all = [...asked.values()]; asked.clear(); for (const cb of all) cb(time); setTimeout(beat, 10); };
+    setTimeout(beat, 10);
+  });
+}

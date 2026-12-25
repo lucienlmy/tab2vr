@@ -2200,7 +2200,7 @@ export class Tab2VR {
       const look = this.lookStick(hands.right);
       if (this.stickLook?.options.keepsBack && !this.own) look.y = 0; // that way it goes up and down
       this.stickLook?.poll(look, now());
-      const shown = vr.frame(pose, () => this.frames.flush(time), () => {
+      const shown = vr.frame(pose, () => { const told = this.toldTime = this.ownLimit.next(time); return told === null ? 0 : this.inOwnTime(told, () => this.frames.flush(told)); }, () => {
         const over: GpuOver[] = [];
         if (pose) this.ui.draw<GpuScreen>({
           owner: vr.device, from: vr.device, make: () => new GpuScreen(win.document, vr.device),
@@ -2212,7 +2212,8 @@ export class Tab2VR {
       });
       if (shown !== 'nothing') this.stats[shown]++;
       if (shown === 'main') frameStats.fresh();
-      this.idleFrames = vr.ran ? 0 : this.idleFrames + 1;
+      this.ownLimit.done(time, vr.ran > 0, shown === 'main');
+      this.idleFrames = vr.ran || this.toldTime === null ? 0 : this.idleFrames + 1;
       if (this.idleFrames === 120) this.log.info('the page has stopped drawing frames: it is loading');
       if (frameStats.frames === 1) this.log.info('first frame drawn');
     } catch (e) {
@@ -2253,12 +2254,14 @@ export class Tab2VR {
   /** The page's own frame. Returns how many of its callbacks ran. */
   private runPage(v: View, time: number): number {
     const page = <T>(run: () => T): T => (this.quiet ? this.quiet.page(run) : run());
-    if (this.ownLimit.active) {
-      // Pages that go by `performance.now()` get the same time from it.
-      const from = this.win.performance.now();
-      return withClock(this.win, (now) => time + now - from, () => this.runOnce(v, time, page));
-    }
-    return this.runOnce(v, time, page);
+    return this.inOwnTime(time, () => this.runOnce(v, time, page));
+  }
+
+  /** Pages with a limit of their own that go by `performance.now()` get the time they are told from that, too. */
+  private inOwnTime(time: number, run: () => number): number {
+    if (!this.ownLimit.active) return run();
+    const from = this.win.performance.now();
+    return withClock(this.win, (now) => time + now - from, run);
   }
 
   private runOnce(v: View, time: number, page: <T>(run: () => T) => T): number {

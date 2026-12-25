@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { enterVr, eyes, frames, xrFrames } from './helpers';
+import { enterVr, eyes, frames, xrFrames, screenWith72 } from './helpers';
 
 // Pages that keep to fewer frames than the headset shows, or stop drawing for a while.
 interface Box { position: { x: number } }
@@ -151,16 +151,7 @@ for (const [three, mode] of [['three', 'raf'], ['three-r150', 'raf'], ['three-r1
 
 for (const [three, mode] of [['three', 'raf'], ['three-r150', 'raf'], ['three-r128', 'raf'], ['three', 'composer']] as const) for (const limit of [60, 0]) test(`${three}, ${mode}: ${limit ? 'a page that keeps to 60 pictures a second shows 60, and not every other frame' : 'a page without a limit gets every frame'} of a headset with 72`, async ({ page }) => {
   test.setTimeout(150_000);
-  // A screen with 72, by the clock of its frames: however slow the computer of the test is.
-  await page.addInitScript(() => {
-    let id = 0, time = 1000;
-    performance.now = () => time;
-    const asked = new Map<number, FrameRequestCallback>();
-    window.requestAnimationFrame = (cb) => { asked.set(++id, cb); return id; };
-    window.cancelAnimationFrame = (n) => { asked.delete(n); };
-    const beat = () => { time += 1000 / 72; const all = [...asked.values()]; asked.clear(); for (const cb of all) cb(time); setTimeout(beat, 10); };
-    setTimeout(beat, 10);
-  });
+  await screenWith72(page);
   await page.addInitScript({ path: 'dist/test/emulator.js' });
   await page.addInitScript({ path: 'dist/tab2vr.user.js' });
   await page.goto(`/?three=${three}&mode=${mode}&matrices=ahead&every=${limit ? 1000 / limit : 0}`);

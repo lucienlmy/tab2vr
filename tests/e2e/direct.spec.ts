@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { aimAt, button, enterVr, eyes, frames, pull, xrFrames } from './helpers';
+import { aimAt, button, enterVr, eyes, frames, pull, screenWith72, xrFrames } from './helpers';
 
 // Pages that draw with WebGPU themselves. On the processor: works on any machine, slowly.
 test.use({ launchOptions: { args: ['--enable-unsafe-webgpu', '--enable-features=Vulkan', '--use-webgpu-adapter=swiftshader', '--use-vulkan=swiftshader', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] } });
@@ -276,3 +276,17 @@ for (const query of ['swim', 'swim&zup']) {
     expect(errors).toEqual([]);
   });
 }
+
+test('a page that keeps to 60 pictures a second shows 60 of them in a headset with 72', async ({ page }) => {
+  test.setTimeout(200_000);
+  await screenWith72(page);
+  const errors = await open(page, 'limit=60');
+  await enterVr(page);
+  await expect.poll(() => xrFrames(page), { timeout: 120_000 }).toBeGreaterThan(420);
+  const from = (await report(page)).passes, at = await xrFrames(page);
+  await expect.poll(() => xrFrames(page), { timeout: 60_000 }).toBeGreaterThan(at + 140);
+  const to = (await report(page)).passes, main = to['main']! - from['main']!, all = main + to['repeated']! - from['repeated']!;
+  expect(main / all, 'part of the frames with a new picture').toBeGreaterThan(0.8);
+  expect(main / all).toBeLessThan(0.87);
+  expect(errors).toEqual([]);
+});
