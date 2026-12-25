@@ -19,7 +19,7 @@ import { FlatWorld, openingOf } from './flat-world';
 import { FrameSteps } from './frame-steps';
 import { GameFrame } from './game-frame';
 import { Film, findUniform, needsFilm, type PageQuad } from './film';
-import { GpuClock } from './gpu-clock';
+import { GpuClock, watchSubmits } from './gpu-clock';
 import { GpuTimer } from './gpu-timer';
 import { usualPlace } from './gpu-camera';
 import { placeOf, WorldUp } from './world-up';
@@ -424,6 +424,7 @@ export class Tab2VR {
       new HoldButton('left', 5, 1500, () => this.exit()),
       new HoldButton('right', 3, 800, () => this.panel.toggleSettings(), () => !!this.help?.ring.open),
     ];
+    watchSubmits(win);
     this.devices = new GpuDevices(win, this.log);
     if (this.profile?.scripts) patchPageScripts(win, this.profile.scripts, this.log);
     if (this.profile?.picturesNear) keepPicturesNear(win, this.profile.picturesNear);
@@ -1167,7 +1168,7 @@ export class Tab2VR {
     };
     const stats = this.frameStats = new FrameStats();
     const card = (ms: number, menu: boolean, after = 0) => { stats.card(ms, menu); if ((!menu || this.played) && this.detail) { this.detail.script = stats.js; this.detail.card(ms, after); } if (!v.gpu) this.sharpen(v, ms); };
-    this.timer = v.gpu ? new GpuClock(v.gpu.backend.device as unknown as GPUDevice, card) : new GpuTimer(v.renderer.getContext() as WebGL2RenderingContext, card);
+    this.timer = v.gpu ? new GpuClock(this.win, v.gpu.backend.device as unknown as GPUDevice, card) : new GpuTimer(v.renderer.getContext() as WebGL2RenderingContext, card);
     this.idleFrames = 0;
     this.shadersDue = null;
     this.failing = null;
