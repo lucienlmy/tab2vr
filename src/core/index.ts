@@ -77,6 +77,7 @@ import { findProfile } from './profile';
 import { Rig } from './rig';
 import { holdMoved, SkippedFrame, withCameraAt } from './skipped-frame';
 import { EvenSteps, updateWorld } from './even-steps';
+import { OwnLimit, STEP } from './own-limit';
 import { bindSession, EndListeners, Entry, ENTRY_LIMITS, keepSize, sessionOptions, stopLateStart, takeXrLoop, type XrInfo } from './session';
 import { clearSettings, loadSettings, saveSettings, type Settings } from './settings';
 import { ShaderPatches } from './shader-patches';
@@ -352,6 +353,11 @@ export class Tab2VR {
   private mainDrawn = false;
   private readonly skippedFrame = new SkippedFrame();
   private readonly evenSteps = new EvenSteps();
+  private readonly ownLimit = new OwnLimit((own, before, after) => {
+    this.log.info(own ? `the page keeps to a limit of its own: ${before.toFixed(0)} new pictures a second before, ${after.toFixed(0)} with frames as from a screen with 60` : 'the page gets the frames of the headset again');
+  });
+  private lastTold = 0;
+  private toldTime: number | null = 0; // what the page is told instead, if it keeps to a limit of its own; null: it gets no frame
   private evenBack: (() => void) | null = null; // the world is moved on in this frame of the headset
   private evenDone = false;
   private frameTime = 0; // what the page gets as the time of this frame
@@ -770,7 +776,7 @@ export class Tab2VR {
       if (layers === null) return;
       this.pageTarget = target === this.xrTarget ? null : target;
       const { frameSteps } = this, world = () => { this.drawXr(v, scene, camera, layers); }, draw = frameSteps ? () => { frameSteps.toHeadset(world); } : world;
-      if (this.mainDrawn || scene !== v.selector.main || this.headCamera?.applied || this.skippedFrame.active) draw();
+      if (this.mainDrawn || scene !== v.selector.main || this.headCamera?.applied || (this.skippedFrame.active && !this.ownLimit.active)) draw();
       else if (this.evenSteps.draw(scene, camera, this.frameTime, draw)) this.stats.evened++;
     }
     else if (kind === 'aux') {
@@ -2110,14 +2116,18 @@ export class Tab2VR {
       this.adjustPicture(v);
       if (this.eyeFrames) this.recenterIfAsked();
       this.ui.pageBegins();
+      const told = this.toldTime = this.ownLimit.next(time);
+      this.evenSteps.tell(this.ownLimit.active ? STEP : null, told ?? this.lastTold);
+      if (told !== null) this.lastTold = told;
       this.pageRuns = true;
       let ran: number;
-      try { ran = this.eyeFrames && this.xrTarget ? this.eyeFrames.run(this.xrTarget, this.eyeRuns(v, time)) : this.runSteps(v, time); } finally { this.pageRuns = false; }
+      try { ran = this.eyeFrames && this.xrTarget ? this.eyeFrames.run(this.xrTarget, told === null ? () => 0 : this.eyeRuns(v, told)) : told === null ? 0 : this.runSteps(v, told); } finally { this.pageRuns = false; }
       this.ui.pageEnds();
       this.copies?.pause();
-      this.quiet?.frame(ran);
+      if (told !== null) this.quiet?.frame(ran);
+      this.ownLimit.done(time, ran > 0, this.eyeFrames ? this.eyeFrames.fresh : this.mainDrawn);
       this.watchPicture(false);
-      this.idleFrames = ran ? 0 : this.idleFrames + 1;
+      this.idleFrames = ran || told === null ? 0 : this.idleFrames + 1;
       if (this.idleFrames === 120) this.log.info('the page has stopped drawing frames: it is loading, or it started before tab2vr');
       this.headCamera?.endFrame();
       // The page skipped this frame (e.g. a menu drawn now and then): repeat the view, or the headset goes black.
@@ -2137,7 +2147,7 @@ export class Tab2VR {
       }
       if (this.mainDrawn && this.stats.repeated === repeated && (!this.eyeFrames || this.eyeFrames.fresh)) {
         this.frameStats.fresh();
-        if (!this.eyeFrames && !this.eyePipeline && !this.frameSteps && v.selector.main && v.camera) this.skippedFrame.drawn(v.selector.main, v.camera, time);
+        if (!this.eyeFrames && !this.eyePipeline && !this.frameSteps && v.selector.main && v.camera) this.skippedFrame.drawn(v.selector.main, v.camera, this.toldTime ?? time);
       }
       this.tune(v, this.frameStats.began);
       const drawn = now();
@@ -2243,6 +2253,15 @@ export class Tab2VR {
   /** The page's own frame. Returns how many of its callbacks ran. */
   private runPage(v: View, time: number): number {
     const page = <T>(run: () => T): T => (this.quiet ? this.quiet.page(run) : run());
+    if (this.ownLimit.active) {
+      // Pages that go by `performance.now()` get the same time from it.
+      const from = this.win.performance.now();
+      return withClock(this.win, (now) => time + now - from, () => this.runOnce(v, time, page));
+    }
+    return this.runOnce(v, time, page);
+  }
+
+  private runOnce(v: View, time: number, page: <T>(run: () => T) => T): number {
     let ran = page(() => this.frames.flush(time));
     if (v.pageLoop) {
       ran++;

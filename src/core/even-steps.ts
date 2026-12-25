@@ -71,6 +71,18 @@ export class EvenSteps {
   private wrong = 0;
   private pace = 0; // how far the camera gets in one step
 
+  private told: { step: number; at: number } | null = null;
+  /** The page is told times this far apart, and one of them was `at`. Null: it goes by the clock of the headset. */
+  tell(step: number | null, at = 0): void {
+    const was = this.told;
+    if (step === null) { if (was) { this.told = null; this.found = null; this.seen = new WeakMap(); } return; }
+    const now = { step, at: at % step }, off = was ? Math.abs(now.at - was.at) : step;
+    if (was?.step === step && Math.min(off, step - off) < 0.01) return;
+    this.told = now;
+    this.found = { ...now };
+    this.seen = new WeakMap(); this.wrong = 0; this.pace = 0;
+  }
+
   /** The steps of the page are known. */
   get active(): boolean { return this.found !== null; }
   /** The camera is moved on in this frame. */
@@ -153,7 +165,8 @@ export class EvenSteps {
 
   private forget(camera: PerspectiveCamera): void {
     this.camera = camera;
-    this.last = this.found = this.before = this.plan = null;
+    this.last = this.before = this.plan = null;
+    this.found = this.told && { ...this.told };
     this.times = []; this.far = [];
   }
 

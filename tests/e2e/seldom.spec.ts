@@ -148,3 +148,38 @@ for (const [three, mode] of [['three', 'raf'], ['three-r150', 'raf'], ['three-r1
   expect(r.evened).toBeGreaterThan(80);
   expect(r.off, 'in the headset it is even').toBeLessThan(0.35);
 });
+
+for (const [three, mode] of [['three', 'raf'], ['three-r150', 'raf'], ['three-r128', 'raf'], ['three', 'composer']] as const) for (const limit of [60, 0]) test(`${three}, ${mode}: ${limit ? 'a page that keeps to 60 pictures a second shows 60, and not every other frame' : 'a page without a limit gets every frame'} of a headset with 72`, async ({ page }) => {
+  test.setTimeout(150_000);
+  // A screen with 72, by the clock of its frames: however slow the computer of the test is.
+  await page.addInitScript(() => {
+    let id = 0, time = 1000;
+    performance.now = () => time;
+    const asked = new Map<number, FrameRequestCallback>();
+    window.requestAnimationFrame = (cb) => { asked.set(++id, cb); return id; };
+    window.cancelAnimationFrame = (n) => { asked.delete(n); };
+    const beat = () => { time += 1000 / 72; const all = [...asked.values()]; asked.clear(); for (const cb of all) cb(time); setTimeout(beat, 10); };
+    setTimeout(beat, 10);
+  });
+  await page.addInitScript({ path: 'dist/test/emulator.js' });
+  await page.addInitScript({ path: 'dist/tab2vr.user.js' });
+  await page.goto(`/?three=${three}&mode=${mode}&matrices=ahead&every=${limit ? 1000 / limit : 0}`);
+  await expect.poll(() => frames(page)).toBeGreaterThan(3);
+  await enterVr(page);
+  await expect.poll(() => xrFrames(page), { timeout: 90_000 }).toBeGreaterThan(420);
+  const r = await page.evaluate(() => new Promise<{ pictures: number; off: number; gone: number }>((ok) => {
+    const T = window.__tab2vr as unknown as { rig: { stood: { x: number } }; active: { renderer: { xr: { getSession(): XRSession } } } };
+    const F = window.__fixture as unknown as { frames: number }, session = T.active.renderer.xr.getSession(), at: [number, number][] = [], { frames } = F;
+    const look = (time: number) => {
+      at.push([time, T.rig.stood.x]);
+      if (at.length <= 144) { session.requestAnimationFrame(look); return; }
+      const from = at.map((a) => a[1] - a[0] * 0.00005); // 0.05 m/s, in frames of the headset
+      ok({ pictures: F.frames - frames, off: (Math.max(...from) - Math.min(...from)) / (0.00005 * (1000 / 72)), gone: (at[144]![1] - at[0]![1]) / 0.05 });
+    };
+    session.requestAnimationFrame(look);
+  }));
+  expect(r.pictures, 'new pictures in two seconds').toBeGreaterThan(limit ? 115 : 140);
+  expect(r.pictures).toBeLessThan(limit ? 123 : 147);
+  expect(r.gone, 'the game goes no faster').toBeCloseTo(2, 1);
+  expect(r.off, 'the world goes evenly').toBeLessThan(0.35);
+});
