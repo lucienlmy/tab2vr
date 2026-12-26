@@ -1,0 +1,57 @@
+import { describe, expect, it } from 'vitest';
+import { MouseAim } from '../../src/core/mouse-look';
+
+const DEG = Math.PI / 180;
+/** A game: `camera` makes the camera's pitch of the one that the mouse has turned; a blow goes where the mouse has turned it. */
+function play({ hz = 72, seconds = 6, gain = () => 1, kick = () => 0, camera = (look: number) => look, sway = 0, late = 0, pitch0 = -2 * DEG }: {
+  hz?: number; seconds?: number; gain?: (t: number) => number; kick?: (t: number, dt: number) => number; camera?: (look: number, t: number) => number; sway?: number; late?: number; pitch0?: number;
+}) {
+  let look = 0, yaw = 0, now = 0, t = 0, waits = 0;
+  const aim = new MouseAim({ turn: 0.002 }, (x, y) => { yaw -= x * 0.002 * gain(t); waits -= y * 0.002 * gain(t); });
+  const off: Array<{ t: number; look: number; view: number }> = [];
+  for (let i = 0; i < hz * seconds; i++) {
+    t = i / hz; now += 1000 / hz;
+    const hand = pitch0 + (t < 2 ? 12 * DEG * Math.sin(t * 6) : sway * Math.sin((t - 2) * 5)); // the first two seconds: looking around
+    aim.poll({ yaw, pitch: camera(look, t) }, { yaw: 0.2 * Math.sin(t * 2), pitch: hand }, { x: 0, y: 0 }, true, now, 0);
+    const go = late ? waits * (1 - Math.exp(-1 / hz / late)) : waits;
+    waits -= go;
+    look += go + kick(t, 1 / hz);
+    if (t > 2.2) off.push({ t, look: (look - hand) / DEG, view: (camera(look, t) - hand) / DEG });
+  }
+  const worst = (from: number, to: number, what: 'look' | 'view') => Math.max(...off.filter((o) => o.t >= from && o.t < to).map((o) => Math.abs(o[what])));
+  return { worst };
+}
+/** A crowd from the third to the fifth second: the camera is mixed with one that looks 13.6 degrees down. */
+const crowd = (most: number) => (look: number, t: number) => {
+  const w = most * (t < 3 ? 0 : t < 5 ? 1 - Math.exp(-(t - 3) * 14) : Math.exp(-(t - 5) * 14));
+  return look + (-0.237 - look) * w;
+};
+
+describe('PagePull', () => {
+  it('a camera that a page pulls aside does not take the aim off the hand', () => {
+    for (const hz of [72, 36]) for (const most of [0.48, 0.78]) for (const sway of [0, 4 * DEG]) {
+      const g = play({ hz, camera: crowd(most), sway }), what = `${hz} fps, ${most}, sway ${sway}`;
+      expect(g.worst(3.8, 5, 'look'), what).toBeLessThan(1);
+      expect(g.worst(3, 6, 'look'), what).toBeLessThan(hz > 60 ? 7 : 9);
+      expect(g.worst(5.6, 6, 'look'), what).toBeLessThan(0.5);
+    }
+  });
+  it('the kick of a gun is pulled back to the hand as before', () => {
+    for (const late of [0, 0.04]) for (const spring of [false, true]) {
+      // ten shots a second, a degree each, in three frames; with `spring` the page brings half of it back
+      const kick = (t: number, dt: number) => (t < 3 || t > 5 ? 0 : t * 10 % 1 < 0.42 ? DEG * dt / 0.042 : spring ? -0.5 * DEG * dt / 0.058 : 0);
+      expect(play({ kick, late, sway: 3 * DEG }).worst(3, 6, 'view'), `late ${late}, spring ${spring}`).toBeLessThan(late ? 3.5 : 2);
+    }
+  });
+  it('a page that turns less while the player takes aim still ends up at the hand, also with kicks', () => {
+    const gain = (t: number) => (t > 3 && t < 5 ? 0.4 : 1);
+    expect(play({ gain }).worst(3, 6, 'view')).toBeLessThan(0.5);
+    expect(play({ gain, sway: 5 * DEG, kick: (t, dt) => (t > 3.6 && t < 5 && t * 6 % 1 < 0.25 ? DEG * dt / 0.042 : 0) }).worst(3.5, 6, 'view')).toBeLessThan(5);
+  });
+  it('a view that a page has turned for good is brought back to the hand', () => {
+    const g = play({ kick: (t, dt) => (t >= 3 && t < 3.3 ? 20 * DEG * dt / 0.3 : 0) });
+    expect(g.worst(4, 6, 'view')).toBeLessThan(0.5);
+    // One heavy kick, and the page leaves the view there.
+    for (const long of [0.05, 0.15]) expect(play({ kick: (t, dt) => (t >= 3 && t < 3 + long ? 4 * DEG * dt / long : 0) }).worst(3.9, 6, 'view'), `${long} s`).toBeLessThan(0.5);
+  });
+});

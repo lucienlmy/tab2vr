@@ -2,6 +2,7 @@
 // The right controller points, and the page gets the mouse moves that turn its own view there; the player's head and
 // body stay where they are, so aiming never turns the world. The right stick turns the body, in steps.
 import type { Quaternion } from 'three';
+import { PagePull } from './page-pull';
 
 export interface MouseLook {
   /** How far the page turns its view for one pixel of the mouse, radians. Needn't be exact: the page's camera is watched. */
@@ -36,6 +37,7 @@ export interface MouseLook {
 const STEP = 30;
 const CORRECT = 0.12; // share of the remaining error sent with each frame, over the hand's own moves
 const SIGHT_CORRECT = 0.2; // while the player takes aim: pages then turn less for the same mouse, and the view would trail behind
+const PULLED_CORRECT = 0.3; // while the page pulls its camera aside: what was sent after it is taken back soon
 const LEAST = 0.01; // pixels
 const SETTLE = 3; // frames for the page to place its camera after it has taken the mouse
 const JUMP = 0.1; // radians: the page has put the player somewhere else
@@ -163,6 +165,11 @@ export class MouseAim {
   private readonly steady = new SteadyHand();
   private time = 0;
   private rest = { x: 0, y: 0 };
+  /** how far the mouse was to turn the page's view since the last frame */
+  private sent: Angles = { yaw: 0, pitch: 0 };
+  private readonly pulls = { yaw: new PagePull(), pitch: new PagePull() };
+  /** where the page's view is, without full turns: for `pulls` */
+  private round = 0;
   private armed = false;
   private again = 0;
   /** The body has just turned about. */
@@ -187,23 +194,35 @@ export class MouseAim {
     if (++this.frames <= SETTLE) return;
     if (this.heading === null || (this.frames === SETTLE + 1 && Math.abs(wrap(view.yaw - this.last)) > JUMP)) this.heading = view.yaw;
     this.level ??= view.pitch;
+    this.round += wrap(view.yaw - this.last);
     this.last = view.yaw;
+    const aimed = this.aimed(view, now, sight);
     this.turn(stick, now, Math.min(LONGEST, dt));
     if (!ray) return this.letGo();
     const held = this.steady.poll(ray, dt, steady, sight); // the hand only: a turn of the body is sharp
     const to = bend({ yaw: this.heading + held.yaw, pitch: Math.max(-MAX_PITCH, Math.min(MAX_PITCH, held.pitch)) }, this.heading, this.level);
     const from = this.hand ?? to;
     this.hand = to;
-    const k = sight ? SIGHT_CORRECT : CORRECT;
+    const k = (way: PagePull) => (way.held ? PULLED_CORRECT : sight ? SIGHT_CORRECT : CORRECT);
     // The view is of the page's last frame: it is held against where the hand was then, or each move would go too far by a share of it, and
     // come back only slowly. A page that turns less while the player takes aim needs that much more.
     const due = sight ? to : from;
-    this.send(wrap(to.yaw - from.yaw) + wrap(due.yaw - view.yaw) * k, to.pitch - from.pitch + (due.pitch - view.pitch) * k);
+    this.send(wrap(to.yaw - from.yaw) + wrap(due.yaw - aimed.yaw) * k(this.pulls.yaw), to.pitch - from.pitch + (due.pitch - aimed.pitch) * k(this.pulls.pitch));
+  }
+
+  /** Where the page aims: where its camera looks, unless it has pulled that aside. Taking aim changes how much the view turns: nothing is told from it then. */
+  private aimed(view: Angles, now: number, sight: boolean): Angles {
+    const { sent, pulls } = this;
+    this.sent = { yaw: 0, pitch: 0 };
+    if (sight) { pulls.yaw.reset(); pulls.pitch.reset(); return view; }
+    return { yaw: view.yaw + pulls.yaw.poll(this.round, sent.yaw, now) - this.round, pitch: pulls.pitch.poll(view.pitch, sent.pitch, now) };
   }
 
   private letGo(): void {
     this.hand = null;
     this.steady.reset();
+    this.pulls.yaw.reset();
+    this.pulls.pitch.reset();
   }
 
   private turn({ x, y }: { x: number; y: number }, now: number, dt: number): void {
@@ -226,7 +245,9 @@ export class MouseAim {
     const x = this.rest.x - yaw / this.options.turn, y = this.rest.y - pitch / this.options.turn;
     const go = Math.hypot(x, y) >= LEAST;
     this.rest = go ? { x: 0, y: 0 } : { x, y };
-    if (go) this.move(x, y);
+    if (!go) return;
+    this.sent = { yaw: this.sent.yaw - x * this.options.turn, pitch: this.sent.pitch - y * this.options.turn };
+    this.move(x, y);
   }
 }
 
