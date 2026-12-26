@@ -17,6 +17,7 @@
 //   ?reversed                          any: the depth buffer the other way round, as games with far views ask for
 //   ?reversed=draw                     raf, composer: the same, but the page turns it round itself, for its draws of the world only
 //   ?stops                             raf, composer: the page's own loop stands still while three.js says that a headset is on
+//   ?lamps=glow|plain                  finish=canvas: two bright green lamps, and the page puts light around them, or only makes them bright
 //   ?finish=canvas                     any: three.js draws a dark picture to a canvas that nobody sees, and the page makes it bright on another one
 //   ?copy=canvas | <n>                 cockpit: copies as many pixels from the canvas of three.js as it has asked for, and like WebGPU fails when there are fewer;
 //                                               <n>: when they are more than n high. It asks for its next frame at the end of each
@@ -77,6 +78,11 @@ container?.append(renderer.domElement);
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(finished ? 0x101828 : 0x4060a0);
+if (params.has('lamps')) for (const x of [-1.2, 1.2]) {
+  const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.35, 0.35), new THREE.MeshBasicMaterial({ color: 0x20ff20 }));
+  lamp.position.set(x, 2.3, 0);
+  scene.add(lamp);
+}
 const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.1, 100);
 const above = new THREE.OrthographicCamera(-10, 10, 10, -10, 0.1, 50), aside = new THREE.WebGLRenderTarget(128, 128); // a map of the world, for a page that waits
 above.position.y = 20;
@@ -865,6 +871,11 @@ function frame(time = 0): void {
   renderer.autoClear = true;
   beside?.();
   if (!copy || !renderer.xr.isPresenting) finish?.drawImage(renderer.domElement, 0, 0); // slow without a graphics card
+  if (finish && params.get('lamps') === 'glow' && !renderer.xr.isPresenting) {
+    Object.assign(finish, { filter: 'brightness(0.55) contrast(3) brightness(1.8) blur(14px)', globalCompositeOperation: 'lighter' });
+    finish.drawImage(renderer.domElement, 0, 0);
+    Object.assign(finish, { filter: 'brightness(4)', globalCompositeOperation: 'source-over' });
+  }
   if (copy && cabin!.asked() > (Number(copy) || renderer.domElement.height)) throw new Error('Copy rect is out of bounds of external image');
 }
 

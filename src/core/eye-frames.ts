@@ -472,7 +472,7 @@ export class EyeFrames {
               skipped = true;
               this.drawAgain(this.last);
             }
-            if (this.drawn || skipped) this.finish?.draw(target, real[i]!.viewport!);
+            if (this.drawn || skipped) this.finish?.draw(target, real[i]!.viewport!, this.pageShare());
             if (i === eyes.length - 1 && this.last?.ready && this.applied) this.bend?.poll(this.last, target, (to, draw) => {
               const { target: own } = this;
               asScreen(to, target);
@@ -1009,6 +1009,12 @@ export class EyeFrames {
     this.makeRoom();
     this.asEyeSized(() => this.dispatch(true));
     this.sized = true;
+  }
+
+  /** How much of the height of an eye the page's own picture is: what the page draws a number of pixels wide has its size there. */
+  private pageShare(): number {
+    const { own, eye } = this.lenses ?? {}, half = (l: Lens): number => Math.tan((l.fov * Math.PI) / 360), share = own && eye ? half(own) / half(eye) : 1;
+    return share > 0 && share < 4 ? share : 1;
   }
 
   /**

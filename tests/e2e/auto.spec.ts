@@ -59,6 +59,29 @@ for (const query of ['three=three&mode=raf', 'three=three-r150&mode=raf', 'three
   expect(errors).toEqual([]);
 });
 
+test('the light that a page puts around its lamps on another canvas is there in both eyes', async ({ page: first, context }) => {
+  const around = async (page: Page, lamps: string) => { // the blue wall behind the lamps, made greener by them
+    const errors = await open(page, 'three=three&mode=raf&finish=canvas&lamps=' + lamps);
+    await page.waitForTimeout(3000); // some pictures are compared
+    await enterVr(page);
+    await page.waitForTimeout(400);
+    const png = (await page.screenshot()).toString('base64');
+    expect(errors).toEqual([]);
+    return page.evaluate(async (data) => {
+      const img = new Image();
+      img.src = 'data:image/png;base64,' + data;
+      await img.decode();
+      const ctx = new OffscreenCanvas(img.width, img.height).getContext('2d')!, out = [0, 0];
+      ctx.drawImage(img, 0, 0);
+      const { data: px } = ctx.getImageData(0, 0, img.width, img.height);
+      for (let i = 0; i < px.length; i += 4) if (px[i + 1]! > px[i]! + 45 && px[i + 1]! < 235 && px[i + 2]! > 110) out[+(i / 4 % img.width >= img.width / 2)]!++;
+      return out;
+    }, png);
+  };
+  const plain = await around(first, 'plain'), glow = await around(await context.newPage(), 'glow');
+  for (const eye of [0, 1]) expect(glow[eye], `eye ${eye}: ${plain} without, ${glow} with`).toBeGreaterThan(plain[eye]! * 1.5 + 200);
+});
+
 for (const mode of ['raf', 'composer']) test(`${mode}: with a reversed depth buffer the near still covers the far`, async ({ page: first, context }) => {
   const count = async (query: string, page: Page) => {
     const errors = await open(page, `mode=${mode}${query}`);

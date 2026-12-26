@@ -16,6 +16,8 @@ export interface Finish {
    * r, g, b to add, for `SIDE`³ raw colours, r first; the square roots of the raw ones are at even distances.
    */
   rest?: Float32Array;
+  /** The light around bright places: for each of `WIDTHS`, how strong it is in r, g and b. */
+  glow?: number[][];
 }
 
 const STEPS = 16;
@@ -23,6 +25,10 @@ const STEPS = 16;
 export const KNOTS = Array.from({ length: STEPS + 1 }, (_, i) => (i / STEPS) ** 2);
 const RGB = [0, 1, 2] as const;
 export const SIDE = 9;
+/** How far the light of bright places reaches, in heights of the page's picture. */
+export const WIDTHS = [1 / 144, 1 / 65, 1 / 28];
+/** How bright a place is for the light around it: the cube leaves the dark ones out. */
+const BRIGHT = 3;
 
 const W = 480, H = 270; // pixels to compare, by threes
 const EVERY = 1500, AGAIN = 100; // ms
@@ -123,8 +129,96 @@ export function distance(list: readonly Swatch[], f?: Finish): number {
 
 /** The change of colours that turns the raw picture into the page's. Null: there is none to speak of, or it is not only a matter of colours. */
 export function findFinish(list: readonly Swatch[]): Finish | null {
+  const found = findColours(list);
+  return found && { ...found, rest: findRest(list, found) };
+}
+
+/** The same from whole pictures, with the light that the page puts around its lamps. */
+export function findFinishOf(looks: readonly Look[]): Finish | null {
+  const list = looks.flatMap((l) => l.list), plain = findFinish(list);
+  if (!plain) return null;
+  const lights = looks.map((l) => lightAround(l.bright, l.across, l.down)), spots: Spot[] = [];
+  looks.forEach((l, n) => {
+    const near = lights[n]!.at(-2)!;
+    for (let i = 0; i < l.much.length; i++) if (l.much[i]! > 0.3 && Math.max(near[i * 3]!, near[i * 3 + 1]!, near[i * 3 + 2]!) > 0.004) spots.push({ look: l, light: lights[n]!, i });
+  });
+  if (spots.length < 60) return plain;
+  const some = spots.filter((_, i) => i % Math.ceil(spots.length / 1000) === 0);
+  // The light in each group of colours, as much as it counts there.
+  const inside = looks.map((l, n) => {
+    const sums = l.list.map(() => new Float64Array(WIDTHS.length * 3 + 1));
+    for (let i = 0; i < l.much.length; i++) {
+      const s = sums[l.group[i]!]!, m = l.much[i]!;
+      s[WIDTHS.length * 3]! += m;
+      lights[n]!.forEach((light, w) => { for (const c of RGB) s[w * 3 + c]! += m * light[i * 3 + c]!; });
+    }
+    return sums.map((s) => WIDTHS.map((_, w) => RGB.map((c) => s[w * 3 + c]! / s[WIDTHS.length * 3]!)));
+  }).flat();
+  let finish = plain, glow = WIDTHS.map(() => [0, 0, 0]);
+  const lit = (light: (w: number, c: number) => number, c: number) => Math.min(0.9, glow.reduce((s, g, w) => s + g[c]! * light(w, c), 0));
+  const off = (f: Finish): number => some.reduce((s, { look, light, i }) => {
+    const out = applyFinish(f, [...look.raw.subarray(i * 3, i * 3 + 3)]);
+    return s + RGB.reduce<number>((t, c) => { const g = lit((w) => light[w]![i * 3 + c]!, c); return t + Math.abs(look.seen[i * 3 + c]! - out[c]! - g * (1 - out[c]!)); }, 0);
+  }, 0);
+  const before = off(plain);
+  // The colours near a lamp have its light in them, so both are found in turns.
+  for (let turn = 0; turn < 2; turn++) {
+    glow = findGlow(some, finish);
+    const own = list.map((s, k) => ({ ...s, seen: s.seen.map((v, c) => { const g = lit((w) => inside[k]![w]![c]!, c); return Math.max(0, (v - g) / (1 - g)); }) }));
+    const next = findColours(own, true)!;
+    finish = { ...next, rest: findRest(own, next) };
+  }
+  return off(finish) < 0.9 * before ? { ...finish, glow } : plain;
+}
+
+interface Spot { look: Look; light: Float32Array[]; i: number }
+
+/** How strong the light of each width must be, never less than nothing. A page is often darker near its edges: that is not a lack of light. */
+function findGlow(spots: readonly Spot[], finish: Finish): number[][] {
+  const glow = WIDTHS.map(() => [0, 0, 0]), n = WIDTHS.length + 1, rows = spots.map(({ look, light, i }) => {
+    const out = applyFinish(finish, [...look.raw.subarray(i * 3, i * 3 + 3)]), x = (i % look.across + 0.5) / look.across - 0.5, y = (Math.floor(i / look.across) + 0.5) / look.down - 0.5;
+    return RGB.map((c) => [...light.map((l) => l[i * 3 + c]! * (1 - out[c]!)), (x * x + y * y) * out[c]!, look.seen[i * 3 + c]! - out[c]!]);
+  });
+  for (const c of RGB) {
+    const m = grid(n), y = new Array<number>(n).fill(0);
+    for (const row of rows) for (let i = 0; i < n; i++) { y[i]! += row[c]![i]! * row[c]![n]!; for (let j = 0; j < n; j++) m[i]![j]! += row[c]![i]! * row[c]![j]!; }
+    let use = Array.from({ length: n }, (_, i) => i);
+    while (use.length > 1) {
+      const found = solve(use.map((i) => use.map((j) => m[i]![j]! + (i === j ? 1e-6 * spots.length : 0))), use.map((i) => y[i]!)), least = Math.min(...found.slice(0, -1));
+      if (least >= 0) { use.slice(0, -1).forEach((w, i) => { glow[w]![c] = Math.min(6, found[i]!); }); break; }
+      use = use.filter((_, i) => found[i] !== least || i === use.length - 1);
+    }
+  }
+  return glow;
+}
+
+/** The bright places, blurred as wide as each of `WIDTHS`. */
+export function lightAround(bright: Float32Array, across: number, down: number): Float32Array[] {
+  const half = new Float32Array(bright.length);
+  return WIDTHS.map((width) => {
+    const wide = width * down, reach = Math.ceil(wide * 2.7), share = Float32Array.from({ length: reach + 1 }, (_, i) => Math.exp(-((i / wide) ** 2) / 2));
+    const all = share.reduce((s, v, i) => s + (i ? 2 : 1) * v, 0), out = new Float32Array(bright.length);
+    for (let i = 0; i <= reach; i++) share[i]! /= all;
+    // Rows, then columns: each is laid out with its ends repeated.
+    const blur = (from: Float32Array, to: Float32Array, start: number, step: number, size: number, line: Float32Array): void => {
+      for (let i = 0; i < line.length; i++) line[i] = from[start + Math.min(size - 1, Math.max(0, i - reach)) * step]!;
+      for (let i = 0; i < size; i++) {
+        const at = i + reach;
+        let v = line[at]! * share[0]!;
+        for (let k = 1; k <= reach; k++) v += share[k]! * (line[at - k]! + line[at + k]!);
+        to[start + i * step] = v;
+      }
+    };
+    const row = new Float32Array(across + 2 * reach), column = new Float32Array(down + 2 * reach);
+    for (let y = 0; y < down; y++) for (const c of RGB) blur(bright, half, y * across * 3 + c, 3, across, row);
+    for (let x = 0; x < across * 3; x++) blur(half, out, x, across * 3, down, column);
+    return out;
+  });
+}
+
+function findColours(list: readonly Swatch[], known = false): Finish | null {
   const before = distance(list);
-  if (list.length < 8 || before < 0.012) return null;
+  if (!known && (list.length < 8 || before < 0.012)) return null;
   // A rare colour counts for less than a common one, but for more than its share: it may be all over the next picture.
   const mean = list.reduce((s, { count }) => s + count, 0) / list.length;
   const curves = RGB.map((c) => {
@@ -149,14 +243,29 @@ export function findFinish(list: readonly Swatch[]): Finish | null {
   const columns = RGB.map((j) => solve(m, y.map((row) => row[j]!)));
   const finish = { curves, mix: RGB.map((i) => RGB.map((j) => columns[j]![i]!)) };
   const after = distance(list, finish);
-  return after < 0.06 && after < before * 0.6 ? { ...finish, rest: findRest(list, finish) } : null;
+  return known || (after < 0.06 && after < before * 0.6) ? finish : null;
 }
 
 /**
  * Two pictures of the same size, RGBA bytes, in squares of 3 × 3 pixels: glow and sharpening change single ones most.
  * A square with an edge in it says little: a small lamp together with the dark around it is neither, and nobody would know what the page does with bright colours.
  */
-export function swatches(raw: ArrayLike<number>, seen: ArrayLike<number>, width: number, height: number): Swatch[] {
+export const swatches = (raw: ArrayLike<number>, seen: ArrayLike<number>, width: number, height: number): Swatch[] => lookAt(raw, seen, width, height).list;
+
+/** The two pictures of one moment, square by square. */
+export interface Look {
+  list: Swatch[];
+  across: number; down: number;
+  /** r, g, b of each square, 0..1; `bright` is what the light around it comes from */
+  raw: Float32Array; seen: Float32Array; bright: Float32Array;
+  /** how much each square says, and which of `list` it belongs to */
+  much: Float32Array; group: Uint16Array;
+}
+
+export function lookAt(raw: ArrayLike<number>, seen: ArrayLike<number>, width: number, height: number): Look {
+  const across = Math.floor(width / 3), down = Math.floor(height / 3), n = across * down, groups = new Map<number, number>();
+  const look = { across, down, raw: new Float32Array(n * 3), seen: new Float32Array(n * 3), bright: new Float32Array(n * 3), much: new Float32Array(n), group: new Uint16Array(n) };
+  let cell = 0;
   const found = new Map<number, number[]>(), sum = [0, 0, 0, 0, 0, 0], low = [0, 0, 0], high = [0, 0, 0];
   for (let y = 0; y + 3 <= height; y += 3) for (let x = 0; x + 3 <= width; x += 3) {
     sum.fill(0); low.fill(255); high.fill(0);
@@ -164,6 +273,7 @@ export function swatches(raw: ArrayLike<number>, seen: ArrayLike<number>, width:
       const n = raw[at]!;
       sum[i]! += n;
       sum[i + 3]! += seen[at]!;
+      look.bright[cell * 3 + i]! += CUBE[n]!;
       if (n < low[i]!) low[i] = n;
       if (n > high[i]!) high[i] = n;
     }
@@ -171,15 +281,21 @@ export function swatches(raw: ArrayLike<number>, seen: ArrayLike<number>, width:
     for (const i of RGB) key = key * 12 + Math.min(11, Math.floor(Math.sqrt(sum[i]! / 2295) * 12)); // 9 pixels of 255
     const edge = Math.max(high[0]! - low[0]!, high[1]! - low[1]!, high[2]! - low[2]!), much = 1 / (1 + (edge / 24) ** 2);
     let s = found.get(key);
-    if (!s) found.set(key, s = [0, 0, 0, 0, 0, 0, 0]);
+    if (!s) { groups.set(key, found.size); found.set(key, s = [0, 0, 0, 0, 0, 0, 0]); }
+    look.much[cell] = much;
+    look.group[cell] = groups.get(key)!;
+    for (const i of RGB) { look.raw[cell * 3 + i] = sum[i]! / 2295; look.seen[cell * 3 + i] = sum[i + 3]! / 2295; }
+    cell++;
     for (let i = 0; i < 6; i++) s[i]! += much * sum[i]!;
     s[6]! += much;
   }
-  return [...found.values()].map((s) => {
+  const list = [...found.values()].map((s) => {
     const mean = s.map((n) => n / 2295 / s[6]!);
     return { raw: mean.slice(0, 3), seen: mean.slice(3, 6), count: Math.sqrt(s[6]!) };
   });
+  return { ...look, list };
 }
+const CUBE = Float32Array.from({ length: 256 }, (_, i) => (i / 255) ** BRIGHT / 9);
 
 type Shown = HTMLElement & { checkVisibility?(o: object): boolean };
 const isShown = (el: Shown): boolean => {
@@ -190,7 +306,7 @@ const isShown = (el: Shown): boolean => {
 
 /** Compares the canvases of a page while it is not in VR. */
 export class PageFinish {
-  private readonly pictures: Swatch[][] = [];
+  private readonly pictures: Look[] = [];
   private next = 0;
   private waiting = false;
   private contexts: CanvasRenderingContext2D[] | null = null;
@@ -211,7 +327,7 @@ export class PageFinish {
     });
   }
 
-  find(): Finish | null { return findFinish(this.pictures.flat()); }
+  find(): Finish | null { return findFinishOf(this.pictures); }
 
   /** The canvas that the page shows instead of the renderer's. */
   private other(): HTMLCanvasElement | null {
@@ -250,7 +366,7 @@ export class PageFinish {
     }
     if (!light[0] || !light[1]) return false; // one of them is not drawn yet, or is gone already
     if (open) { this.seeThrough.add(other); return false; }
-    this.pictures.push(swatches(raw, seen, W, H));
+    this.pictures.push(lookAt(raw, seen, W, H));
     if (this.pictures.length > KEEP) this.pictures.shift();
     return true;
   }
@@ -259,13 +375,15 @@ export class PageFinish {
 const VERTEX = `#version 300 es
 void main() { gl_Position = vec4(vec2(gl_VertexID & 1, gl_VertexID >> 1) * 4.0 - 1.0, 0.0, 1.0); }`;
 // Dark colours get much brighter, and the steps between them would show: a little noise, less than one step of the raw picture, hides them.
-const FRAGMENT = `#version 300 es
+const FRAGMENT = (glow: boolean): string => `#version 300 es
 precision highp float;
 precision highp sampler3D;
 uniform sampler2D picture;
 uniform vec3 curves[${STEPS + 1}];
 uniform mat3 mixing;
 uniform sampler3D rest;
+${glow ? `uniform sampler2D light;
+uniform vec4 place;` : ''}
 out vec4 color;
 float at(float x, int c) {
   int i = min(${STEPS - 1}, int(sqrt(x) * ${STEPS}.0));
@@ -278,7 +396,162 @@ void main() {
   vec3 c = clamp(raw.rgb + noise / 255.0 * step(0.5 / 255.0, raw.rgb), 0.0, 1.0);
   vec3 more = texture(rest, (sqrt(c) * ${SIDE - 1}.0 + 0.5) / ${SIDE}.0).rgb;
   color = vec4(clamp(clamp(mixing * vec3(at(c.r, 0), at(c.g, 1), at(c.b, 2)), 0.0, 1.0) + more, 0.0, 1.0), raw.a);
+${glow ? `  vec2 uv = (gl_FragCoord.xy - place.xy) / place.zw;
+  vec3 lit = texture(light, uv).rgb;
+  color.rgb += lit * (1.0 - color.rgb);
+  color.rgb += noise / 255.0 * step(0.002, lit);` : ''}
 }`;
+/** A quarter of the picture's size: only how bright its places are. No other eye gets in at the edge. */
+const BRIGHTER = `#version 300 es
+precision highp float;
+uniform sampler2D picture;
+uniform ivec4 place;
+out vec4 color;
+void main() {
+  ivec2 at = ivec2(gl_FragCoord.xy) * 4;
+  vec3 sum = vec3(0.0);
+  for (int y = 0; y < 4; y++) for (int x = 0; x < 4; x++) {
+    vec3 c = clamp(texelFetch(picture, place.xy + min(at + ivec2(x, y), place.zw - 1), 0).rgb, 0.0, 1.0);
+    sum += ${Array.from({ length: BRIGHT }, () => 'c').join(' * ')};
+  }
+  color = vec4(sum / 16.0, 1.0);
+}`;
+/** All of the light in one picture, as strong as it has to be: the large picture then needs one look at it for each of its pixels. */
+const TOGETHER = `#version 300 es
+precision highp float;
+uniform sampler2D light[${WIDTHS.length}];
+uniform vec3 strong[${WIDTHS.length}];
+uniform vec2 size;
+out vec4 color;
+void main() {
+  vec2 uv = gl_FragCoord.xy / size;
+  color = vec4(min(${WIDTHS.map((_, i) => `texture(light[${i}], uv).rgb * strong[${i}]`).join(' + ')}, 0.9), 1.0);
+}`;
+/** Blurs along `way`, one pixel of the source long; `wide` 0 only makes it smaller. */
+const BLUR = `#version 300 es
+precision highp float;
+uniform sampler2D picture;
+uniform vec2 way;
+uniform float wide;
+uniform vec2 size;
+out vec4 color;
+void main() {
+  vec2 uv = gl_FragCoord.xy / size;
+  vec3 sum = texture(picture, uv).rgb;
+  float all = 1.0;
+  if (wide > 0.0) for (int i = 1; i <= ${2.7 * 2.5 | 0}; i++) {
+    float share = exp(-float(i * i) / (2.0 * wide * wide));
+    sum += share * (texture(picture, uv + float(i) * way).rgb + texture(picture, uv - float(i) * way).rgb);
+    all += 2.0 * share;
+  }
+  color = vec4(sum / all, 1.0);
+}`;
+
+interface Pane { texture: WebGLTexture; frame: WebGLFramebuffer; width: number; height: number }
+
+/** The light around the bright places of one eye's picture, blurred on small copies of it. */
+class Light {
+  private readonly brighter: WebGLProgram;
+  private readonly blur: WebGLProgram;
+  private readonly together: WebGLProgram;
+  private readonly whole: WebGLUniformLocation | null;
+  private readonly at: Record<'way' | 'wide' | 'size', WebGLUniformLocation | null>;
+  private readonly place: WebGLUniformLocation | null;
+  private panes = new Map<string, Pane>();
+  private size = '';
+
+  constructor(private readonly gl: WebGL2RenderingContext, glow: number[][]) {
+    this.brighter = build(gl, BRIGHTER);
+    this.blur = build(gl, BLUR);
+    this.together = build(gl, TOGETHER);
+    gl.useProgram(this.together);
+    gl.uniform1iv(gl.getUniformLocation(this.together, 'light'), WIDTHS.map((_, i) => i + 2));
+    gl.uniform3fv(gl.getUniformLocation(this.together, 'strong'), glow.flat());
+    this.whole = gl.getUniformLocation(this.together, 'size');
+    this.place = gl.getUniformLocation(this.brighter, 'place');
+    this.at = { way: gl.getUniformLocation(this.blur, 'way'), wide: gl.getUniformLocation(this.blur, 'wide'), size: gl.getUniformLocation(this.blur, 'size') };
+  }
+
+  /** `tall`: the height of the page's picture, in pixels of this one. */
+  draw(picture: WebGLTexture | null, x: number, y: number, w: number, h: number, tall: number): WebGLTexture {
+    const { gl } = this, size = w + 'x' + h;
+    if (this.size !== size) { this.dispose(false); this.size = size; }
+    gl.activeTexture(gl.TEXTURE0);
+    gl.useProgram(this.brighter);
+    gl.uniform4i(this.place, x, y, w, h);
+    const all = this.pane('all', w, h, 4);
+    let from = this.pane('0', w, h, 4), level = 4;
+    gl.bindTexture(gl.TEXTURE_2D, picture); // a new pane has taken its place
+    this.fill(from);
+    gl.useProgram(this.blur);
+    const lights = WIDTHS.map((width, i) => {
+      while (width * tall / level > 2.5 && from.width > 8 && from.height > 8) from = this.step(from, this.pane('s' + (level *= 2), w, h, level), 0, 0, 0);
+      const wide = Math.max(0.3, Math.min(2.5, width * tall / level));
+      return this.step(this.step(from, this.pane('h' + i, w, h, level), wide, 1, 0), this.pane('v' + i, w, h, level), wide, 0, 1).texture;
+    });
+    lights.forEach((t, i) => {
+      gl.activeTexture(gl.TEXTURE2 + i);
+      gl.bindTexture(gl.TEXTURE_2D, t);
+      gl.bindSampler(2 + i, null);
+    });
+    gl.useProgram(this.together);
+    gl.uniform2f(this.whole, all.width, all.height);
+    this.fill(all);
+    return all.texture;
+  }
+
+  dispose(all = true): void {
+    const { gl } = this;
+    for (const p of this.panes.values()) { gl.deleteTexture(p.texture); gl.deleteFramebuffer(p.frame); }
+    this.panes.clear();
+    if (all) { gl.deleteProgram(this.brighter); gl.deleteProgram(this.blur); gl.deleteProgram(this.together); }
+  }
+
+  private step(from: Pane, to: Pane, wide: number, x: number, y: number): Pane {
+    const { gl, at } = this;
+    gl.bindTexture(gl.TEXTURE_2D, from.texture);
+    gl.uniform2f(at.way, x / from.width, y / from.height);
+    gl.uniform1f(at.wide, wide);
+    gl.uniform2f(at.size, to.width, to.height);
+    this.fill(to);
+    return to;
+  }
+
+  private fill(to: Pane): void {
+    const { gl } = this;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, to.frame);
+    gl.viewport(0, 0, to.width, to.height);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+
+  private pane(name: string, w: number, h: number, level: number): Pane {
+    const { gl } = this, width = Math.ceil(w / level), height = Math.ceil(h / level), key = name + ' ' + level;
+    let p = this.panes.get(key);
+    if (p) return p;
+    this.panes.set(key, p = { texture: gl.createTexture()!, frame: gl.createFramebuffer()!, width, height });
+    gl.bindTexture(gl.TEXTURE_2D, p.texture);
+    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGB10_A2, width, height);
+    for (const f of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, f, gl.LINEAR);
+    for (const f of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, f, gl.CLAMP_TO_EDGE);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, p.frame);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, p.texture, 0);
+    return p;
+  }
+}
+
+function build(gl: WebGL2RenderingContext, fragment: string): WebGLProgram {
+  const program = gl.createProgram()!;
+  for (const [type, text] of [[gl.VERTEX_SHADER, VERTEX], [gl.FRAGMENT_SHADER, fragment]] as const) {
+    const s = gl.createShader(type)!;
+    gl.shaderSource(s, text);
+    gl.compileShader(s);
+    gl.attachShader(program, s);
+    gl.deleteShader(s);
+  }
+  gl.linkProgram(program);
+  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error('page finish: ' + gl.getProgramInfoLog(program));
+  return program;
+}
 
 /** Changes the colours of a finished picture in its place. */
 export class FinishPass {
@@ -289,6 +562,8 @@ export class FinishPass {
   private frame: WebGLFramebuffer | null = null;
   private vao: WebGLVertexArrayObject | null = null;
   private size = '';
+  private light: Light | null = null;
+  private place: WebGLUniformLocation | null = null;
   /** Why it does not work here. */
   trouble: string | null = null;
 
@@ -297,7 +572,8 @@ export class FinishPass {
     if (!this.gl.blitFramebuffer || !renderer.resetState) this.trouble = 'WebGL is too old';
   }
 
-  draw(target: WebGLRenderTarget, { x, y, z: w, w: h }: { x: number; y: number; z: number; w: number }): void {
+  /** `share`: how much of this picture's height the page's own picture is, in angles. */
+  draw(target: WebGLRenderTarget, { x, y, z: w, w: h }: { x: number; y: number; z: number; w: number }, share = 1): void {
     if (this.trouble) return;
     const { gl, renderer: r } = this, before = r.getRenderTarget();
     r.setRenderTarget(target);
@@ -312,16 +588,22 @@ export class FinishPass {
       gl.blitFramebuffer(x, y, x + w, y + h, x, y, x + w, y + h, gl.COLOR_BUFFER_BIT, gl.NEAREST);
       const error = first ? gl.getError() : 0;
       if (error) { this.trouble = 'GL error ' + error; return; }
-      gl.bindFramebuffer(gl.FRAMEBUFFER, to);
       for (const what of [gl.BLEND, gl.DEPTH_TEST, gl.CULL_FACE, gl.STENCIL_TEST, gl.POLYGON_OFFSET_FILL, gl.SAMPLE_ALPHA_TO_COVERAGE, gl.RASTERIZER_DISCARD]) gl.disable(what);
       gl.colorMask(true, true, true, true);
       gl.depthMask(false);
+      gl.bindVertexArray(this.vao);
+      gl.bindSampler(0, null);
+      const light = this.light?.draw(this.texture, x, y, w, h, h * share);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, to);
       gl.viewport(x, y, w, h);
       gl.useProgram(this.program);
-      gl.bindVertexArray(this.vao);
+      if (light) {
+        gl.activeTexture(gl.TEXTURE2);
+        gl.bindTexture(gl.TEXTURE_2D, light);
+        gl.uniform4f(this.place, x, y, w, h);
+      }
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, this.texture);
-      gl.bindSampler(0, null);
       gl.activeTexture(gl.TEXTURE1);
       gl.bindTexture(gl.TEXTURE_3D, this.rest);
       gl.bindSampler(1, null);
@@ -340,21 +622,14 @@ export class FinishPass {
     gl.deleteTexture(this.rest);
     gl.deleteFramebuffer(this.frame);
     gl.deleteVertexArray(this.vao);
+    this.light?.dispose();
+    this.light = null;
     this.program = this.texture = this.rest = this.frame = this.vao = null;
     this.size = '';
   }
 
   private prepare(): void {
-    const { gl, finish: { curves, mix, rest } } = this, program = gl.createProgram()!;
-    for (const [type, text] of [[gl.VERTEX_SHADER, VERTEX], [gl.FRAGMENT_SHADER, FRAGMENT]] as const) {
-      const s = gl.createShader(type)!;
-      gl.shaderSource(s, text);
-      gl.compileShader(s);
-      gl.attachShader(program, s);
-      gl.deleteShader(s);
-    }
-    gl.linkProgram(program);
-    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error('page finish: ' + gl.getProgramInfoLog(program));
+    const { gl, finish: { curves, mix, rest, glow } } = this, program = build(gl, FRAGMENT(!!glow));
     this.program = program;
     this.vao = gl.createVertexArray();
     gl.useProgram(program);
@@ -362,6 +637,12 @@ export class FinishPass {
     gl.uniform3fv(gl.getUniformLocation(program, 'curves'), KNOTS.flatMap((_, k) => curves.map((c) => c[k]!)));
     gl.uniformMatrix3fv(gl.getUniformLocation(program, 'mixing'), false, mix.flat());
     gl.uniform1i(gl.getUniformLocation(program, 'rest'), 1);
+    if (glow) {
+      this.light = new Light(gl, glow);
+      this.place = gl.getUniformLocation(program, 'place');
+      gl.useProgram(program);
+      gl.uniform1i(gl.getUniformLocation(program, 'light'), 2);
+    }
     // The page's own ways to read pixels must not reach this picture, and are left as they were.
     const own = [gl.UNPACK_FLIP_Y_WEBGL, gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, gl.UNPACK_ROW_LENGTH, gl.UNPACK_IMAGE_HEIGHT, gl.UNPACK_SKIP_PIXELS, gl.UNPACK_SKIP_ROWS, gl.UNPACK_SKIP_IMAGES]
       .map((what) => [what, gl.getParameter(what) as number | boolean] as const);

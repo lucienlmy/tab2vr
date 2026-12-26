@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyFinish, distance, findFinish, swatches, type Swatch } from '../../src/core/page-finish';
+import { applyFinish, distance, findFinish, findFinishOf, lightAround, lookAt, swatches, type Swatch } from '../../src/core/page-finish';
 
 const page = (change: (c: number[]) => number[], top = 1): Swatch[] => {
   const list: Swatch[] = [];
@@ -56,6 +56,26 @@ describe('what a page does with its colours on another canvas', () => {
     const f = findFinish(swatches(raw, seen, W, H))!, at = (n: number) => applyFinish(f, [n, n, n].map((v) => v / 255))[1]! * 255;
     expect(at(36), 'dark stays dark').toBeLessThan(33);
     expect(at(60) - at(36), 'and what is on it can be seen').toBeGreaterThan(30);
+  });
+  const lamps = (glow: number) => { // lamps in a dark hall, with the light around them that the page adds
+    const W = 480, H = 270, raw = new Uint8Array(W * H * 4), seen = new Uint8Array(W * H * 4), at = (x: number, y: number, c: number) => (x % 120 < 12 && y % 90 < 12 ? 240 : 6 + (Math.floor(x / 9) * (c + 3) + Math.floor(y / 9) * 7) % 80);
+    for (let i = 0; i < W * H; i++) raw.set([0, 1, 2].map((c) => at(i % W, Math.floor(i / W), c)), i * 4);
+    const light = lightAround(lookAt(raw, raw, W, H).bright, 160, 90)[1]!;
+    for (let i = 0; i < W * H; i++) {
+      const x = i % W, y = Math.floor(i / W), g = glow * light[(Math.floor(y / 3) * 160 + Math.floor(x / 3)) * 3]!;
+      seen.set([0, 1, 2].map((c) => { const plain = Math.sqrt(at(x, y, c) / 255); return 255 * (plain + g * (1 - plain)); }), i * 4);
+    }
+    return lookAt(raw, seen, W, H);
+  };
+  it('the light around lamps is found, and the dark places keep their own colours', () => {
+    const f = findFinishOf([lamps(1.5)])!;
+    for (const c of [0, 1, 2]) expect(f.glow!.reduce((s, w) => s + w[c]!, 0)).toBeGreaterThan(1);
+    for (const c of [0, 1, 2]) expect(f.glow!.reduce((s, w) => s + w[c]!, 0)).toBeLessThan(2);
+    expect(far(applyFinish(f, [0.1, 0.1, 0.1]), [0.316, 0.316, 0.316])).toBeLessThan(0.02);
+  });
+  it('a page without light around its lamps gets none', () => {
+    const f = findFinishOf([lamps(0)])!;
+    expect((f.glow ?? []).flat().every((n) => n < 0.1)).toBe(true);
   });
   it('colours are taken from two pictures place by place', () => {
     const raw = new Uint8Array(6 * 6 * 4).fill(51), seen = new Uint8Array(6 * 6 * 4).fill(102), [s, ...more] = swatches(raw, seen, 6, 6);
