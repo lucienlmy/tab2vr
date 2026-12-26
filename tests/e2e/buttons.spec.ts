@@ -238,9 +238,9 @@ test('a page that draws what the buttons of the gamepad do: the letter of a butt
 test('hints of a car do not stay on the buttons once the hero has got out of it, and come back with him', async ({ page }) => {
   await page.route(/\/\?/, async (route) => {
     const r = await route.fetch(), row = (...h: string[][]) => h.map(([k, does]) => `<span style="margin:0 12px"><b>${k}</b>${does}</span>`).join('');
-    const car = row(['RT', 'GAS'], ['LT', 'BRAKE'], ['RB', 'FIRE'], ['A', 'HANDBRAKE'], ['Y', 'GET OUT']), foot = row(['RT', 'PUNCH'], ['RB', 'FIRE'], ['A', 'JUMP'], ['X', 'RELOAD'], ['Y', 'GET IN']);
-    await route.fulfill({ response: r, body: await r.text() + `<div id="row" style="position:fixed;left:200px;bottom:60px;z-index:1000;color:#fff;font:20px sans-serif">${car}</div><script>window.pad = { gamepad: { jump: 0, melee: 1, reload: 2, swap: 3, aim: 6, fire: 7, crouch: 11 } };
-      window.sit = (yes) => { document.querySelector('#row').innerHTML = yes ? '${car}' : '${foot}'; }; setInterval(() => navigator.getGamepads(), 8)</script>` });
+    const car = row(['RT', 'GAS'], ['LT', 'BRAKE'], ['RB', 'FIRE'], ['A', 'HANDBRAKE'], ['Y', 'GET OUT']), foot = row(['RT', 'PUNCH'], ['RB', 'FIRE'], ['A', 'JUMP'], ['B', 'PUT AWAY'], ['X', 'RELOAD'], ['Y', 'GET IN']);
+    await route.fulfill({ response: r, body: await r.text() + `<div><div style="position:fixed;left:200px;bottom:120px;z-index:1000;color:#fff"><span><b>B</b>Feedback</span></div><div id="row" style="position:fixed;left:200px;bottom:60px;z-index:1000;color:#fff;font:20px sans-serif">${car}</div></div><script>window.pad = { gamepad: { jump: 0, melee: 1, reload: 2, swap: 3, aim: 6, fire: 7, crouch: 11 } };
+      window.sit = (yes) => { const row = document.querySelector('#row'); row.innerHTML = yes ? '${car}' : '${foot}'; row.style.opacity = 1; setTimeout(() => { row.style.opacity = 0; }, 1500); }; setInterval(() => navigator.getGamepads(), 8)</script>` });
   });
   await page.addInitScript({ path: 'dist/test/emulator.js' });
   await page.addInitScript({ path: 'dist/tab2vr.user.js' });
@@ -251,7 +251,11 @@ test('hints of a car do not stay on the buttons once the hero has got out of it,
   await expect.poll(rows, { timeout: 15000 }).toContain('LEFT TRIGGER BRAKE');
   await sit(false);
   await expect.poll(rows, { timeout: 15000 }).toContain('LEFT TRIGGER AIM');
+  // The hints fade away after a moment, and BRAKE does not come back with that.
+  await page.waitForTimeout(4000);
+  expect(await rows()).toContain('LEFT TRIGGER AIM');
   expect(await rows()).toContain('GET IN');
+  expect(await rows()).toContain('RIGHT UPPER PUT AWAY');
   expect(await rows()).not.toContain('BRAKE');
   await sit(true);
   await expect.poll(rows, { timeout: 15000 }).toContain('LEFT TRIGGER BRAKE');

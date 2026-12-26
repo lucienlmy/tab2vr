@@ -202,8 +202,8 @@ export const besides = (n: Node, sign: string): string => n.nodeType === 3 ? ((n
 export class PadNames {
   private readonly shown = new Map<string, string>();
   private table: Said['pad'] = {};
-  /** Buttons that the hints named during play, and of them those that the hints leave out now: he has left the car, and BRAKE with it. */
-  private readonly hinted = new Set<string>();
+  /** The row of hints that a name came from, and the names that their row, still on the page, leaves out now: he has left the car, and BRAKE with it. */
+  private readonly rows = new Map<string, Element>();
   private readonly gone = new Set<string>();
   /** What the page has said of a button; what its hints said and say no more gives way to what its scripts have for the button. */
   private saidOf(id: string): string | undefined { return this.gone.has(id) && this.table[Number(id)] ? undefined : this.shown.get(id); }
@@ -280,18 +280,26 @@ export class PadNames {
   /** Reads lists on the page: the name of a button in one element, what it does beside it. True: there is something new. */
   /** `air`: he flies, and what the page says of a button may be true only there. */
   read(root: Element, air = false): boolean {
-    const all = this.find(root), before = [...this.shown].join();
+    const all = this.find(root), before = [...this.shown, ...this.gone].join();
     this.findHints(root);
     // "A" and "Back" are also a key and a button of a menu: only in a list with others that nothing else is called.
     const lists = new Set(all.filter((f) => f.sure).flatMap((f) => around(f.own))), found = new Map<string, string>();
     const mine = all.filter((f) => f.sure || around(f.own).some((e) => lists.has(e)));
-    for (const { id, what } of mine) if (!found.has(id)) found.set(id, what);
+    const row = new Map<Element, Set<string>>();
+    for (const { id, own } of mine) { const el = own.parentElement; if (el) row.set(el, (row.get(el) ?? new Set()).add(id)); }
+    // A "B" that stands alone, "Feedback" beside it, is the key as often as the button: a row of hints that has a B knows better.
+    const inRow = ({ own }: { own: Element }) => (row.get(own.parentElement!)?.size ?? 0) >= 3;
+    for (const { id, what } of [...mine.filter(inRow), ...mine]) if (!found.has(id)) found.set(id, what);
     // The gas and the brake on the triggers are enough: a page names the others only once it has been asked to.
     const pedals = /gas|faster/.test(actOf(found.get('7') ?? '')) && /brake/.test(actOf(found.get('6') ?? ''));
     if (!pedals && (found.size < 5 || mine.filter((f) => f.sure).length < 3)) return false;
     for (const { own } of mine) { const spot = own.parentElement; if (spot && spot !== root && this.spots.size < 12 && spot.childElementCount < 12 && seen(spot)) this.spots.set(spot, ''); }
     for (const [id, what] of found) if (!this.now.has(id) && !(air && (this.shown.has(id) || this.table[Number(id)]))) this.shown.set(id, what);
-    return [...this.shown].join() !== before;
+    // Also a row that has faded away has the words of this moment. One hint that comes and goes says nothing of the others: only a row of them does.
+    for (const [id, el] of this.rows) { const now = row.get(el); if (now?.has(id) || !el.isConnected) this.gone.delete(id); else if (now && now.size >= 3 && !found.has(id)) this.gone.add(id); }
+    for (const [el, ids] of row) for (const id of ids) if (!this.rows.has(id) || !this.rows.get(id)!.isConnected) this.rows.set(id, el);
+    for (const id of found.keys()) this.gone.delete(id);
+    return [...this.shown, ...this.gone].join() !== before;
   }
 
   /** Looks again only at the hints that the page shows during play, and only if they have changed: often. True: `now` is another. */
@@ -336,14 +344,11 @@ export class PadNames {
       if (text !== was) { this.spots.set(el, text); moved = true; }
     }
     if (!moved) return false;
-    const before = [...this.now, ...this.gone].join();
+    const before = [...this.now].join();
     this.now.clear();
     this.live.clear();
     for (const el of this.spots.keys()) if (seen(el)) for (const { id, what, own } of this.find(el)) if (seen(own)) { this.live.set(id, what); if (this.shown.has(id) && this.shown.get(id) !== what) this.now.set(id, what); }
-    this.gone.clear();
-    // One hint that comes and goes says nothing of the others: only a row of them does.
-    if (this.live.size >= 3) { for (const id of this.hinted) if (!this.live.has(id)) this.gone.add(id); for (const id of this.live.keys()) this.hinted.add(id); }
-    return [...this.now, ...this.gone].join() !== before;
+    return [...this.now].join() !== before;
   }
 
   private find(root: Element): Array<{ id: string; what: string; sure: boolean; own: Element }> {
