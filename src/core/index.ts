@@ -23,6 +23,7 @@ import { GpuClock } from './gpu-clock';
 import { GpuTimer } from './gpu-timer';
 import { usualPlace } from './gpu-camera';
 import { placeOf, WorldUp } from './world-up';
+import { GpuMirrors } from './gpu-mirrors';
 import { GpuPage, type GpuPageInVr } from './gpu-page';
 import { type GpuOver, GpuScreen } from './gpu-screen';
 import { Graphics } from './graphics';
@@ -644,12 +645,13 @@ export class Tab2VR {
       return run();
     };
 
-    const self = this;
+    const self = this, mirrors = gpu && new GpuMirrors();
     const render: RenderFn = function (this: WebGLRenderer, ...args) {
       const scenes = (args[0] as Scene)?.isScene ? 1 : 0;
       v.depth++;
       v.scenes += scenes;
-      try { if (self.quiet && self.active === v) self.quiet.draw(() => self.onRender(v, args)); else self.onRender(v, args); } finally { v.depth--; v.scenes -= scenes; }
+      const draw = () => { if (self.quiet && self.active === v) self.quiet.draw(() => self.onRender(v, args)); else self.onRender(v, args); };
+      try { if (mirrors) mirrors.draw(args[1] as PerspectiveCamera, draw); else draw(); } finally { v.depth--; v.scenes -= scenes; }
       if (self.active && self.active !== v && !v.depth) self.ui.drewBeside(renderer.domElement);
     };
     const setAnimationLoop: WebGLRenderer['setAnimationLoop'] = (cb) => {
