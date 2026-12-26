@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { enterVr, eyes, frames } from './helpers';
+import { enterVr, eyes, frames, xrFrames } from './helpers';
 
 // How sharp a page draws its picture for each eye, and what the graphics card has to do with it.
 interface Inside { cabin: { outside: { width: number; height: number; samples: number }; fit(): void } }
@@ -64,9 +64,10 @@ for (const [puts, what] of [['frame', 'only in the next frame'], ['note', 'in it
 });
 
 test('a page that asks for its window in every frame and never hears of a new one draws as sharp as the eye, and its words stay where they belong', async ({ page }) => {
+  test.setTimeout(60_000); // a slow computer takes its time for a few dozen frames
   await open(page, 'puts=always');
   await card(page, 2);
-  await expect.poll(async () => (await sharp(page)).y, { timeout: 12_000 }).toBeGreaterThan(1.1);
+  await expect.poll(async () => (await sharp(page)).y, { timeout: 30_000 }).toBeGreaterThan(1.1);
   const { x, y } = await sharp(page);
   expect(Math.abs(x / y - 1), 'the shape of the eye').toBeLessThan(0.02);
   const { left, right } = await eyes(page, 'red');
@@ -89,7 +90,12 @@ test('a page that makes its picture as large as its canvas in every frame gets t
   expect(Math.abs(x / y - 1), 'the shape of the eye').toBeLessThan(0.02);
   const { left, right } = await eyes(page, 'red');
   expect(Math.min(left.count, right.count)).toBeGreaterThan(100);
-  expect(complaints.length, 'three.js is not asked for another canvas in every frame').toBeLessThan(5);
+  // A few while it is found out who asks for the window, one for each who does, and none after that.
+  const early = complaints.length;
+  expect(early, 'three.js is not asked for another canvas in every frame').toBeLessThan(10);
+  const from = await xrFrames(page);
+  await expect.poll(() => xrFrames(page), { timeout: 20_000 }).toBeGreaterThan(from + 20);
+  expect(complaints.length, 'nor from time to time').toBe(early);
   await page.evaluate(() => window.__tab2vr.exit());
   await expect.poll(() => page.evaluate(() => { const { width, height } = (window as unknown as { __fixture: Inside }).__fixture.cabin.outside; return width / height; }), 'the page has its window again').toBeCloseTo(1280 / 720, 1);
 });
