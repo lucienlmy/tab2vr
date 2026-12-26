@@ -1262,9 +1262,7 @@ export class Tab2VR {
     this.keys.use(controls.keys);
     if (controls.wheel && this.keys.smooth === 'none') this.log.note('controls: the left stick is a wheel');
     this.keys.smooth = controls.smooth;
-    // Shots of a ship go where its nose points, not where the hand does: its page's own crosshair, if it has one, is replaced by ours on that line.
     this.ui.hole = controls.channel === 'mouse' && !controls.flies ? AIM_HOLE : 0;
-    this.ui.marksHole = controls.flies && !this.active?.gpu ? AIM_HOLE : 0;
     this.ui.setControls({ keys: controls.keys, mouse: controls.mouse ?? (controls.cursor.steers || controls.drag.works ? { turn: controls.turn } : undefined), ...(controls.channel === 'gamepad' && { padDoes: (act) => this.help?.names.doer(act, controls.words), padNames: { ...CAREFUL_NAMES, ...pedalNames(this.help?.names.pedals(controls.words) ?? {}) } }) });
     if (controls.rolls && !rolls) this.goAlong();
     if (channel === controls.channel && person === controls.person && flies === controls.flies && looks === !!controls.mouse) return;
@@ -1809,11 +1807,16 @@ export class Tab2VR {
     return free ? { x: pad?.axes[2] ?? 0, y: pad?.axes[3] ?? 0 } : { x: 0, y: 0 };
   }
 
+  /** The player sits in what flies and rolls over with it, or steers it from behind. A profile says so with its horizon. */
+  private get ship(): boolean { return this.own ? this.picksHud && !this.own.mouse && this.own.settings?.levelHorizon === false : !!this.controls?.flies; }
+
   private pollMouse(v: View, pad: Gamepad | undefined): void {
     const { mouseAim: aim, stickLook, rig, lock } = this;
-    const ahead = !this.own && !!this.controls?.flies && this.ui.aim.found && this.playing;
+    // Shots of a ship go where its nose points, not where the hand does: its page's own crosshair, if it has one, is replaced by ours on that line.
+    this.ui.marksHole = this.ship && !v.gpu ? AIM_HOLE : 0;
+    const ahead = this.ship && this.ui.aim.found && (this.own ? !this.ui.menu && !this.gamepad.gate.all : this.playing);
     this.aims = ahead;
-    if (this.eyeFrames && this.controls?.flies) this.eyeFrames.aiming = ahead ? 'page' : null;
+    if (this.eyeFrames && this.ship) this.eyeFrames.aiming = ahead ? 'page' : null;
     if (!(aim || stickLook) || !rig || !lock || !v.camera) return;
     const playing = !!lock.element;
     const ray = this.aimRay && anglesOfRay(this.aimRay.dir);
