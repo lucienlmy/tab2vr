@@ -1813,8 +1813,9 @@ export class Tab2VR {
   private pollMouse(v: View, pad: Gamepad | undefined): void {
     const { mouseAim: aim, stickLook, rig, lock } = this;
     // Shots of a ship go where its nose points, not where the hand does: its page's own crosshair, if it has one, is replaced by ours on that line.
-    this.ui.marksHole = this.ship && !v.gpu ? AIM_HOLE : 0;
-    const ahead = this.ship && this.ui.aim.found && (this.own ? !this.ui.menu && !this.gamepad.gate.all : this.playing);
+    const flown = this.ship && (this.own ? !this.ui.menu && !this.gamepad.gate.all : this.playing);
+    this.ui.marksHole = flown && !v.gpu ? AIM_HOLE : 0; // the page keeps its own while ours is not there
+    const ahead = flown && this.ui.aim.found;
     this.aims = ahead;
     if (this.eyeFrames && this.ship) this.eyeFrames.aiming = ahead ? 'page' : null;
     if (!(aim || stickLook) || !rig || !lock || !v.camera) return;

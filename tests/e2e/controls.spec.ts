@@ -380,7 +380,7 @@ test('a ship: the page says what its keys do, the sticks steer it, the hand does
 });
 
 test('a ship with a crosshair in the middle of its page: it is out in the world, on the line of its nose, as long as the page shows one', async ({ page }) => {
-  await page.addInitScript(() => addEventListener('DOMContentLoaded', () => document.body.insertAdjacentHTML('beforeend', '<p style="display:none">WASD/QE — fly · Space — fire · Mouse — aim</p><style>#cross{position:absolute;left:50%;top:50%;width:2px;height:2px;margin:-1px 0 0 -1px;background:#7df}#cross::before,#cross::after{content:"";position:absolute;background:#7df;top:0;width:14px;height:2px}#cross::before{left:-22px}#cross::after{left:10px}</style><div id="cross"></div>')));
+  await page.addInitScript(() => addEventListener('DOMContentLoaded', () => document.body.insertAdjacentHTML('beforeend', '<p style="display:none">WASD/QE — fly · Space — fire · Mouse — aim</p><style>#cross{position:absolute;left:50%;top:50%;width:2px;height:2px;margin:-1px 0 0 -1px;background:#7df}#cross::before,#cross::after{content:"";position:absolute;background:#7df;top:0;width:14px;height:2px}#cross::before{left:-22px}#cross::after{left:10px}</style><div id="cross"></div><div style="position:absolute;left:20px;top:20px;color:#fff;font:20px sans-serif">SCORE 120</div>')));
   await open(page, 'mode=game&pad=off&drive=plane');
   await page.evaluate(() => { void document.querySelector<HTMLElement>('canvas[data-engine]')!.requestPointerLock(); });
   await expect.poll(() => report(page).then((r) => r.controls)).toMatchObject({ channel: 'mouse', flies: true });
@@ -392,6 +392,11 @@ test('a ship with a crosshair in the middle of its page: it is out in the world,
   await expect.poll(now).toEqual(['page', 0]);
   await page.evaluate(() => { document.getElementById('cross')!.style.display = 'none'; });
   await expect.poll(now, 'the page shows none: neither do we').toEqual([null, 0]);
+  await page.evaluate(() => {
+    Object.defineProperty((window.__tab2vr as unknown as { controls: object }).controls, 'channel', { get: () => null, set: () => {} });
+    document.getElementById('cross')!.style.display = '';
+  });
+  await expect.poll(now, 'no known controls, so none of ours: the page keeps its own').toEqual([null, 3]);
 });
 
 test('the window is not in front any more: the game goes on in VR, and hears of it again after that', async ({ page }) => {
