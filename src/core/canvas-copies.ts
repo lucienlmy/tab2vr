@@ -2,6 +2,7 @@
 // In VR what they draw goes to the headset, and they would copy a canvas on which nothing has been drawn since. When a page copies it, its last
 // draws for the screen are done once more, flat and as large as the page believes its canvas to be, and it gets that.
 import type { WebGLRenderer } from './three';
+import { withCanvasBuffers, withSize } from './eye-pipeline';
 import type { GpuRenderer } from './webgpu';
 
 type RenderArgs = Parameters<WebGLRenderer['render']>;
@@ -72,8 +73,8 @@ export class CanvasCopies {
   private picture(): HTMLCanvasElement | null {
     if (this.failed || this.busy || !this.draws.length) return null;
     try {
-      const [w, h] = this.size.map((n) => Math.max(1, Math.floor(n))) as [number, number], size = w + 'x' + h, own = this.own ??= this.make();
-      if (!this.done || own.size !== size) this.draw(own.target, own.size === size ? null : [w, h]);
+      const [w, h] = this.size.map((n) => Math.max(1, Math.floor(n + 1e-6))) as [number, number], size = w + 'x' + h, own = this.own ??= this.make();
+      if (!this.done || own.size !== size) this.draw(own, [w, h], own.size !== size);
       own.size = size;
       this.done = true;
       return own.canvas;
@@ -89,20 +90,23 @@ export class CanvasCopies {
     return { canvas, target: new (now.constructor as new (canvas: HTMLCanvasElement) => CanvasTarget)(canvas), size: '' };
   }
 
-  private draw(target: CanvasTarget, size: [number, number] | null): void {
+  private draw({ canvas, target }: NonNullable<CanvasCopies['own']>, size: [number, number], anew: boolean): void {
     const { renderer: r, gpu, draws } = this, targets = gpu as unknown as Required<Targets>, page = targets.getCanvasTarget();
     const { enabled } = r.xr, { autoClear } = r, output = gpu.getOutputRenderTarget(), previous = r.getRenderTarget(), face = r.getActiveCubeFace(), mip = r.getActiveMipmapLevel();
     this.busy = true;
     r.xr.enabled = false;
     try {
       targets.setCanvasTarget(target);
-      if (size) target.setSize(...size, false); // three.js makes new buffers only for the one that it draws to
+      if (anew) target.setSize(...size, false); // three.js makes new buffers only for the one that it draws to
       gpu.setOutputRenderTarget(null);
       r.setRenderTarget(null);
-      draws.forEach((args, i) => {
-        r.autoClear = !i || autoClear;
-        this.render.apply(r, args);
-      });
+      // In the middle of the page's frame the renderer tells everybody the size of an eye, and three.js would make the depth of this canvas as large.
+      withSize(r as never, ...size, () => { withCanvasBuffers(gpu, () => canvas, () => {
+        draws.forEach((args, i) => {
+          r.autoClear = !i || autoClear;
+          this.render.apply(r, args);
+        });
+      }); });
     } finally {
       r.autoClear = autoClear;
       r.setRenderTarget(previous, face, mip);
