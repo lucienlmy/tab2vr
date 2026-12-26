@@ -19,6 +19,25 @@ export function gradientColor(image: string): string | null {
   return `rgba(${sum.slice(0, 3).map((n) => Math.round(n / alpha)).join(', ')}, ${Math.round((alpha / colors.length) * 100) / 100})`;
 }
 
+const partsOf = (color: string): number[] => color.split(/[\s,/]+/).filter(Boolean).map(Number);
+
+/**
+ * The colour of a box that a gradient fills from edge to edge with nothing to see through, under a shine or a shadow of the page's own: a health bar.
+ * Null: no such gradient. One that takes only a part of the box is a cap or a line on it and does not count.
+ */
+export function solidOf({ backgroundImage, backgroundSize, backgroundRepeat }: Pick<CSSStyleDeclaration, 'backgroundImage' | 'backgroundSize' | 'backgroundRepeat'>): string | null {
+  if (!backgroundImage.includes('gradient(')) return null;
+  const sizes = (backgroundSize || 'auto').split(','), repeats = (backgroundRepeat || 'repeat').split(',');
+  const layers = layersOf(backgroundImage).filter((_, i) => !repeats[i % repeats.length]!.includes('no-repeat') || /^\s*(auto|cover|100%)(\s+(auto|100%))?\s*$/.test(sizes[i % sizes.length]!));
+  const solid = layers.findIndex((layer) => {
+    const colors = layer.includes('gradient(') ? [...layer.matchAll(/rgba?\(([^)]+)\)/g)] : [];
+    return !!colors.length && colors.every((c) => (partsOf(c[1]!)[3] ?? 1) > 0.99);
+  });
+  if (solid < 0) return null;
+  const mean = (images: string) => partsOf(gradientColor(images)?.replace(/^rgba\(|\)$/g, '') ?? '0, 0, 0, 0'), under = mean(layers[solid]!), over = mean(layers.slice(0, solid).join()), a = over[3]!;
+  return `rgba(${[0, 1, 2].map((i) => Math.round(over[i]! * a + under[i]! * (1 - a))).join(', ')}, 1)`;
+}
+
 const DENSE = 0.6, THIN = 0.4, SIDE = [0.04, 0.6] as const; // opacity; share of the box
 
 /** A gradient from one side of its box that is dense there and fades towards the other: the dense part, and its colour. Null: nothing like that. */

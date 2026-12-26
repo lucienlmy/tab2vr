@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { denseSide, fillsOf, gradientColor, shownPart } from '../../src/core/page-art';
+import { denseSide, fillsOf, gradientColor, shownPart, solidOf } from '../../src/core/page-art';
 import { drawPageUi, type Box } from '../../src/core/page-ui';
 
 it('a gradient becomes a plate of its average colour', () => {
@@ -7,6 +7,20 @@ it('a gradient becomes a plate of its average colour', () => {
   expect(gradientColor('linear-gradient(90deg, rgba(200, 0, 0, 0.5), rgba(0, 0, 0, 0))')).toBe('rgba(200, 0, 0, 0.25)');
   expect(gradientColor('none')).toBeNull();
   expect(gradientColor('url("a.webp")')).toBeNull();
+});
+
+it('a health bar with a shine over its colour is a filled box of that colour (Cinderglass)', () => {
+  const shine = 'linear-gradient(rgba(255, 255, 255, 0.22), rgba(0, 0, 0, 0) 50%)', fill = 'linear-gradient(90deg, rgb(20, 110, 80), rgb(40, 170, 120))';
+  const of = (backgroundImage: string, backgroundSize = 'auto', backgroundRepeat = 'repeat') => solidOf({ backgroundImage, backgroundSize, backgroundRepeat });
+  expect(of(`${shine}, ${fill}`)).toBe('rgba(55, 153, 117, 1)');
+  expect(of(`${fill}, ${shine}`)).toBe('rgba(30, 140, 100, 1)');
+  expect(of(shine)).toBeNull();
+  expect(of(`${shine}, url("a.webp")`)).toBeNull();
+  expect(of('none')).toBeNull();
+  // a golden cap at the foot of a red mark (The Ninth Bell)
+  const cap = 'linear-gradient(rgb(243, 212, 136), rgb(156, 112, 31))';
+  expect(of(`${cap}, ${fill}`, '100% 14px, auto', 'no-repeat, repeat')).toBe('rgba(30, 140, 100, 1)');
+  expect(of(`${cap}, ${shine}`, '100% 14px, auto', 'no-repeat, repeat')).toBeNull();
 });
 
 it('a gradient that is dense at one side: that side is a pane', () => {

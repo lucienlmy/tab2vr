@@ -631,6 +631,17 @@ test('a shadow that fades away in a corner and a corner that is turned over are 
   expect((await boxes()).filter((w) => w === 600 || w === 167)).toEqual([]);
 });
 
+test('a health bar whose colour has a shine over it is full in VR too (Cinderglass)', async ({ page }) => {
+  await open(page, 'mode=composer');
+  await page.evaluate(() => document.body.insertAdjacentHTML('beforeend', '<b style="position:fixed;left:32px;bottom:60px;color:#fff">Armor</b><div style="position:fixed;left:32px;bottom:34px;width:270px;height:10px;padding:3px;background:linear-gradient(#2a3036,#090b0d)">'
+    + '<i id="fill" style="display:block;height:100%;width:201px;background:linear-gradient(#ffffff38,#0000 50%),linear-gradient(90deg,#16704c,#2fae78)"></i></div>'));
+  await enterVr(page);
+  const fills = () => page.evaluate(() => (window.__tab2vr as unknown as { ui: { last: { boxes: Array<{ w: number; h: number; own: boolean; color?: string }> } | null } }).ui.last?.boxes.filter((b) => !b.own && b.h === 10).map((b) => [b.w, b.color]) ?? []);
+  await expect.poll(fills, { timeout: 10_000 }).toEqual([[201, 'rgba(59, 155, 115, 1)']]);
+  await page.evaluate(() => { document.getElementById('fill')!.style.width = '90px'; }); // a hit
+  await expect.poll(fills).toEqual([[90, 'rgba(59, 155, 115, 1)']]);
+});
+
 test('a gradient over the whole window is a pane where a menu stands on its dense side, and nothing without the menu', async ({ page }) => {
   await open(page, 'mode=composer');
   await page.evaluate(() => { document.body.insertAdjacentHTML('beforeend', '<div style="position:fixed;inset:0;background:linear-gradient(270deg, rgba(6,17,29,.98), rgba(9,23,35,.8) 400px, rgba(7,21,35,.1) 80%)"></div>'

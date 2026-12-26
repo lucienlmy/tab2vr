@@ -4,7 +4,7 @@
 import type { Sight } from './freed-mouse';
 import { asksName } from './name-field';
 import { PageWalk } from './page-walk';
-import { denseSide, fillsOf, gradientColor, hasCut, inLetters, shownPart, type Art, type Cut, type PageArt } from './page-art';
+import { denseSide, fillsOf, gradientColor, hasCut, inLetters, shownPart, solidOf, type Art, type Cut, type PageArt } from './page-art';
 import { paintDrawings, withAlpha, type Drawing } from './page-drawings';
 import { usedOf } from './hud-extent';
 import { movedLabel } from './far-marks';
@@ -527,7 +527,7 @@ export function isAbove(win: Window, a: Element, b: Element): boolean {
 /** The colour of what is behind the contents of an element. */
 function colorOf(cs: CSSStyleDeclaration): string | null { return inLetters(cs) ? null : fillOf(cs); }
 function fillOf(cs: CSSStyleDeclaration): string | null {
-  return alphaOf(cs.backgroundColor) > 0.1 ? cs.backgroundColor : gradientColor(fillsOf(cs));
+  return alphaOf(cs.backgroundColor) > 0.1 ? cs.backgroundColor : solidOf(cs) ?? gradientColor(fillsOf(cs));
 }
 
 /** How much of its box a shape that is cut out as a polygon takes, 0–1. A corner of a sheet must not be shown as a whole rectangle. */
@@ -542,7 +542,7 @@ export function cutOf(clipPath: string, w: number, h: number): number {
 const MOST = 0.7; // of its box: cut corners and slanted sides are still a button
 
 /** Nothing but a shadow that fades away, in a corner or along an edge: one colour all over would be a pane in front of the game. */
-const isShade = (el: Element, cs: CSSStyleDeclaration): boolean => !el.hasChildNodes() && alphaOf(cs.backgroundColor) <= 0.1 && /gradient\(.*rgba\([^)]*, 0\)/.test(cs.backgroundImage);
+const isShade = (el: Element, cs: CSSStyleDeclaration): boolean => !el.hasChildNodes() && alphaOf(cs.backgroundColor) <= 0.1 && /gradient\(.*rgba\([^)]*, 0\)/.test(cs.backgroundImage) && !solidOf(cs);
 
 /** A shape that is cut out can't have a border: pages lay a slightly smaller one of another colour over it, and what is left to see is an edge. */
 export function fillingOf(el: Element, cs: CSSStyleDeclaration, win: Pick<Window, 'getComputedStyle'>): string | null {
