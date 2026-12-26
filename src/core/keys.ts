@@ -165,7 +165,9 @@ export class KeySender {
   private send(next: Set<string>): void {
     const before = this.down;
     this.down = next;
-    for (const code of before) if (!next.has(code)) this.fire('keyup', code);
+    // The click comes last: a page that opens a menu or starts on it may listen to no key any more, and the key would stay down for it.
+    const up = [...before].filter((code) => !next.has(code)), isClick = (code: string) => /^(Button|Mouse|Pointer)\d/.test(code);
+    for (const code of [...up.filter((c) => !isClick(c)), ...up.filter(isClick)]) this.fire('keyup', code);
     for (const code of next) if (!before.has(code)) this.fire('keydown', code);
   }
 

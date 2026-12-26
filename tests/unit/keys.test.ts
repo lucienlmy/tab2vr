@@ -102,7 +102,7 @@ describe('KeySender', () => {
     keys.use(car);
     expect(poll(held)).toEqual(['down Button0', 'down KeyW']);
     keys.use(shooter);
-    expect(sent.splice(0)).toEqual(['up Button0', 'up KeyW']);
+    expect(sent.splice(0)).toEqual(['up KeyW', 'up Button0']);
     expect(poll(held)).toEqual([]);
     keys.use(car);
     expect(sent.splice(0)).toEqual(['down KeyW']);
@@ -115,6 +115,17 @@ describe('KeySender', () => {
     expect(poll(held)).toEqual(['down Button0']);
     keys.use(car); sent.length = 0;
     expect(poll(held)).toEqual([]);
+  });
+
+  it('gas and click on one trigger: a page that stops listening to keys on the click has heard that the key is up', () => {
+    const held = new Set<string>(); let paused = false;
+    Object.assign(keys, { button: (down: boolean) => { if (!down) paused = !paused; } });
+    Object.assign(keys, { key: (type: string, code: string) => { if (!paused) type === 'keydown' ? held.add(code) : held.delete(code); } });
+    keys.use({ 'right-trigger': 'Button0+KeyW' });
+    poll({ right: pad([0]) });
+    expect([...held]).toEqual(['KeyW']);
+    poll({ right: pad([]) });
+    expect([paused, ...held]).toEqual([true]);
   });
 
   it('two controls may share a key', () => {
