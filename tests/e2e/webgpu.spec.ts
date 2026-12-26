@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { sameSharpness, aimAt, button, enterVr, expectReadyMenu, eyes, frames, noteShaders, pull, putCardsAway, xrFrames } from './helpers';
+import { sameSharpness, aimAt, button, enterVr, expectReadyMenu, eyes, frames, noteShaders, pull, putCardsAway, xrFrames, headsetLenses } from './helpers';
 
 // WebGPU on the processor: works on any machine, slowly.
 test.use({ launchOptions: { args: ['--enable-unsafe-webgpu', '--enable-features=Vulkan', '--use-webgpu-adapter=swiftshader', '--use-vulkan=swiftshader', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] } });
@@ -740,17 +740,6 @@ test('steps: a page that works out its size again in the middle of a frame, from
   await expect.poll(() => xrFrames(page), { timeout: 20_000 }).toBeGreaterThan(before + 5);
   same(await shown(), 'in every frame');
   expect(errors).toEqual([]);
-});
-
-/** Lenses that look to the sides and down, as those of a headset. */
-const headsetLenses = (page: Page) => page.evaluate(() => {
-  const own = Object.getOwnPropertyDescriptor(XRView.prototype, 'projectionMatrix')!;
-  Object.defineProperty(XRView.prototype, 'projectionMatrix', { configurable: true, get(this: XRView) {
-    const m = new Float32Array(own.get!.call(this) as Float32Array);
-    m[8] = this.eye === 'left' ? -0.2424 : 0.2424;
-    m[9] = -0.193;
-    return m;
-  } });
 });
 
 for (const mode of ['pipeline', 'steps']) for (const three of ['r187', 'now']) test(`${mode}, three.js ${three}: what a mirror shows is in its place with the lenses of a headset`, async ({ page }, info) => {

@@ -13,6 +13,26 @@ export function noteCanvas(canvas: HTMLCanvasElement, type: string, context: unk
   else if (type === 'webgl' || type === 'webgl2') bare3d.set(canvas, context as Drawing);
 }
 
+const clean = new WeakMap<Moving, { of: string; is: boolean }>();
+/** What moves in a page. */
+export type Moving = HTMLCanvasElement | HTMLVideoElement;
+
+/**
+ * Its picture can be taken into another one: there is nothing in it from another site. Asked once, and by a frame of a film, which is refused for the
+ * same reason: to read a px of it, the page would wait until the graphics card has done all it has to.
+ */
+export function isReadable(el: Moving, win: Window & typeof globalThis): boolean {
+  const film = 'videoWidth' in el, of = film ? el.currentSrc : '';
+  if (film ? el.readyState < 2 || !el.videoWidth : !flat.has(el) || !el.width || !el.height) return false;
+  let known = clean.get(el);
+  if (!known || known.of !== of) {
+    let is = true;
+    try { new win.VideoFrame(el, { timestamp: 0 }).close(); } catch { is = false; }
+    clean.set(el, (known = { of, is }));
+  }
+  return known.is;
+}
+
 const DRAWS = ['drawArrays', 'drawElements', 'drawArraysInstanced', 'drawElementsInstanced'] as const;
 type Drawing = Partial<Record<(typeof DRAWS)[number], (...args: unknown[]) => void>>;
 

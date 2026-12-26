@@ -396,13 +396,16 @@ export class UiMirror {
     yield;
     // While the card still has to hand over what is on them, they are the ones we have found before: without them nobody would need it, and it would be asked for again and again.
     if (this.game && (!this.late || this.late.what === 'finding')) this.found = yield* this.inTime('finding', () => this.canvases.finding(this.game!));
-    const there = this.game ? this.found : [], found = there?.filter((c) => c.isConnected) ?? [], sheet = this.game && there ? this.canvases.sheet : null;
+    const there = this.game ? this.found : [], sheet = this.game && there ? this.canvases.sheet : null;
+    let found = there?.filter((c) => c.isConnected) ?? [];
     yield;
     const menu = this.page.menus ? anyVisible(this.win.document, this.page.menus) : !!sheet || this.guess?.(layout);
     if (menu && apart && names.some((el) => this.labels!.isPressed(el))) { // now the laser comes, and they have to be there for it
       names = names.filter((el) => !this.labels!.isPressed(el));
       layout = yield* read();
     }
+    // A picture over a screen in a cockpit is out there with the rest of it, see `fitOf`.
+    if (!menu && settings.hud && !this.panel.settingsRect) found = found.filter((c) => !names.some((el) => el.contains(c) && this.labels!.fitOf(el)));
     const pictures = this.page.pictures ? anyVisible(this.win.document, this.page.pictures) : found.length > 0;
     yield;
     const { settingsRect } = this.panel;
@@ -460,7 +463,8 @@ export class UiMirror {
     else if (middle && !this.page.pictures && content.state === 'empty') this.aim.without({ state: 'hud', items: layout.items, boxes: layout.boxes }, layout, middle, this.now(), !this.hole); // a page without a word may have one
     else this.aim.found = false;
     const far = content.state !== 'menu' && !settingsOpen && settings.hud;
-    this.far = [...(far && world.length ? yield* this.drawings.marks(world) : []), ...(far && names.length ? yield* this.drawings.labels(names, (el) => this.labels!.isMiddle(el)) : [])];
+    this.far = [...(far && world.length ? yield* this.drawings.marks(world) : []), ...(far && names.length ? yield* this.drawings.labels(names, (el) => this.labels!.isMiddle(el), (el) => this.labels!.fitOf(el)) : [])];
+    if (content.pictures && this.far.some((m) => m.pictures?.length)) content.pictures = content.pictures.filter((p) => !this.far.some((m) => m.pictures?.some((q) => q.canvas === p.canvas)));
     if (this.page.picturesRedrawn) {
       for (const { canvas } of content.pictures ?? []) if ('getContext' in canvas) this.gate.hold(canvas);
       while (!this.gate.ready && this.now() - began < PICTURE_MS) yield true;

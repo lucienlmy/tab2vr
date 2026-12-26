@@ -23,6 +23,15 @@ describe('marks out in the world', () => {
     expect(((r! - l!) / 2) * window.w).toBeCloseTo(20);
   });
 
+  it('what the page has stretched over a screen covers that screen, also through the uneven lens of an eye', () => {
+    const eye = new PerspectiveCamera(95, 0.93), e = eye.projectionMatrix.elements, at = (p: Vector3) => p.clone().applyMatrix4(camera.matrixWorldInverse).applyMatrix4(eye.projectionMatrix);
+    [e[8], e[9]] = [-0.24, 0.1];
+    const corners = [new Vector3(-0.5, 0.3, -4), new Vector3(0.7, -0.4, -4)].map((p) => p.applyMatrix4(camera.matrixWorld)), [a, b] = corners.map((p) => { const v = at(p); return [((v.x + 1) / 2) * 1280, ((1 - v.y) / 2) * 720] as const; });
+    const box = { x: 0, y: 0, w: b![0] - a![0], h: b![1] - a![1] }, m = new Matrix4().fromArray(placeFar([1, 0, 0, 1, ...a!], box, window, { ...sight, lens: e }, 4, true));
+    expect(new Vector3(0, 0, 0).applyMatrix4(m).distanceTo(corners[0]!)).toBeLessThan(1e-3);
+    expect(new Vector3(1, 1, 0).applyMatrix4(m).distanceTo(corners[1]!)).toBeLessThan(1e-3);
+  });
+
   it('through the wide lens of an eye it keeps the size that it has through the page\'s own', () => {
     const eye = new PerspectiveCamera(95, 0.93), wide = { ...sight, lens: eye.projectionMatrix.elements }, box = { x: -10, y: -10, w: 20, h: 20 };
     const size = (s: typeof sight, axis: 0 | 4) => { const m = placeFar([1, 0, 0, 1, 640, 360], box, window, s, 10); return Math.hypot(m[axis]!, m[axis + 1]!, m[axis + 2]!); };

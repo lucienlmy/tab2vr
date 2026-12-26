@@ -1,8 +1,10 @@
 // Pages without a profile: what their HUD draws with SVG: a ring to aim with, a gauge, a face, the damage of a car. As vectors, not as pictures:
 // the shapes are compared from update to update like the texts, nothing has to be loaded, and they are sharp at any size.
-import { flat, isOverWorld, movedLabel, over, piecesOf, undo, type FarMark, type FarText, type Flat, type Shadow } from './far-marks';
-import { gradientColor, type PageArt } from './page-art';
+import { flat, isOverWorld, movedLabel, NONE, over, piecesOf, stretched, undo, type FarMark, type FarPicture, type FarText, type Flat, type Shadow } from './far-marks';
+import { gradientColor, shownPart, type PageArt } from './page-art';
+import { isReadable } from './page-canvases';
 import { alphaOf, coveredBy, hungOn, isGone, isHidden, modalOf, PANEL_TAG, type Panels, type Picture, type Rect } from './page-ui';
+import type { Fitted } from './world-labels';
 
 const SHAPES = 'path,circle,ellipse,rect,line,polyline,polygon';
 /** What isn't there itself, only what it is used for. */
@@ -21,6 +23,7 @@ const FAINT = 0.1;
 const SHADE = 0.35; // of the window: a colour over more than that would only darken the game
 const PIECES = 40;
 const PARTS = 60; // of one name
+const MANY = 240; // of a screen in a cockpit
 
 /** One shape: `d` in its own units, `m` to px of the page. */
 export interface Shape { d: string; m: number[]; fill?: string; rule?: CanvasFillRule; line?: string; w?: number; dash?: number[]; shift?: number; cap?: CanvasLineCap; join?: CanvasLineJoin; a?: number }
@@ -99,19 +102,21 @@ export class PageDrawings {
     return out;
   }
 
+  private turns = 0;
+
   /** The same of HTML: its words, what is behind them, and the icons between them. */
-  *labels(of: readonly HTMLElement[], isMiddle: (el: HTMLElement) => boolean = () => false): Generator<void, FarMark[]> {
+  *labels(of: readonly HTMLElement[], isMiddle: (el: HTMLElement) => boolean = () => false, fitOf: (el: HTMLElement) => Fitted | null = () => null): Generator<void, FarMark[]> {
     const out: FarMark[] = [], opacities = new Map<Element, number>(), { win } = this, range = win.document.createRange();
     for (const el of of) {
-      const by = movedLabel(el, win);
+      const fitted = fitOf(el), now = fitted && stretched(el, fitted.stage), by = now ? NONE : movedLabel(el, win), pictures: FarPicture[] = [];
       if (!by || !el.isConnected || this.opacityOf(el, opacities) < FAINT) continue;
       yield;
       const own = new win.DOMMatrixReadOnly(win.getComputedStyle(el).transform), r = el.getBoundingClientRect(), { left, top, transform } = el.style, { marginLeft, marginTop } = win.getComputedStyle(el), [ox, oy] = win.getComputedStyle(el).transformOrigin.split(' ').map(parseFloat);
       const px = (v: string) => (v.endsWith('px') ? parseFloat(v) : 0);
       // Where it would be if the page had not moved it, and not shifted it by a margin either: that only puts its middle on the place.
       const root: Flat = [1, 0, 0, 1, round(r.left - px(left) - own.e - ox! * (1 - own.a) - px(marginLeft), 10), round(r.top - px(top) - own.f - oy! * (1 - own.d) - px(marginTop), 10)];
-      const at = over(root, by), inv = undo(at), [kx, ky] = [1 / at[0], 1 / at[3]], shapes: Shape[] = [], texts: FarText[] = [];
-      if (transform && !(own.a > 0 && own.d > 0)) continue;
+      const at: Flat = now ? [1, 0, 0, 1, now.x, now.y] : over(root, by), inv = undo(at), [kx, ky] = [1 / at[0], 1 / at[3]], shapes: Shape[] = [], texts: FarText[] = [];
+      if (!now && transform && !(own.a > 0 && own.d > 0)) continue;
       let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
       const local = (b: { left: number; top: number; width: number; height: number }, pad = 0) => {
         const l = { x: (b.left - at[4]) * kx, y: (b.top - at[5]) * ky, w: b.width * kx, h: b.height * ky };
@@ -119,13 +124,20 @@ export class PageDrawings {
         return l;
       };
       const walker = win.document.createTreeWalker(el, win.NodeFilter.SHOW_ELEMENT | win.NodeFilter.SHOW_TEXT);
-      for (let n: Node | null = el, i = 0; n && i < PARTS; n = walker.nextNode(), i++) {
+      for (let n: Node | null = el, i = 0; n && i < (now ? MANY : PARTS); n = walker.nextNode(), i++) {
         if (n.nodeType === 1) {
           const e = n as Element, a = this.opacityOf(e, opacities);
           if (a < FAINT || !e.checkVisibility({ visibilityProperty: true })) continue;
           if (e instanceof win.SVGGeometryElement) {
             const shape = this.shape(e, opacities);
             if (shape) { local(e.getBoundingClientRect(), (shape.w ?? 0) + 1); shapes.push({ ...shape, m: over(inv, shape.m as unknown as Flat).map((v) => round(v, 1000)) }); }
+          }
+          if (e instanceof win.HTMLCanvasElement || e instanceof win.HTMLVideoElement) {
+            if (now && isReadable(e, win)) {
+              const { objectFit: fit, objectPosition } = win.getComputedStyle(e), from = 'videoWidth' in e && fit === 'cover' ? shownPart({ w: e.clientWidth, h: e.clientHeight }, { w: e.videoWidth, h: e.videoHeight }, 'cover', objectPosition) : undefined;
+              pictures.push({ canvas: e, a, ...local(e.getBoundingClientRect()), ...(from && { from }) });
+            }
+            continue;
           }
           if (!(e instanceof win.HTMLElement) && e.localName !== 'svg') continue;
           const cs = win.getComputedStyle(e), shade = gradientColor(cs.backgroundImage), fill = alphaOf(cs.backgroundColor) >= FAINT ? cs.backgroundColor : shade && alphaOf(shade) >= FAINT ? shade : null, line = parseFloat(cs.borderTopWidth) > 0 && cs.borderTopStyle !== 'none' && alphaOf(cs.borderTopColor) >= FAINT ? cs.borderTopColor : null;
@@ -154,8 +166,13 @@ export class PageDrawings {
           });
         }
       }
-      if (!shapes.length && !texts.length) continue;
+      if (!shapes.length && !texts.length && !pictures.length) continue;
       const box = { x: Math.floor(x0), y: Math.floor(y0), w: Math.ceil(x1) - Math.floor(x0), h: Math.ceil(y1) - Math.floor(y0) };
+      if (now) {
+        const key = JSON.stringify([box, shapes, texts, pictures.length && ++this.turns]); // a picture is painted anew at each reading
+        out.push({ el, root, box, shapes, texts, key, pictures, mid: [fitted!.point[0] * now.w, fitted!.point[1] * now.h], fit: { stage: fitted!.stage, w: now.w, h: now.h } });
+        continue;
+      }
       const mid = isMiddle(el) && ([(r.x + r.width / 2 - at[4]) * kx, (r.y + r.height / 2 - at[5]) * ky] as const);
       out.push({ el, root, box, shapes, texts, key: JSON.stringify([box, shapes, texts]), ...(mid && { mid }) });
     }
@@ -360,15 +377,23 @@ function pathOf(d: string): Path2D {
 }
 
 /** One piece of it, `s` pixels for one of its own units; the context is set so that (0, 0) is the corner of its box. */
-export function paintMark(ctx: CanvasRenderingContext2D, { box, shapes, texts }: FarMark, s: number): void {
+export function paintMark(ctx: CanvasRenderingContext2D, { box, shapes, texts, pictures = [] }: FarMark, s: number, tall = 1): void {
   ctx.save();
   ctx.setTransform(s, 0, 0, s, -box.x * s, -box.y * s);
   const base = ctx.getTransform();
   for (const shape of shapes) paintShape(ctx, base, shape);
   ctx.setLineDash([]);
+  ctx.setTransform(base);
+  for (const { canvas, x, y, w, h, a, from: f } of pictures) {
+    if ('videoWidth' in canvas ? canvas.readyState < 2 : !canvas.width || !canvas.height) continue;
+    ctx.globalAlpha = a;
+    if (f) ctx.drawImage(canvas, f.x, f.y, f.w, f.h, x, y, w, h);
+    else ctx.drawImage(canvas, x, y, w, h);
+  }
   for (const { text, x, y, m, font, spacing, fill, line, w = 1, a, shadow } of texts) {
     ctx.setTransform(base);
     ctx.transform(...(m as unknown as Flat));
+    if (tall !== 1) ctx.transform(1, 0, 0, tall, 0, (y - parseFloat(/([\d.]+)px/.exec(font)?.[1] ?? '0') * 0.35) * (1 - tall));
     Object.assign(ctx, { globalAlpha: a, font, letterSpacing: spacing, textAlign: 'left', textBaseline: 'alphabetic', lineJoin: 'round' });
     Object.assign(ctx, { shadowColor: shadow?.color ?? 'transparent', shadowBlur: (shadow?.blur ?? 0) * s, shadowOffsetX: (shadow?.x ?? 0) * s, shadowOffsetY: (shadow?.y ?? 0) * s }); // no transform of the canvas counts for these
     if (line) { ctx.strokeStyle = line; ctx.lineWidth = w; ctx.strokeText(text, x, y); }

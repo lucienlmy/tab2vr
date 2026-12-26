@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { enterVr, eyes, frames, xrFrames } from './helpers';
+import { enterVr, eyes, frames, headsetLenses, xrFrames } from './helpers';
 
 // Pages without a profile: tab2vr looks at how they draw and chooses how to get their picture into the headset.
 interface Report { picture: { mode: string; why: string } | null; profile: string | null; passes: Record<string, number>; log: string[] }
@@ -317,6 +317,26 @@ for (const px of ['window', 'eye'] as const) test(`a ring that the page draws ar
       return Math.max(Math.abs(off('left') + off('right')) / 5, Math.abs(ring.left.y - box.left.y), Math.abs(off('left') - off('right')));
     }, `the box at ${x}`).toBeLessThan(0.012);
   }
+  expect(errors).toEqual([]);
+});
+
+for (const [sheet, what] of [['1', 'a light'], ['canvas', 'a picture'], ['video', 'a film']] as const) test(`${what} that the page stretches over a thing of its world, as over a screen in a cockpit, covers it in each eye of a headset`, async ({ page }) => {
+  const errors = await open(page, `mode=game&sheet=${sheet}`);
+  await headsetLenses(page);
+  await enterVr(page);
+  const shown = (on: boolean) => page.evaluate((on) => { document.querySelector<HTMLElement>('.sheets > *')!.style.display = on ? '' : 'none'; }, on);
+  const both = (color: 'red' | 'cyan') => expect.poll(async () => { const { left, right } = await eyes(page, color); return Math.min(left.count, right.count); }, { message: `${color} in both eyes`, timeout: 20_000 }).toBeGreaterThan(100);
+  await shown(false);
+  await both('red');
+  const under = await eyes(page, 'red');
+  await shown(true);
+  await both('cyan');
+  await expect.poll(async () => {
+    const over = await eyes(page, 'cyan');
+    return Math.max(...(['left', 'right'] as const).flatMap((e) => [Math.abs(over[e].x - under[e].x), Math.abs(over[e].y - under[e].y)]));
+  }, { message: 'at its place', timeout: 20_000 }).toBeLessThan(0.02);
+  const over = await eyes(page, 'cyan');
+  for (const e of ['left', 'right'] as const) expect(over[e].count / under[e].count, `as large, ${e}`).toBeCloseTo(1, 0.7);
   expect(errors).toEqual([]);
 });
 

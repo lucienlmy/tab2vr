@@ -101,7 +101,7 @@ import { UiMirror, type ScreenHost } from './ui-mirror';
 import type { Ray } from './flat-screen';
 import { VrScreen, type World, type WorldPoint } from './vr-screen';
 import { WorldLabels } from './world-labels';
-import { MarkPlaces, moved, over, type FarMark, type Sight } from './far-marks';
+import { markPlace, MarkPlaces, type FarMark, type Sight } from './far-marks';
 import { fewerWrites } from './fewer-writes';
 import { holdTexture } from './headset-texture';
 import { WaitingRoom } from './waiting-room';
@@ -2498,7 +2498,7 @@ export class Tab2VR {
   private worldOf(camera: PerspectiveCamera, marks: readonly FarMark[]): World {
     camera.updateWorldMatrix(true, false);
     const own = camera.projectionMatrix.elements, home = { world: camera.matrixWorld.elements, lens: own, own }, page = { ...home, world: (this.pick.world ?? camera.matrixWorld).elements }, seen = this.eyeFrames?.sight;
-    const { innerWidth: w, innerHeight: h } = this.win, places = marks.map(({ root, el, mid }) => { const at = over(root, moved(el, this.win)); return mid ? over(at, [1, 0, 0, 1, ...mid]) : at; }), size = this.eyeFrames?.pictureSize ?? { w, h };
+    const { innerWidth: w, innerHeight: h } = this.win, places = marks.map((m) => markPlace(m, this.win)), size = this.eyeFrames?.pictureSize ?? { w, h };
     const sight: Sight = seen ? { world: seen.world.elements, lens: seen.lens.elements, own } : home, known = this.markPlaces ??= new MarkPlaces();
     const far = marks.length ? known.poll(places, { w, h }, size, sight.lens, camera, camera.position) : [];
     if (seen && known.ofEye) sight.size = size;

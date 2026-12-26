@@ -7,14 +7,18 @@ import type { Shape } from './page-drawings';
 /** a b c d e f, as in CSS and SVG */
 export type Flat = readonly [number, number, number, number, number, number];
 /** One piece of such a drawing. `box` and all that is drawn are in its own units; `root` takes what it stands in to px of the page. */
-export interface FarMark { el: SVGGraphicsElement | HTMLElement; root: Flat; box: Rect; shapes: Shape[]; texts: FarText[]; key: string;
+export interface FarMark { el: SVGGraphicsElement | HTMLElement; root: Flat; box: Rect; shapes: Shape[]; texts: FarText[]; key: string; /** see `Fit` */ fit?: Fit; pictures?: readonly FarPicture[];
   /** where in its own units its thing is, if not where the page has moved it to */ mid?: readonly [number, number] }
+export interface FarPicture extends Rect { canvas: HTMLCanvasElement | HTMLVideoElement; a: number; /** the part of it that is seen, if not all */ from?: Rect }
 export interface FarText { text: string; x: number; y: number; m: number[]; font: string; spacing: string; fill?: string; line?: string; w?: number; a: number; shadow?: Shadow }
 /** Of a text: names over a bright sky can't be read without it. px of the page. */
 export interface Shadow { color: string; x: number; y: number; blur: number }
 /** Through what the page looked when it chose the places. Matrices of three.js. `own`: the lens it has on a flat screen. */
 export interface Sight { world: ArrayLike<number>; lens: ArrayLike<number>; own: ArrayLike<number>; /** px it takes its picture for, if that is not its window */ size?: Size }
 export interface Size { w: number; h: number }
+
+/** The page has stretched it from one place of the world to another, as over a screen in a cockpit: its size is out there too. `stage`: what its % are of; `w`, `h`: its size when it was read. */
+export interface Fit { stage: Rect; w: number; h: number }
 
 export const NONE: Flat = [1, 0, 0, 1, 0, 0];
 export const over = (a: Flat, b: Flat): Flat => [
@@ -56,6 +60,22 @@ export function movedLabel({ style }: HTMLElement, win: Window & typeof globalTh
   } catch { return null; }
 }
 
+/** Where the page has put an element by its left, top, width and height, px of the window. Null: not by all four. */
+export function stretched({ style }: HTMLElement, stage: Rect): Rect | null {
+  const { left, top, width, height } = style;
+  if (!left || !top || !width || !height || (style.transform && style.transform !== 'none')) return null;
+  const of = (v: string, all: number) => (v.endsWith('%') ? (parseFloat(v) / 100) * all : v.endsWith('px') ? parseFloat(v) : NaN);
+  const r = { x: stage.x + of(left, stage.w), y: stage.y + of(top, stage.h), w: of(width, stage.w), h: of(height, stage.h) };
+  return r.w > 0 && r.h > 0 && Number.isFinite(r.x + r.y + r.w + r.h) ? r : null;
+}
+
+/** Where a mark is now. Nothing is laid out for that. */
+export function markPlace({ el, root, mid, fit }: FarMark, win: Window & typeof globalThis): Flat {
+  const r = fit && stretched(el as HTMLElement, fit.stage);
+  const at: Flat = r ? [r.w / fit.w, 0, 0, r.h / fit.h, r.x, r.y] : over(root, moved(el, win));
+  return mid ? over(at, [1, 0, 0, 1, ...mid]) : at;
+}
+
 /** Over the whole window, it moves parts of itself and lets clicks through, unlike a menu: those parts are where things of the world are seen. */
 export function isOverWorld(svg: SVGElement, { width, height }: { width: number; height: number }, win: Window): boolean {
   return width >= win.innerWidth * 0.9 && height >= win.innerHeight * 0.9 && !!svg.querySelector('g[transform*="translate"],g[style*="translate"]') && win.getComputedStyle(svg).pointerEvents === 'none';
@@ -74,9 +94,10 @@ const isMoved = (el: Element): boolean => el.hasAttribute('transform') || !!(el 
  * Where a piece stands in the world: takes its unit square (0..1, down) there, a matrix of three.js. `at`: from its units to px of the page.
  * It is as large as on a flat screen, and grows and shrinks around the point it has been moved to. A px is as wide as it is high, also where the
  * page's lens has taken the shape of an eye meanwhile: only the height of that lens counts.
+ * `fits`: it covers in the world what the page has stretched it over.
  */
-export function placeFar(at: Flat, box: Rect, window: Size, { world: m, lens: p, own, size = window }: Sight, distance: number): number[] {
-  const stands = at[4] || at[5], [kx, ky] = stands ? [(p[0]! * size.w) / own[5]! / window.h, (p[5]! * size.h) / own[5]! / window.h] : [1, 1];
+export function placeFar(at: Flat, box: Rect, window: Size, { world: m, lens: p, own, size: eye = window }: Sight, distance: number, fits = false): number[] {
+  const size = fits ? window : eye, stands = !fits && (at[4] || at[5]), [kx, ky] = stands ? [(p[0]! * size.w) / own[5]! / window.h, (p[5]! * size.h) / own[5]! / window.h] : [1, 1];
   const x = (px: number) => (((px / size.w) * 2 - 1 + p[8]!) * distance) / p[0]!, y = (py: number) => ((1 - (py / size.h) * 2 + p[9]!) * distance) / p[5]!;
   const point = (u: number, v: number): [number, number] => [x(kx * (at[0] * u + at[2] * v) + at[4]), y(ky * (at[1] * u + at[3] * v) + at[5])];
   const o = point(box.x, box.y), r = point(box.x + box.w, box.y), d = point(box.x, box.y + box.h);

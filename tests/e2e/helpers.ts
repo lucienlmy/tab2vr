@@ -150,3 +150,14 @@ export async function screenWith72(page: Page): Promise<void> {
     setTimeout(beat, 10);
   });
 }
+
+/** Lenses that are not even, as those of a headset are. */
+export const headsetLenses = (page: Page) => page.evaluate(() => {
+  const own = Object.getOwnPropertyDescriptor(XRView.prototype, 'projectionMatrix')!;
+  Object.defineProperty(XRView.prototype, 'projectionMatrix', { configurable: true, get(this: XRView) {
+    const m = new Float32Array(own.get!.call(this) as Float32Array);
+    m[8] = this.eye === 'left' ? -0.2424 : 0.2424;
+    m[9] = -0.193;
+    return m;
+  } });
+});

@@ -26,6 +26,9 @@ export interface World { marks: readonly FarMark[]; places: readonly Flat[]; far
 /** `takes`: a click does something there; `hand`: where the hand is that points at it, in the world. */
 export interface WorldPoint { x: number; y: number; far?: number | null; takes?: boolean; pressed?: boolean; hand?: [number, number, number] | null }
 
+/** How high letters are on what the page has stretched over a thing, for they do not know the lens of an eye, whose px are not as wide as they are high: over a screen in a cockpit they would be tall and narrow. */
+const letters = (lens: ArrayLike<number>, { w, h }: { w: number; h: number }): number => (h * lens[5]!) / (w * lens[0]!);
+
 interface MeshTile extends Tile { mesh: Mesh; texture: Texture }
 
 /** The page's own classes of three.js, and flat pictures made with them. Throws if the page has nothing to take them from yet. */
@@ -230,13 +233,14 @@ export class VrScreen extends FlatScreen<MeshTile> {
       const { style } = mark.el;
       s.mesh.visible = mark.el.isConnected && style.display !== 'none' && style.visibility !== 'hidden' && style.opacity !== '0' && at.every(Number.isFinite) && Math.abs(at[4]) < size.w * 4 && Math.abs(at[5]) < size.h * 4; // -9999px: it is behind the player
       if (!s.mesh.visible) return;
-      this.put(s.mesh, placeFar(at, { ...box, x: box.x - mx, y: box.y - my }, size, world!.sight, inside(world!.far[i] || distance)));
+      this.put(s.mesh, placeFar(at, { ...box, x: box.x - mx, y: box.y - my }, size, world!.sight, inside(world!.far[i] || distance), !!mark.fit));
       if (s.key === mark.key) return;
       s.key = mark.key;
-      const scale = Math.min(SHARP * Math.max(0.2, Math.hypot(at[0], at[1])), LARGEST / box.w, LARGEST / box.h), { canvas } = s.ctx;
+      const { own, lens } = world!.sight, wide = mark.fit ? Math.max(1, own[5]! / lens[5]!) : 1; // a px of the eye's lens is more than one of the page's
+      const scale = Math.min(SHARP * wide * Math.max(0.2, Math.hypot(at[0], at[1])), LARGEST / box.w, LARGEST / box.h), { canvas } = s.ctx;
       const [w, h] = [Math.max(1, Math.ceil(box.w * scale)), Math.max(1, Math.ceil(box.h * scale))];
       if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; s.texture.dispose(); } else s.ctx.clearRect(0, 0, w, h);
-      paintMark(s.ctx, mark, scale);
+      paintMark(s.ctx, mark, scale, mark.fit ? letters(world!.sight.lens, size) : 1);
       s.texture.needsUpdate = true;
     });
     this.sprites.forEach((s, i) => { if (i >= marks.length) s.mesh.visible = false; });

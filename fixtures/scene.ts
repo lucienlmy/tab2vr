@@ -812,6 +812,11 @@ function play(time: number): void {
     tag.style.transform = `translate(${inside(((p.x + 1) / 2) * innerWidth - tag.offsetWidth / 2, innerWidth - tag.offsetWidth)}px, ${inside(((1 - p.y) / 2) * innerHeight - tag.offsetHeight / 2, innerHeight - tag.offsetHeight)}px)`;
   }
   else if (tag) tag.style.transform = `translate(-50%, -300%) translate(${(((p.x + 1) / 2) * innerWidth).toFixed(1)}px, ${(((1 - p.y) / 2) * innerHeight).toFixed(1)}px)`;
+  if (sheet) { // from the corners of the thing, in %
+    const at = [0, 1, 2, 3, 4, 5, 6, 7].map((i) => red.localToWorld(new THREE.Vector3(i & 1 ? half.x : -half.x, i & 2 ? half.y : -half.y, i & 4 ? half.z : -half.z)).project(camera));
+    const xs = at.map((c) => (c.x + 1) * 50), ys = at.map((c) => (1 - c.y) * 50), [x, y] = [Math.min(...xs), Math.min(...ys)];
+    Object.assign(sheet.style, { left: `${x.toFixed(3)}%`, top: `${y.toFixed(3)}%`, width: `${(Math.max(...xs) - x).toFixed(3)}%`, height: `${(Math.max(...ys) - y).toFixed(3)}%` });
+  }
   if (ring) { const s = params.get('ring') === 'eye' ? size : { x: innerWidth, y: innerHeight }; ring.setAttribute('transform', `translate(${((p.x + 1) / 2) * s.x} ${((1 - p.y) / 2) * s.y})`); }
   game.mark.style.transform = `translate3d(${((p.x + 1) / 2) * size.x}px, ${((1 - p.y) / 2) * size.y}px, 0)`;
 }
@@ -819,6 +824,16 @@ function play(time: number): void {
 // A mark on the red box, drawn over the whole window. `tags=press`: it can be pressed.
 if (params.has('tags')) document.body.insertAdjacentHTML('beforeend', `<div class="tags" style="position:fixed;inset:0;overflow:hidden;pointer-events:none">${params.get('tags') === 'press' ? '<button style="pointer-events:auto;cursor:pointer;border:0;font:inherit;' : '<div style="'}position:absolute;background:#0ff;border-radius:12px;padding:6px 14px;color:#0ff"><span>Matterhorn</span></${params.get('tags') === 'press' ? 'button' : 'div'}></div>`);
 const tag = document.querySelector<HTMLElement>('.tags > *');
+// `sheet`: stretched over the red box, as words are over a screen in a cockpit. `canvas`, `video`: a picture instead of a colour, a film.
+if (params.has('sheet')) document.body.insertAdjacentHTML('beforeend', `<div class="sheets" style="position:fixed;inset:0;overflow:hidden;pointer-events:none"><div style="position:absolute;${/canvas|video/.test(params.get('sheet')!) ? '' : 'background:#0ff'}">${params.get('sheet') === 'canvas' ? '<canvas width="64" height="64" style="width:100%;height:100%;display:block"></canvas>' : params.get('sheet') === 'video' ? '<video muted playsinline style="width:100%;height:100%;display:block;object-fit:cover"></video>' : ''}</div></div>`);
+const sheet = document.querySelector<HTMLElement>('.sheets > *'), half = new THREE.Vector3();
+if (sheet) {
+  red.geometry.computeBoundingBox();
+  half.copy(red.geometry.boundingBox!.max);
+  const film = sheet.querySelector('video'), canvas = film ? Object.assign(document.createElement('canvas'), { width: 64, height: 64 }) : sheet.querySelector('canvas'), ctx = canvas?.getContext('2d');
+  if (ctx) { ctx.fillStyle = '#0ff'; ctx.fillRect(0, 0, 64, 64); }
+  if (film) { film.srcObject = canvas!.captureStream(10); setInterval(() => ctx!.fillRect(0, 0, 64, 64), 100); void film.play(); }
+}
 const ring = params.has('ring') ? (document.body.insertAdjacentHTML('beforeend', '<svg style="position:fixed;left:0;top:0;width:100vw;height:100vh;overflow:visible;pointer-events:none"><g><circle r="24" fill="none" stroke="#0ff" stroke-width="16"/><text y="60" text-anchor="middle">12 m</text></g><g style="display:none" transform="translate(300 300)"><circle r="50" fill="#0ff"/></g></svg>'), document.querySelector('svg:last-of-type g')!) : null;
 
 const still = params.get('pause') === 'still';
