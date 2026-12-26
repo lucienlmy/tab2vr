@@ -209,3 +209,41 @@ test('a card that a page draws between two of its frames has its picture in VR, 
     expect(vr.after, 'the canvas is as before').toEqual(own);
   }
 });
+
+// A photo mode: the page draws its world into a buffer of its own, between two frames, and reads that. Its camera has the shape of an eye by then.
+test('a photo in a buffer of the page\'s own is no picture for the eyes, and is not stretched', async ({ page }) => {
+  await page.addInitScript({ path: 'dist/test/emulator.js' });
+  await headsetBuffer(page);
+  await page.addInitScript({ path: 'dist/tab2vr.user.js' });
+  await page.goto('/?mode=composer&cap&photo');
+  await expect.poll(() => frames(page)).toBeGreaterThan(3);
+  const photo = () => page.evaluate(() => new Promise<{ red: number; blue: number; shape: number }>((done) => setTimeout(() => {
+    const { renderer, camera, selector: { main: scene } } = (window.__tab2vr as unknown as { views: Array<{ renderer: import('three').WebGLRenderer; camera: import('three').PerspectiveCamera; selector: { main: import('three').Scene } }> }).views[0]!;
+    const into = (window as unknown as { __photo: import('three').WebGLRenderTarget }).__photo, { domElement: canvas } = renderer, before = renderer.getRenderTarget(), W = 320, H = Math.round((W * canvas.height) / canvas.width), px = new Uint8Array(W * H * 4);
+    into.setSize(W, H);
+    renderer.setRenderTarget(into);
+    renderer.render(scene, camera);
+    renderer.readRenderTargetPixels(into, 0, 0, W, H, px);
+    renderer.setRenderTarget(before);
+    const xs: number[] = [], ys: number[] = [];
+    let blue = 0;
+    for (let i = 0; i < W * H; i++) {
+      const [r, g, b] = px.subarray(i * 4, i * 4 + 3) as unknown as [number, number, number];
+      if (r > 40 && r > 3 * g && r > 3 * b) { xs.push(i % W); ys.push((i / W) | 0); }
+      if (b > 40 && b > 3 * r && b > 3 * g) blue++;
+    }
+    const wide = (a: number[]) => Math.max(...a) - Math.min(...a) + 1;
+    done({ red: xs.length, blue, shape: wide(xs) / wide(ys) });
+  }, 5)));
+  await expect.poll(async () => (await photo()).red, { timeout: 20000 }).toBeGreaterThan(80);
+  const flat = await photo();
+  await enterVr(page);
+  const eye = () => page.evaluate(() => (window.__tab2vr as unknown as { views: Array<{ camera: { aspect: number } }> }).views[0]!.camera.aspect), own = await eye();
+  for (let i = 0; i < 2; i++) {
+    const vr = await photo();
+    expect(vr.red, 'not a black picture').toBeGreaterThan(80);
+    expect(vr.blue, 'the box on it').toBeGreaterThan(20);
+    expect(Math.abs(vr.shape / flat.shape - 1), 'neither stretched nor squeezed').toBeLessThan(0.15);
+  }
+  await expect.poll(eye, 'the camera is as before').toBe(own);
+});

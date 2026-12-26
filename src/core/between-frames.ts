@@ -1,7 +1,7 @@
 // A page draws once more between two of its frames, for a picture to keep: a card with the player's result, made when a button is pressed. Then it takes
 // that picture from its canvas. In VR such a draw never reaches the canvas, and the picture was black. So the draw is remembered until the
 // next frame, and done again, on the canvas, only if the page does ask for the picture: a page that never asks pays nothing.
-import type { WebGLRenderer } from './three';
+import type { PerspectiveCamera, WebGLRenderer } from './three';
 
 type Sized = Pick<WebGLRenderer, 'domElement' | 'getPixelRatio' | 'getViewport' | 'setViewport' | 'getRenderTarget' | 'setRenderTarget'> & { xr: { enabled: boolean } };
 const MOST = 16;
@@ -14,7 +14,11 @@ export class BetweenFrames {
   private readonly undo: Array<() => void> = [];
   private depth = 0;
 
-  constructor(private readonly renderer: Sized, private readonly inFrame: () => boolean) {
+  private lens: { camera: PerspectiveCamera; own: number; set: number } | null = null;
+
+  /** `keeps`: false with WebGPU, whose canvas stays the page's own. */
+  constructor(private readonly renderer: Sized, private readonly inFrame: () => boolean, keeps = true) {
+    if (!keeps) return;
     const r = renderer as unknown as Record<string, ((...args: unknown[]) => unknown) | undefined>;
     for (const name of ['setSize', 'setDrawingBufferSize']) {
       const own = Object.getOwnPropertyDescriptor(r, name), run = r[name], self = this;
@@ -30,6 +34,18 @@ export class BetweenFrames {
 
   /** The page has drawn to its screen, outside its frame. */
   note(draw: () => void): void { if (this.draws.push(draw) > MOST) this.draws.shift(); }
+
+  /**
+   * A photo in a buffer of the page's own, in the shape of its canvas. In VR the page thinks that its window is one eye, and its camera has the shape of that:
+   * the photo would be stretched. The camera gets the shape of the photo until the next frame, for the steps that finish the picture too.
+   */
+  shape(camera: PerspectiveCamera, target: { width: number; height: number }, canvas: number): void {
+    const set = target.width / target.height;
+    if (this.lens || camera.view?.enabled || !(Math.abs(set / canvas - 1) < 0.03) || !(Math.abs(set / camera.aspect - 1) > 0.03)) return;
+    this.lens = { camera, own: camera.aspect, set };
+    camera.aspect = set;
+    camera.updateProjectionMatrix();
+  }
 
   /** Puts what the page has drawn since its last frame on the canvas, as large as it has asked for. */
   draw(): void {
@@ -59,6 +75,11 @@ export class BetweenFrames {
   frame(): void {
     if (this.draws.length) this.draws = [];
     this.asked = null;
+    if (this.lens) {
+      const { camera, own, set } = this.lens;
+      this.lens = null;
+      if (camera.aspect === set) { camera.aspect = own; camera.updateProjectionMatrix(); }
+    }
     if (!this.before) return;
     [this.renderer.domElement.width, this.renderer.domElement.height] = this.before;
     this.before = null;

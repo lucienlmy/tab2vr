@@ -727,7 +727,7 @@ export class Tab2VR {
       return;
     }
 
-    if (!this.inXrFrame && info.toScreen && v.depth === 1) this.between?.note(() => { v.render.apply(r, args); });
+    if (!v.gpu && !this.inXrFrame && info.toScreen && v.depth === 1) this.between?.note(() => { v.render.apply(r, args); });
     if (this.eyePipeline && !this.inXrFrame && this.eyeSize) {
       this.eyePipeline.prepare(this.eyeSize, info.toScreen, () => { v.render.apply(r, args); });
       return;
@@ -758,6 +758,10 @@ export class Tab2VR {
     if (this.eyePipeline && !info.toScreen) info.isMainScene = false;
     if (helper || (this.profile?.depthPrepass && target?.depthTexture)) info.isMainScene = false;
     if (v.depth === 1 && !this.profile) v.chain?.note(scene, camera, info.toScreen ? null : target, 0, this.win.performance.now(), [v.shape], onScreen(r));
+    if (!this.inXrFrame && !info.toScreen && info.isMainScene) { // a photo for the page itself, not a picture for the eyes
+      info.isMainScene = false;
+      if (camera === v.camera) this.between?.shape(camera, target!, v.shape);
+    }
     const kind: PassKind = classifyPass(info);
     this.stats[kind]++;
     if (kind === 'main') {
@@ -1167,8 +1171,8 @@ export class Tab2VR {
     this.useMouse();
     const view = this.headCamera?.viewProjection ?? (this.eyeFrames ? v.camera!.matrixWorldInverse : undefined);
     if (this.profile?.shaders && view && !v.gpu) this.patches = new ShaderPatches(this.profile.shaders, view, v.camera!.projectionMatrix);
+    this.between = new BetweenFrames(v.renderer, () => this.inXrFrame, !v.gpu);
     if (!v.gpu) {
-      this.between = new BetweenFrames(v.renderer, () => this.inXrFrame);
       this.screenReads = new ScreenReads(v.renderer.getContext() as WebGL2RenderingContext, () => this.shownNow(v), () => this.between?.draw());
     }
     if (this.profile?.lateReads && !v.gpu) this.reads = new LateReads(v.renderer.getContext() as WebGL2RenderingContext);
