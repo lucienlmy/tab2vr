@@ -1470,6 +1470,7 @@ export class Tab2VR {
       const { eyeFrames } = this;
       numbers.ahead = () => eyeFrames.ahead();
       eyeFrames.last!.old = (value) => numbers.isOld(value);
+      eyeFrames.last!.mixed = (value) => numbers.isMixed(value);
       eyeFrames.last!.blurring = (on) => { numbers.blurs = on; };
       if (!v.gpu) eyeFrames.last!.heads = { blur: new HeadBlur(v.renderer, (t) => this.log.note(t)), ways: (i) => numbers.waysOf(i) };
       eyeFrames.last!.live = (value) => numbers.liveOf(value);

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Color, Fog, FogExp2, Matrix4, Mesh, MeshBasicMaterial, OrthographicCamera, PerspectiveCamera, Plane, PlaneGeometry, ShaderMaterial, Scene, Texture, Vector2, Vector3, Vector4, WebGLRenderTarget } from 'three';
 import type { WebGLRenderer } from 'three';
+import { EyeNumbers } from '../../src/core/eye-numbers';
 import { alike, blurring, lasting, LastPicture, Marks, memories, viewIn } from '../../src/core/last-picture';
 
 describe('what a full-screen step has copied from the camera', () => {
@@ -685,5 +686,59 @@ describe('the colour setting of the renderer', () => {
     const seen: unknown[] = [];
     const { last, renderer } = noting((r) => { seen.push((r as unknown as { outputEncoding: unknown }).outputEncoding); }, { outputEncoding: 3001 });
     expect(seenIn(renderer, last, 'outputEncoding', seen)).toEqual([3001]);
+  });
+});
+
+describe('a car that the page blurs by a way from a pixel to a place on the car, and back', () => {
+  const lens = (l: number, r: number) => new Matrix4().makePerspective(l, r, 0.1, -0.12, 0.1, 100);
+  const eyes = [{ world: new Matrix4().makeTranslation(-0.03, 1, 0), projection: lens(-0.137, 0.085) }, { world: new Matrix4().makeTranslation(0.03, 1, 0), projection: lens(-0.085, 0.137) }];
+  /** The numbers of its step for the second eye. The car stands still. `car`: the page tells of it at all. */
+  function second(car = true) {
+    const u = { uUn: { value: new Vector4() }, uToCar: { value: new Matrix4() }, uCarPrev: { value: new Matrix4() } }, given = car ? u : { uUn: u.uUn };
+    let got: { lens: Vector4; to: Matrix4; back: Matrix4 } | null = null;
+    const { last, on } = noting(() => { got = { lens: u.uUn.value.clone(), to: u.uToCar.value.clone(), back: u.uCarPrev.value.clone() }; }), { camera } = last as unknown as { camera: PerspectiveCamera };
+    const numbers = new EyeNumbers(camera, true), step = new Mesh(new PlaneGeometry(), new ShaderMaterial({ uniforms: given })), flat = new OrthographicCamera();
+    last.live = (v) => numbers.liveOf(v);
+    last.mixed = (v) => numbers.isMixed(v);
+    last.aside = (f) => { numbers.aside(f); };
+    const now = new Matrix4(), was = new Matrix4(), place = new Matrix4(), before = new Matrix4(), inverse = new Matrix4(), to = new WebGLRenderTarget(8, 8);
+    const stand = ({ world, projection }: (typeof eyes)[number]) => { camera.matrixWorld.copy(world); camera.matrixWorldInverse.copy(world).invert(); camera.projectionMatrix.copy(projection); };
+    for (let frame = 0; frame < 3; frame++) {
+      stand(eyes[0]!);
+      numbers.watch(true);
+      last.begin(frame, true);
+      const e = camera.projectionMatrix.elements;
+      u.uUn.value.set(2 / e[0]!, 2 / e[5]!, (e[8]! - 1) / e[0]!, (e[9]! - 1) / e[5]!);
+      place.makeTranslation(0, 0, -5);
+      now.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+      inverse.copy(place).invert();
+      u.uToCar.value.multiplyMatrices(inverse, camera.matrixWorld);
+      u.uCarPrev.value.multiplyMatrices(was, before);
+      on(to);
+      last.note([step, flat] as never, false);
+      was.copy(now);
+      before.copy(place);
+      numbers.pause();
+      last.end(true);
+      eyes.forEach((v, i) => { numbers.look(i, v.world, v.projection); });
+      stand(eyes[1]!);
+      last.play((_, draw) => { draw(); }, 1, true);
+    }
+    numbers.dispose();
+    return got! as { lens: Vector4; to: Matrix4; back: Matrix4 };
+  }
+  /** As its shader does it: how far a pixel of the car, 5 m ahead, has moved to the side. */
+  function moved({ lens: l, to, back }: ReturnType<typeof second>, x: number): number {
+    const at = new Vector4((x * l.x + l.z) * 5, (0.5 * l.y + l.w) * 5, -5, 1).applyMatrix4(to).applyMatrix4(back);
+    return x * 2 - 1 - at.x / at.w;
+  }
+
+  it('one that stands still is sharp in the second eye too', () => {
+    const step = second();
+    for (const x of [0.2, 0.5, 0.8]) expect(moved(step, x)).toBeCloseTo(0, 5);
+  });
+  it('a step that knows nothing of a car gets the lens of the second eye', () => {
+    const e = eyes[1]!.projection.elements;
+    expect(second(false).lens.z).toBeCloseTo((e[8]! - 1) / e[0]!, 6);
   });
 });

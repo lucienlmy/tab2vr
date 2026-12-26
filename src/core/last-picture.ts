@@ -288,6 +288,7 @@ export class Marks {
   }
 }
 
+const isLens = (v: unknown): v is Vector2 | Vector4 => !!(v as Vector4 | null)?.isVector4 || !!(v as Vector2 | null)?.isVector2;
 type OfLens = readonly [make: (scale: number, off: number) => number, back: (scale: number, n: number) => number];
 const WIDE: ReadonlyArray<(scale: number) => number> = [(s) => 1 / s, (s) => 2 / s, (s) => s];
 /** Where the middle is, or an edge; `back`: the matrix's own number, out of that. */
@@ -324,7 +325,7 @@ function lensIn(value: Vector2 | Vector4, { projectionMatrix: { elements: e } }:
 export function viewIn(value: unknown, camera: PerspectiveCamera, made = new Map<View, ReturnType<View>>()): View | null {
   const of = (v: View): ReturnType<View> => { let m = made.get(v); if (!m) made.set(v, (m = v(camera))); return m; };
   if (isMatrix(value)) return VIEWS.find((v) => near(value.elements, (of(v) as Matrix4).elements)) ?? null;
-  if ((value as Vector4 | null)?.isVector4 || (value as Vector2 | null)?.isVector2) return lensIn(value as Vector2 | Vector4, camera);
+  if (isLens(value)) return lensIn(value, camera);
   return isPlace(value) && near(value.toArray(), (of(place) as Vector3).toArray()) ? place : null;
 }
 
@@ -366,6 +367,8 @@ export class LastPicture {
   private to: WebGLRenderTarget | null = null;
   /** Is this made of what the page's camera was in the last frame? */
   old: ((value: unknown) => boolean) | null = null;
+  /** Is this about the first eye's view and something else, so that the other eye can't have its own? */
+  mixed: ((value: unknown) => boolean) | null = null;
   /** Such a step comes next, or another one. */
   blurring: ((on: boolean) => void) | null = null;
   /** How the page has left the buffers that are drawn to again. */
@@ -901,12 +904,18 @@ export class LastPicture {
     const kept: Kept[] = [], seen = new Set<Material>(), views = new Map<View, ReturnType<View>>();
     this.aside(() => object.traverseVisible((o) => {
       const { material } = o as Mesh;
-      for (const m of (material ? [material].flat() : []) as WithUniforms[]) for (const uniform of seen.has(m) ? [] : m.uniforms ? this.uniformsIn(m, m.uniforms) : picturesOf(m)) {
+      for (const m of (material ? [material].flat() : []) as WithUniforms[]) {
+        if (seen.has(m)) continue;
         seen.add(m);
-        if (!settable(uniform)) continue;
-        const { value } = uniform;
-        const made = this.live?.(value), live = made ? (_: PerspectiveCamera, eye: number) => made(eye) : viewIn(value, this.camera, views);
-        kept.push({ uniform, live, ...(made && this.old?.(value) && { old: true }), value: live ? null : isCopyable(value) ? value.clone() : Array.isArray(value) ? value.map((v: unknown) => (isCopyable(v) ? v.clone() : v)) : value });
+        const uniforms = (m.uniforms ? this.uniformsIn(m, m.uniforms) : picturesOf(m)).filter(settable);
+        // How a car has moved in the picture is told by a way from a pixel to a place on the car, and one back. Those stay the first eye's: with
+        // another lens on the way there a car that stands still would seem to fly aside, and smear.
+        const first = uniforms.some(({ value }) => !!this.mixed?.(value));
+        for (const uniform of uniforms) {
+          const { value } = uniform, made = this.live?.(value);
+          const live = made ? (_: PerspectiveCamera, eye: number) => made(eye) : first && isLens(value) ? null : viewIn(value, this.camera, views);
+          kept.push({ uniform, live, ...(made && this.old?.(value) && { old: true }), value: live ? null : isCopyable(value) ? value.clone() : Array.isArray(value) ? value.map((v: unknown) => (isCopyable(v) ? v.clone() : v)) : value });
+        }
       }
     }));
     return kept;

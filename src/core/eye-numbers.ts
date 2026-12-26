@@ -94,6 +94,8 @@ export function eyeLens(out: Matrix4, eye: Matrix4, page: { elements: ArrayLike<
 
 export class EyeNumbers {
   private readonly notes = new Map<Target, Note>();
+  /** Made of the page's camera and of something that nobody knows, such as where a car stands: these can't be worked out for another eye. */
+  private readonly mixed = new WeakSet<object>();
   /** Matrices and places of objects follow the camera, not the eyes: a cockpit drawn "at each eye" would be flat. */
   private readonly ofObjects = new WeakMap<Target, boolean>();
   /** what holds an eye's numbers at the moment */
@@ -202,6 +204,7 @@ export class EyeNumbers {
         const recipe = this.recipeOf(from);
         own.call(to, from);
         this.note(to, recipe);
+        this.mix(to, this.mixed.has(from));
         return to;
       },
       clone: (own, from) => {
@@ -211,10 +214,12 @@ export class EyeNumbers {
       },
       product: (own, to, a, b) => {
         // Nearly always one of them is an object's, and a large scene has thousands.
-        const x = this.knows(a) && this.knows(b) ? this.recipeOf(a) : null, y = x && this.recipeOf(b);
+        const one = this.knows(a), other = this.knows(b), x = one && other ? this.recipeOf(a) : null, y = x && this.recipeOf(b);
+        const mixed = one !== other || this.mixed.has(a) || this.mixed.has(b);
         const seen = a === this.camera.projectionMatrix && b === this.camera.matrixWorldInverse ? this.ahead?.() : null;
         if (seen) to.fromArray(seen.elements); else own.call(to, a, b);
         this.note(to, x && y && { op: 'product', a: x, b: y, size: sizeOf(x) + sizeOf(y) });
+        this.mix(to, mixed);
         return to;
       },
       inverse: (own, m) => {
@@ -415,6 +420,9 @@ export class EyeNumbers {
     return !!r && old(r);
   }
 
+  /** It is about the view of the first eye, and stays so for the other one. */
+  isMixed(t: unknown): boolean { return this.mixed.has(t as object) && !this.recipeOf(t); }
+
   /** Each eye gets a value of its own for this. */
   hasOwn(t: unknown): boolean { return this.notes.has(t as Target) || this.middles.has(t as Vector2) || this.sights.has(t as Target); }
 
@@ -595,6 +603,8 @@ export class EyeNumbers {
     this.sights.clear();
     this.spots.clear();
   }
+
+  private mix(to: Matrix4, on: boolean): void { if (on) this.mixed.add(to); else this.mixed.delete(to); }
 
   private note(target: Target, recipe: Recipe | null, place = false): void {
     if (!recipe || !this.watching || sizeOf(recipe) > LONGEST || this.owns(target)) return;
