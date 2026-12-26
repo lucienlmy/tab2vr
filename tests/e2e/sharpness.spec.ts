@@ -43,8 +43,8 @@ const sharp = (page: Page) => page.evaluate(() => {
   return { x: width / eye.width, y: height / eye.height };
 });
 
-test('a page that takes the size of its window only in the next frame gets that of the eye, too', async ({ page }) => {
-  await open(page, 'limit=500&puts=frame');
+for (const [puts, what] of [['frame', 'only in the next frame'], ['note', 'in its own next frame, of which nobody hears when it is told']] as const) test(`a page that takes the size of its window ${what} gets that of the eye, too`, async ({ page }) => {
+  await open(page, `limit=500&puts=${puts}`);
   await card(page, 2);
   await expect.poll(async () => (await sharp(page)).y, { timeout: 12_000 }).toBeGreaterThan(1.1);
   const { x, y } = await sharp(page);

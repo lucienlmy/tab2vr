@@ -35,6 +35,7 @@ export class FrameQueue {
   private told = -Infinity;
   /** How many frames the page has asked for. */
   private asked = 0;
+  private around: ((cb: () => void) => void) | null = null;
   /** Callbacks of the page are running. */
   private running = false;
 
@@ -87,7 +88,8 @@ export class FrameQueue {
 
   /** Run everything requested before this frame; callbacks added meanwhile wait for the next one. */
   flush(time: number): number {
-    const ids = [...this.queue.keys()];
+    const ids = [...this.queue.keys()], { around } = this;
+    this.around = null;
     let ran = 0;
     for (const id of ids) {
       const cb = this.queue.get(id);
@@ -95,7 +97,7 @@ export class FrameQueue {
       this.queue.delete(id);
       ran++;
       const last = this.nextId;
-      try { cb(time); } catch (e) {
+      try { if (around) around(() => { cb(time); }); else cb(time); } catch (e) {
         // Most pages ask for the next frame at the end of this one: after an error they would stand still for good.
         const stands = this.nextId === last;
         if (this.onError(e, stands) && stands) this.queue.set(++this.nextId, cb);
@@ -115,6 +117,9 @@ export class FrameQueue {
       if (asked.length) this.queue = new Map([...asked.map(([id, cb]) => [id, (t: number) => { around(() => { cb(t); }); }] as const), ...all.filter(([id]) => id <= last)]);
     }
   }
+
+  /** All of the page's next frame runs inside `around`. */
+  next(around: (cb: () => void) => void): void { this.around = around; }
 
   /** The page is not to draw any more. */
   stop(): void { this.stopped = this.redirect = true; this.queue.clear(); }

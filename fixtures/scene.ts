@@ -481,8 +481,10 @@ const cabin = mode === 'cockpit' ? (() => {
     for (const t of [outside, inside]) t.setSize(Math.round((holder?.clientWidth ?? innerWidth) * k), Math.round((holder?.clientHeight ?? innerHeight) * k));
     for (const c of [camera, driver]) { c.aspect = innerWidth / innerHeight; c.updateProjectionMatrix(); }
   };
-  // `puts=frame`: the new size waits for the next frame, not for the window to come to rest.
+  // `puts=frame`: the new size waits for the next frame, not for the window to come to rest. `puts=note`: the page's own next frame sees to it.
+  let noted = false;
   addEventListener('resize', () => {
+    if (params.get('puts') === 'note') { noted = true; return; }
     if (params.get('puts') === 'frame') { waits ||= requestAnimationFrame(() => { waits = 0; fit(); }); return; }
     clearTimeout(waits); waits = window.setTimeout(() => { fit(); }, 100);
   });
@@ -490,6 +492,7 @@ const cabin = mode === 'cockpit' ? (() => {
     asked: () => asked,
     outside, fit, bend: quad.material.uniforms['bend']!,
     render() {
+      if (noted) { noted = false; fit(); }
       renderer.setClearColor(0, 0);
       for (const [to, world, by] of [[light, crowd, beam], [outside, scene, camera], [inside, inner, driver]] as const) {
         renderer.setRenderTarget(to);

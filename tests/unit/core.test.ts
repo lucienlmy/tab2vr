@@ -57,6 +57,17 @@ describe('FrameQueue', () => {
     expect(q.flush(1)).toBe(2);
     expect(seen).toEqual(['size told', 'page']);
   });
+  it('one whole frame of the page runs inside the wrapper, the one after it does not', () => {
+    const { win, q } = setup(), seen: string[] = [];
+    let inside = false;
+    q.redirect = true;
+    win.requestAnimationFrame(function loop() { seen.push(inside ? 'told' : 'own'); win.requestAnimationFrame(loop); });
+    q.flush(1);
+    q.next((cb) => { inside = true; cb(); inside = false; });
+    q.flush(2);
+    q.flush(3);
+    expect(seen).toEqual(['own', 'told', 'own']);
+  });
   it('gives a callback another go when the page is not to blame, but not a second loop', () => {
     const { win, q, onError } = setup();
     q.redirect = true;

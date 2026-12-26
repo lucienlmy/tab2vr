@@ -22,6 +22,7 @@ import type { Rig } from './rig';
 import type { Settings } from './settings';
 import { heldBy, moveHeld, type Held } from './held';
 import { lensFor, put, SideView, surrounds } from './side-views';
+import { LateSize } from './late-size';
 import { asScreen, type LensCheck } from './lens-check';
 import type { Seen } from './view-chain';
 import type { PerspectiveCamera, Scene, WebGLRenderer, WebGLRenderTarget } from './three';
@@ -433,7 +434,7 @@ export class EyeFrames {
     let ran = 0;
     try {
       withSize(this.renderer as never, ...this.told, () => {
-        if (!this.sized) this.resize();
+        if (!this.sized || this.lateSize?.astray) this.resize();
         if (this.later.length) this.asEyeSized(() => { for (const f of this.later.splice(0)) f(); });
         let runs = 0, skipped = false;
         eyes.forEach((eye, i) => {
@@ -824,6 +825,7 @@ export class EyeFrames {
     this.last?.dispose();
     this.finish?.dispose();
     this.ownSize?.canvas.dispose();
+    this.lateSize?.dispose();
     this.numbers?.dispose();
     this.unturn?.();
     this.unview?.();
@@ -847,6 +849,7 @@ export class EyeFrames {
   /** The page's animation frames: the same for what it puts off until the next one of them. */
   frames: FrameQueue | null = null;
   private gone = false;
+  private lateSize: LateSize | null = null;
 
   /** Pages look for visible things with the camera of the last frame: it already looks where the head looks now. */
   private pose(): void {
@@ -1007,8 +1010,11 @@ export class EyeFrames {
     if (!this.trial?.back && told && this.heard && told !== this.heard) this.trial = { before: this.heard, frames: 0, fails: 0, running: 0, back: false };
     this.heard = told;
     this.makeRoom();
+    const late = this.puts && this.frames ? this.lateSize ??= new LateSize(this.renderer, () => this.win.performance.now()) : null;
+    late?.begin();
     this.asEyeSized(() => this.dispatch(true));
     this.sized = true;
+    if (late?.waits) this.frames!.next((cb) => { if (this.gone) cb(); else this.asEyeSized(cb); });
   }
 
   /** How much of the height of an eye the page's own picture is: what the page draws a number of pixels wide has its size there. */
@@ -1097,7 +1103,8 @@ export class EyeFrames {
       renderer.getPixelRatio = () => density;
     }
     const limited = this.detail?.told.free ? () => withoutLimits(win.Math, [width, height], run, 1, this.shares, this.limits) : () => { withAreaLimit(win.Math, width * height, null, run, this.limits); };
-    try { withWindow(win, width, height, 1, () => withBox(this.boxes, width, height, limited)); } finally {
+    const tell = () => { withWindow(win, width, height, 1, () => withBox(this.boxes, width, height, limited)); };
+    try { if (this.lateSize) this.lateSize.tell(tell); else tell(); } finally {
       Object.assign(renderer, { getSize, getPixelRatio });
     }
   }
