@@ -269,9 +269,9 @@ export class PadNames {
     const said = this.now.get(button + (held ? 'h' : ''));
     if (said) { const [icon, text] = named(actIn(said), said); return { icon, text, now: true }; }
     if (code && words.now.has(code)) return nameOf(words, code, undefined);
-    const label = shown ?? (code ? words.labelOf(code) : name && labelFrom(name));
+    const label = shown ?? ((code && words.labelOf(code)) || (name && labelFrom(name)));
     if (!label) return null;
-    const act = (code && words.actOf(code)) || undefined, probe = shown || !code ? actIn(label) : act;
+    const act = (code && words.actOf(code)) || undefined, probe = shown || !code || !words.labelOf(code) ? actIn(label) : act;
     const [icon, text] = named(probe, label);
     return { icon, text };
   }

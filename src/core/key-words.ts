@@ -143,7 +143,7 @@ const COVER = /^\W*hide\W*$/i, BODY = /^(?:Space|Control|Shift)/;
 /** The head of a column of a table: what stands below is no key, whatever its letter. */
 const OTHER_DEVICE = /^\W*(?:controller|gamepad|joystick|xbox|playstation|touch(?: ?screen)?|mobile|phone|геймпад|сенсор)\W*$/iu;
 /** "Gamepad: A jump · B roll · X interact": those letters are buttons, and the keys of the same letters do something else. Up to where the keyboard has its turn. */
-const OF_PAD = /^\W*(?:gamepad|controller|joystick|xbox|playstation|геймпад|контроллер|manette|mando|controle)(?!\p{L})[^:.;]{0,20}:\s.*?(?:(?:keyboard|keys|клавиатура)(?!\p{L})[^:.;]{0,20}:\s|$)/iu;
+export const OF_PAD = /^\W*(?:gamepad|controller|joystick|xbox|playstation|геймпад|контроллер|manette|mando|controle)(?!\p{L})[^:.;]{0,20}:\s.*?(?:(?:keyboard|keys|клавиатура)(?!\p{L})[^:.;]{0,20}:\s|$)/iu;
 const NEAR = 24; // letters: what stands further on belongs to something else
 
 export function actOf(text: string): Act {

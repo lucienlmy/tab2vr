@@ -1,6 +1,6 @@
 // What a page's own scripts say about its controls, where no text on the page does yet: the list for its help screen, and which button of a
 // gamepad does what. Only read, in small pieces between other work; nothing of it is run or kept.
-import { actOf, codesOf, dragsIn, onlyKeys } from './key-words';
+import { actOf, codesOf, dragsIn, OF_PAD, onlyKeys } from './key-words';
 
 export interface Said {
   /** keys as the page writes them → what they do */
@@ -182,7 +182,7 @@ export function dottedIn(text: string): Said['keys'] {
   for (const [raw] of text.matchAll(/[^"'`\n;{}]{20,500}/g)) {
     if (!/\s(?:\\xb7|\\u00b7|[·•|])\s/i.test(raw)) continue;
     const out: Said['keys'] = [];
-    for (const part of raw.replace(/\\xb7|\\u00b7/gi, '·').replace(/<[^>]*>/g, ' ').split(/\s+[·•|/]\s+/)) {
+    for (const part of raw.replace(/\\xb7|\\u00b7/gi, '·').replace(/<[^>]*>/g, ' ').replace(OF_PAD, '').split(/\s+[·•|/]\s+/)) {
       const words = part.trim().split(/\s+/);
       let n = Math.min(4, words.length - 1);
       while (n > 0 && !onlyKeys(words.slice(0, n).join(' '))) n--;
@@ -340,6 +340,22 @@ export function toldIn(source: string): Said['pad'] {
     const all = Object.values(pad), known = all.filter((p) => !/^(?:other|none)$/.test(actOf(p.name!))).length;
     // Where the text itself says that it is about a gamepad, five of its buttons are enough, whatever a game calls what they do.
     if (all.length >= 4 && (known >= 3 || (known > 0 && all.length >= 5 && FOR_PADS.test(text)))) return pad;
+  }
+  return {};
+}
+
+/** "Gamepad: A jump (twice: flip) · B roll · LB/RB camera · ↑ controls": a line of its help, with a dot between any two. */
+const PAD_LINE = /\b(?:gamepad|controller)[^:"'`\n]{0,20}:\s([^"'`\n<>{}]{30,500})/gi;
+const OF_LINE = /^(A|B|X|Y|[LR][BT12]|Start|[↑↓←→])(?:\s*\/\s*(A|B|X|Y|[LR][BT12]))?\s+(?:(?:to|for)\s+)?(\p{Ll}[\p{L}' -]{1,40})$/u, ON_LINE: Record<string, number> = { Start: 9, '↑': 12, '↓': 13, '←': 14, '→': 15 };
+export function linedIn(source: string): Said['pad'] {
+  for (const [, line] of source.matchAll(PAD_LINE)) {
+    const pad: Said['pad'] = {};
+    for (const part of line!.replace(/\\xb7|\\u00b7/gi, '·').replace(/\s*\([^)]*\)/g, '').split(/\s*[·•|;]\s*/)) {
+      const [, one, two, name] = OF_LINE.exec(part.trim()) ?? [];
+      for (const sign of [one, two]) { const b = sign && (PAD_BUTTONS[sign] ?? ON_LINE[sign]); if (typeof b === 'number') pad[b] ??= { name: name! }; }
+    }
+    const all = Object.values(pad);
+    if (all.length >= 4 && all.filter((p) => !/^(?:other|none)$/.test(actOf(p.name!))).length >= 3) return pad;
   }
   return {};
 }
@@ -564,7 +580,7 @@ export function readSources(win: Window & typeof globalThis, done: (said: Said) 
     known.add(name);
     waits.push(new URL(name));
   }
-  let reads: Said['pad'] = {}, told: Said['pad'] | null = null;
+  let reads: Said['pad'] = {}, lined: Said['pad'] = {}, told: Said['pad'] | null = null;
   const found = (p: Said['pad']) => (Object.keys(p).length ? p : null);
   let sides: Said['keys'] = [], keyed: Said['keys'] = [];
   let coded: Said['keys'] = [], dotted: Said['keys'] = [], colons: Said['keys'] = [], flips = false, escapes = false;
@@ -592,6 +608,7 @@ export function readSources(win: Window & typeof globalThis, done: (said: Said) 
     said.flies ||= !!said.flyKey || TAKES_OFF.test(piece);
     if (lines.length < 400) for (const m of piece.matchAll(LINE)) lines.push(m[0]);
     if (!Object.keys(said.pad).length) said.pad = padIn(piece);
+    if (!Object.keys(lined).length) lined = linedIn(piece);
     if (!told && (told = found(toldIn(piece)) ?? found(hintedIn(piece)))) reads = told;
     if (!told && !Object.keys(reads).length) reads = readsIn(piece);
   };
@@ -616,7 +633,7 @@ export function readSources(win: Window & typeof globalThis, done: (said: Said) 
   const next = async (): Promise<void> => {
     while (ahead.length < AHEAD && waits.length) ahead.push(load(waits.shift()!));
     const from = ahead.shift();
-    if (from === undefined || (said.keys.length && Object.keys(said.pad).length)) { if (from || !whole) said.moves ||= undefined; else { said.moves ??= false; Object.assign(said, onlyThese(named)); } if (!said.keys.length) said.spare = english.list(); if (!said.keys.length) said.keys = hintsIn(lines.join('\n'), translated); if (!said.keys.length) said.keys = keyed.length ? keyed : dotted.length ? dotted : colons.length ? colons : coded; said.keys = [...said.keys, ...sides]; if (flips && !escapes) said.pause ??= 'KeyP'; if (!Object.keys(said.pad).length) said.pad = found(reads) ?? spelledIn(wordsOf(doc.body)); return done(said); }
+    if (from === undefined || (said.keys.length && Object.keys(said.pad).length)) { if (from || !whole) said.moves ||= undefined; else { said.moves ??= false; Object.assign(said, onlyThese(named)); } if (!said.keys.length) said.spare = english.list(); if (!said.keys.length) said.keys = hintsIn(lines.join('\n'), translated); if (!said.keys.length) said.keys = keyed.length ? keyed : dotted.length ? dotted : colons.length ? colons : coded; said.keys = [...said.keys, ...sides]; if (flips && !escapes) said.pause ??= 'KeyP'; if (!Object.keys(said.pad).length) said.pad = found(reads) ?? found(lined) ?? spelledIn(wordsOf(doc.body)); for (const b in said.pad) if (!said.pad[b]!.name && lined[b]) said.pad[b]!.name = lined[b]!.name; return done(said); }
     read(await from, 0);
   };
   void next();

@@ -7,7 +7,7 @@ import { CardWatch, Ring } from '../../src/core/hand-cards';
 import { VirtualGamepad } from '../../src/core/input';
 import { keysNamed, onlyThese } from '../../src/core/page-source';
 import { KeyWords, padStrip } from '../../src/core/key-words';
-import { codedIn, dottedIn, flipsIn, flyKeyIn, hintedIn, OwnEnglish, hintsIn, menuIn, movesIn, padIn, pairsIn, pauseKeyIn, readSources, readsIn, spelledIn, toldIn, unpackedIn, wheelIn, colonsIn } from '../../src/core/page-source';
+import { codedIn, dottedIn, flipsIn, flyKeyIn, hintedIn, OwnEnglish, hintsIn, linedIn, menuIn, movesIn, padIn, pairsIn, pauseKeyIn, readSources, readsIn, spelledIn, toldIn, unpackedIn, wheelIn, colonsIn } from '../../src/core/page-source';
 
 const LIST = "x=[['Move','W A S D'],['Sprint','SHIFT'],['Aim / discharge','RMB / LMB'],['Evade','SPACE'],['Recharge','R'],['Interact','E'],['Pulse','Q'],['Seal suit','H'],['Headlamp','F'],['Locate target','TAB'],['Free look','ALT'],['Hide HUD','V'],['Pause','ESC / P']]";
 const PAD = 'a={gamepad:{Space:0,evade:1,reloadOrSwap:2,KeyV:3,KeyQ:4,KeyE:5,aim:6,fire:7,ShiftLeft:10,KeyC:11,KeyG:13}}';
@@ -699,5 +699,20 @@ describe('the buttons of a gamepad, where a script reads them itself', () => {
     const s = state({ channel: 'gamepad', words: w, pad });
     expect(rowsOf(s).map((r) => r.text)).toContain('Jump');
     expect(choicesOf(s).map((c) => c.text)).toEqual(['Restart run', 'RESTART']);
+  });
+});
+
+describe('a page that has one line for the gamepad', () => {
+  const line = 'Gamepad: A jump (twice: flip · thrice: pirouette, then hold A to fly) · B roll · X interact · Y sword · LB/RB camera · ↑ controls · ↓ hint · → map · Start pause';
+  it('names its buttons, not the keys of the same letters', () => {
+    expect(linedIn(`help:\`${line}\``)).toEqual({ 0: { name: 'jump' }, 1: { name: 'roll' }, 2: { name: 'interact' }, 3: { name: 'sword' }, 4: { name: 'camera' }, 5: { name: 'camera' }, 9: { name: 'pause' }, 12: { name: 'controls' }, 13: { name: 'hint' }, 15: { name: 'map' } });
+    expect(linedIn('a="Gamepad: connected · press any button to begin the game"')).toEqual({});
+    expect(dottedIn(`help:\`${line}\``)).toEqual([]);
+    expect(dottedIn('help:`Controller: A jump · B roll · Y sword. Keyboard: WASD move · Space jump · F interact · Shift sprint · C crouch`').map((p) => p.keys)).toEqual(['WASD', 'Space', 'F', 'Shift', 'C']);
+  });
+  it('a button that stands for a key without a word has the word of the line', () => {
+    const pad = new PadNames(), w = new KeyWords();
+    pad.take({ 1: { code: 'KeyC', name: 'roll' }, 5: { code: 'KeyX', name: 'camera' } });
+    expect([pad.of(1, false, w)?.text, pad.of(5, false, w)?.text]).toEqual(['Roll', 'Camera']);
   });
 });
