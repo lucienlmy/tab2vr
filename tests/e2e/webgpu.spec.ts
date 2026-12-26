@@ -96,7 +96,8 @@ for (const mode of ['raf', 'pipeline', 'steps']) test(`${mode}: with a reversed 
 for (const loads of ['stars', 'nothing']) test(`a title over a world without one mesh (${loads}) is in VR, and START can be pressed there`, async ({ page }) => {
   const errors = await open(page, 'loads=' + loads);
   await enterVr(page);
-  await expect.poll(async () => (await eyes(page, 'cyan')).left.count).toBeGreaterThan(200);
+  // On a busy processor a picture takes seconds, and the first one may be from before the menu.
+  await expect.poll(async () => (await eyes(page, 'cyan')).left.count, { timeout: 20_000 }).toBeGreaterThan(200);
   expect((await eyes(page, 'cyan')).right.count, 'in both eyes').toBeGreaterThan(200);
   await page.evaluate(() => { document.getElementById('title')!.style.zIndex = '1000'; }); // above the emulator, whose own layer takes the clicks
   await aimAt(page, page.locator('#begin'));
