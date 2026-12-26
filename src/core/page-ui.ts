@@ -1066,11 +1066,15 @@ function hasTitledButton(win: Window & typeof globalThis, width: number, height:
 const CHOICES = 3; // two are a switch, which may stand in the HUD
 const MANY = 5; // texts
 const NOTE = 0.1; // of the window: a message is smaller
-/** A text that reaches the middle, but does not stand between the player and the game: part of a small message at the side, or the key on a button that says what it does. */
+/**
+ * A text that reaches the middle, but does not stand between the player and the game: part of a small message at the side, the key on a button that says what it does,
+ * or what is written at a thing of the world: a picked station has its name, how far it is and the keys for it, wherever it is seen.
+ */
 function isAside(win: Window & typeof globalThis, { from, width, height }: Layout, item: TextItem): boolean {
   const el = from?.get(item);
   if (!el) return false;
   if ((item.key ?? item.text).length === 1 && WORD.test(el.closest('button,a[href],[role="button"]')?.textContent ?? '')) return true;
+  if (isMark(el, win)) return true;
   let card: Element | null = el;
   while (card && !/^(?:fixed|absolute)$/.test(win.getComputedStyle(card).position)) card = card.parentElement;
   if (!card) return false;

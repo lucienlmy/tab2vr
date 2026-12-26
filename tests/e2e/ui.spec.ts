@@ -388,6 +388,24 @@ test('a mark on a thing of the world is no menu, also when it is picked and stra
   expect(await errors(page)).toEqual([]);
 });
 
+test('a picked mark with many words beside it is no menu near the middle; the same words that are no mark are one', async ({ page }) => {
+  await open(page, 'ui=none');
+  await enterVrByKey(page);
+  const show = (name: string, place: (x: number, y: number) => string) => page.evaluate(([name, at]) => {
+    document.getElementById('marks')?.remove();
+    const line = (html: string) => `<div style="white-space:nowrap">${html}</div>`;
+    const words = `<em>Harbour</em>${line('3.68 km')}${line('<kbd>F</kbd> <span>Auto-dock</span>')}${line('<kbd>Enter</kbd> <span>Manual dock</span>')}${line('<span>Trade</span> <span>Repair</span>')}`;
+    document.body.insertAdjacentHTML('beforeend', `<div id="marks" style="position:fixed;inset:0;z-index:1000;color:#fff;pointer-events:none"><button class="${name}" style="position:absolute;width:34px;height:34px;padding:0;pointer-events:auto;${at}"><div style="position:absolute;left:17px;top:17px;width:177px;transform:translate(-50%,-50%) translate(20px,-78px)">${words}</div></button></div>`);
+  }, [name, place(page.viewportSize()!.width * 0.6, page.viewportSize()!.height * 0.5)] as const);
+  await show('selected', (x, y) => `left:0;top:0;transform:translate(${x}px,${y}px)`);
+  await expect.poll(async () => (await screen(page)).texts).toBeGreaterThan(5);
+  await page.waitForTimeout(600);
+  expect(await screen(page)).toMatchObject({ state: 'hud' });
+  await show('', (x, y) => `left:${x}px;top:${y}px`);
+  await expect.poll(() => screen(page)).toMatchObject({ state: 'menu' });
+  expect(await errors(page)).toEqual([]);
+});
+
 test('a button that starts the game is known behind the key that is drawn on it', async ({ page }) => {
   await open(page, 'ui=none');
   await enterVrByKey(page);
