@@ -19,12 +19,16 @@ const MOST = 64; // a page with labels asks for hundreds of places
 const EXACT = 1e-6;
 const LOOKS = 60, AGAIN = 60; // frames: a step that is never given such a place is asked so many times, and after that two times in so many
 const SOON = 10; // frames: and so long once something has come into the picture, or one place was right; then as long a rest
+const SAME = 1 - 1e-7; // the cosine of 0.03 degrees: the sun of a day that passes goes on by less in a frame
+const SUNS = 4;
 const FORMS: readonly Form[] = [{ edge: true, up: 1 }, { edge: true, up: -1 }, { edge: false, up: 1 }, { edge: false, up: -1 }];
 
 const into = (n: number, edge: boolean, up = 1): number => (edge ? 0.5 + 0.5 * n * up : n * up);
 const outOf = (n: number, edge: boolean, up = 1): number => (edge ? (n - 0.5) * 2 : n) * up;
 const fits = (v: Place, a: Asked, { edge, up }: Form): boolean => Math.abs(v.x - into(a.x, edge)) < EXACT && Math.abs(v.y - into(a.y, edge, up)) < EXACT;
 const holds = (v: readonly number[], e: ArrayLike<number>): boolean => { for (let i = 0; i < 16; i++) if (v[i] !== e[i]) return false; return true; };
+
+const unit = ([x, y, z]: Three): Three => { const n = Math.hypot(x, y, z) || 1; return [x / n, y / n, z / n]; };
 
 export class ScreenSpots {
   /** What the page has asked in this frame. */
@@ -38,6 +42,8 @@ export class ScreenSpots {
   private from: From | null = null;
   /** How much of what the page asked about was in its picture. */
   private inside = 0;
+  /** Which way, from the page's camera, the things are that it has such a place of. */
+  private ways: Array<{ way: Three; frame: number }> = [];
   /** Until this frame each step is looked through. */
   private until = 0;
 
@@ -52,7 +58,7 @@ export class ScreenSpots {
     this.inside = inside;
     if (this.asked.length) { this.asked = []; this.next = 0; }
   }
-  clear(): void { this.begin(); this.known.clear(); }
+  clear(): void { this.begin(); this.known.clear(); this.ways = []; }
   has(v: unknown): v is Place { return this.known.size > 0 && this.known.has(v as Place); }
   places(): Iterable<Place> { return this.known.keys(); }
 
@@ -67,6 +73,18 @@ export class ScreenSpots {
     const up = Math.tan((camera.fov * Math.PI) / 360), across = up * camera.aspect, ahead = -seen[2];
     // Behind the camera there is no place, but the page may still hold one at the edge.
     this.note({ at, far: true, x: ahead > 0 ? seen[0] / ahead / across : NaN, y: ahead > 0 ? seen[1] / ahead / up : NaN, from: this.standsAt(camera, across, up, 0, 0) });
+  }
+
+  /** Is `at` what a known place is about? A sun stays where it is, seen from the camera; labels and things nearby don't come into this. */
+  watched({ matrixWorld: { elements: m } }: PerspectiveCamera, at: Three): Three | null {
+    if (!this.ways.length) return null;
+    const way = unit([at[0] - m[12]!, at[1] - m[13]!, at[2] - m[14]!]);
+    return this.ways.some((w) => w.way[0] * way[0] + w.way[1] * way[1] + w.way[2] * way[2] > SAME) ? way : null;
+  }
+
+  /** The page has been told where that is for the eye that has it nearest to the middle, `x`, `y`: how strong its rays are goes by that. */
+  told(camera: PerspectiveCamera, at: Three, x: number, y: number, { elements: e }: Matrix4): void {
+    this.note({ at, far: false, x, y, from: this.standsAt(camera, 1 / e[0]!, 1 / e[5]!, e[8]! / e[0]!, e[9]! / e[5]!) });
   }
 
   /** Labels are asked for by the hundred, all from the same place. */
@@ -100,11 +118,21 @@ export class ScreenSpots {
     if (was) this.maybe.delete(v);
   }
 
+  private remember({ at, from: { world: m } }: Asked): void {
+    const way = unit([at[0] - m[12]!, at[1] - m[13]!, at[2] - m[14]!]), { frame } = this;
+    const was = this.ways.find((w) => w.way[0] * way[0] + w.way[1] * way[1] + w.way[2] * way[2] > SAME);
+    if (was) { was.way = way; was.frame = frame; return; }
+    if (this.ways.length >= SUNS) this.ways = this.ways.filter((w) => frame - w.frame < AGAIN).slice(1 - SUNS);
+    this.ways.push({ way, frame });
+  }
+
   /** What is in there now. Null: the page has asked nothing in this frame, and nobody knows what the numbers are about. */
   spotOf(v: Place): Spot | null {
     const form = this.known.get(v), { asked } = this;
     if (!form || !asked.length) return null;
-    const ask = asked.find((a) => fits(v, a, form)) ?? null, from = ask?.from ?? asked[(this.next || asked.length) - 1]!.from;
+    const ask = asked.find((a) => fits(v, a, form)) ?? null;
+    if (ask && !ask.far) this.remember(ask);
+    const from = ask?.from ?? asked[(this.next || asked.length) - 1]!.from;
     return { op: 'spot', form, ask, from, x: v.x, y: v.y, rest: (v as Vector3).z ?? 0 };
   }
 }
@@ -119,4 +147,10 @@ export function spotFor({ form: { edge, up }, ask, from, x, y, rest }: Spot, wor
   if (!c || (ask && !ask.far ? false : c > 0)) return own;
   const sx = (e[0]! * a + e[8]! * c) / -c, sy = (e[5]! * b + e[9]! * c) / -c;
   return [into(sx, edge), into(sy, edge, up), rest];
+}
+
+/** Where something that way is in the picture of an eye, -1..1. Null: behind it. */
+export function placeIn(way: Three, { elements: m }: Matrix4, { elements: e }: Matrix4): readonly [number, number] | null {
+  const [a, b, c] = [0, 4, 8].map((k) => (m[k]! * way[0] + m[k + 1]! * way[1] + m[k + 2]! * way[2]) / Math.hypot(m[k]!, m[k + 1]!, m[k + 2]!)) as [number, number, number];
+  return c < 0 ? [(e[0]! * a + e[8]! * c) / -c, (e[5]! * b + e[9]! * c) / -c] : null;
 }

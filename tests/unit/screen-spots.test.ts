@@ -121,3 +121,43 @@ it('labels that come and go all the time, and numbers near them, are not taken f
   const spots = (p.numbers as unknown as { spots: { places(): Iterable<unknown> } }).spots;
   expect([...spots.places()]).toEqual([]);
 });
+
+/** The sun as far to the right as `angle`: past the inner edge of the left lens at 40 degrees, the right one looks on until 54. */
+const sunAt = (angle: number) => new Vector3(Math.sin(angle), 0.1, -Math.cos(angle)).normalize();
+const rad = (n: number) => (n * Math.PI) / 180;
+
+it('rays that end at the edge of the picture go on while one of the two eyes still has the sun in its own', () => {
+  const uSun = new Vector2(), sun = sunAt(rad(20)), seen: number[] = [];
+  let rays = 0;
+  const p = page(uSun, (c) => {
+    const v = sun.clone().multiplyScalar(900).add(new Vector3().setFromMatrixPosition(c.matrixWorld)).project(c), off = Math.max(Math.abs(v.x), Math.abs(v.y));
+    rays = 0;
+    if (v.z <= 1 && off < 0.996) { uSun.set(v.x * 0.5 + 0.5, v.y * 0.5 + 0.5); rays = Math.min(1, (1 - off) * 4); }
+  });
+  // The head turns to the left, and the sun goes out of the picture to the right, 20 to 60 degrees.
+  for (let a = 0; a <= 40; a += 0.5) {
+    p.frame(rad(a), (i) => {
+      if (!rays || a < 2) return;
+      const to = true_(sun.clone().multiplyScalar(1e6), i, rad(a));
+      expect(uSun.x, `eye ${i}, ${20 + a} degrees`).toBeCloseTo(to.x * 0.5 + 0.5, 3);
+    });
+    seen.push(rays);
+  }
+  const at = (angle: number) => seen[(angle - 20) * 2]!;
+  expect(at(30)).toBeGreaterThan(0.9);
+  expect(at(45), 'only the right eye has it').toBeGreaterThan(0.5);
+  expect(at(58), 'neither has it').toBe(0);
+  for (let k = 6; k < seen.length; k++) expect(Math.abs(seen[k]! - seen[k - 1]!), `no jump at ${20 + k / 2} degrees`).toBeLessThan(0.2);
+});
+
+it('what the page asks about other things gets the answer of its own camera', () => {
+  const uSun = new Vector2(), sun = sunAt(rad(20)), mark = new Vector3(2, 1.6, -3), marks: number[] = [], own: number[] = [];
+  const p = page(uSun, (c) => {
+    const v = sun.clone().multiplyScalar(900).project(c);
+    uSun.set(v.x * 0.5 + 0.5, v.y * 0.5 + 0.5);
+    marks.push(mark.clone().project(c).x);
+    own.push(mark.clone().applyMatrix4(c.matrixWorldInverse).applyMatrix4(c.projectionMatrix).x);
+  });
+  for (let a = 0; a < 20; a++) p.frame(rad(a), () => {});
+  expect(marks).toEqual(own);
+});

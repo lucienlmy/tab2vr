@@ -4,7 +4,7 @@
 import { hookMath, type MathHooks, type MathWatcher } from './math-hooks';
 import type { Matrix4, Vector2, Vector3 } from 'three';
 import type { Way, Ways } from './head-blur';
-import { ScreenSpots, type Spot, spotFor } from './screen-spots';
+import { placeIn, ScreenSpots, type Spot, spotFor } from './screen-spots';
 import type { PerspectiveCamera, Scene } from './three';
 
 export const SOURCES = ['matrixWorld', 'matrixWorldInverse', 'projectionMatrix', 'projectionMatrixInverse'] as const;
@@ -237,7 +237,9 @@ export class EyeNumbers {
       project: (own, v, camera) => {
         const { x, y, z } = v;
         own.call(v, camera);
-        if ((camera as unknown) === this.camera) this.spots.project(this.camera, [x, y, z], v.x, v.y);
+        if ((camera as unknown) !== this.camera) return v;
+        const best = this.bestEye([x, y, z]);
+        if (best) { v.x = best.x; v.y = best.y; } else this.spots.project(this.camera, [x, y, z], v.x, v.y);
         return v;
       },
       direct: (own, v, m) => {
@@ -247,6 +249,25 @@ export class EyeNumbers {
         return v;
       },
     };
+  }
+
+  /**
+   * How strong its rays are the page works out once for both eyes, by how far the sun is from the edge of the picture. The lenses look outwards:
+   * by the first eye alone the rays would go out while the other one still has the sun well in its picture.
+   * A page that works it out by the angle of its lens needs none of this: that lens holds what both eyes see.
+   */
+  private bestEye(at: readonly [number, number, number]): { x: number; y: number } | null {
+    const { camera } = this, way = this.views.length > 1 ? this.spots.watched(camera, at) : null;
+    if (!way) return null;
+    const first = this.views[0]!.now.world.clone().invert();
+    let best: readonly [number, number] | null = null, off = Infinity, lens: Matrix4 | null = null;
+    for (const { now: { world, projection } } of this.views) { // as they stood to each other in the last frame; the head has turned since
+      const to = placeIn(way, camera.matrixWorld.clone().multiply(first).multiply(world), projection), d = to ? Math.max(Math.abs(to[0]), Math.abs(to[1])) : Infinity;
+      if (d < off) { best = to; off = d; lens = projection; }
+    }
+    if (!best || !lens) return null;
+    this.spots.told(camera, at, best[0], best[1], lens);
+    return { x: best[0], y: best[1] };
   }
 
   /** The page starts its frame. `drew`: it has drawn its picture in the last one. */
