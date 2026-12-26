@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Color, Fog, FogExp2, Matrix4, Mesh, MeshBasicMaterial, OrthographicCamera, PerspectiveCamera, Plane, PlaneGeometry, ShaderMaterial, Scene, Texture, Vector3, Vector4, WebGLRenderTarget } from 'three';
+import { Color, Fog, FogExp2, Matrix4, Mesh, MeshBasicMaterial, OrthographicCamera, PerspectiveCamera, Plane, PlaneGeometry, ShaderMaterial, Scene, Texture, Vector2, Vector3, Vector4, WebGLRenderTarget } from 'three';
 import type { WebGLRenderer } from 'three';
 import { alike, blurring, lasting, LastPicture, Marks, memories, viewIn } from '../../src/core/last-picture';
 
@@ -18,6 +18,29 @@ describe('what a full-screen step has copied from the camera', () => {
   });
   it('a point: where the camera is', () => {
     expect((viewIn(left.position.clone(), left)!(right) as Vector3).toArray()).toEqual(right.position.toArray());
+  });
+  describe('the lens alone, in plain numbers', () => {
+    // like those of a headset: each eye sees further outwards than towards the nose
+    const lens = (l: number, r: number) => { const c = new PerspectiveCamera(); c.projectionMatrix.makePerspective(l, r, 0.1, -0.12, 0.1, 100); return c; };
+    const one = lens(-0.137, 0.085), other = lens(-0.085, 0.137), e = (c: PerspectiveCamera) => c.projectionMatrix.elements;
+    it.each<[string, (c: PerspectiveCamera) => Vector2 | Vector4]>([
+      ['how wide, and the middle', (c) => new Vector4(1 / e(c)[0]!, 1 / e(c)[5]!, e(c)[8], e(c)[9])],
+      ['as the matrix has them', (c) => new Vector4(e(c)[0], e(c)[5], e(c)[8], e(c)[9])],
+      ['from edge to edge, and one edge', (c) => new Vector4(2 / e(c)[0]!, -2 / e(c)[5]!, (e(c)[8]! - 1) / e(c)[0]!, (e(c)[9]! + 1) / e(c)[5]!)],
+      ['the middle only', (c) => new Vector2(e(c)[8], e(c)[9])],
+    ])('%s', (_, of) => {
+      const now = viewIn(of(one), one)!(other) as Vector4;
+      expect(now.constructor).toBe(of(one).constructor);
+      of(other).toArray().forEach((n, i) => expect(now.toArray()[i]).toBeCloseTo(n, 6));
+    });
+    it('the part of a pixel by which the page has moved its picture stays', () => {
+      const x = -0.0004, y = 0.0011, now = viewIn(new Vector4(1 / e(one)[0]!, 1 / e(one)[5]!, e(one)[8]! + x, e(one)[9]! + y), one)!(other) as Vector4;
+      [1 / e(other)[0]!, 1 / e(other)[5]!, e(other)[8]! + x, e(other)[9]! + y].forEach((n, i) => expect(now.toArray()[i]).toBeCloseTo(n, 6));
+    });
+    it('numbers of the page stay as they are', () => {
+      for (const v of [new Vector4(1, 1, 0, 0), new Vector4(0, 0, 640, 686), new Vector4(1 / e(one)[0]!, 1 / e(one)[5]!, 0, 0), new Vector2(0, 0), new Vector2(1, 1)]) expect(viewIn(v, one)).toBeNull();
+      expect(viewIn(new Vector2(0, 0), left)).toBeNull(); // an even lens
+    });
   });
   it('anything else stays as it is', () => {
     expect(viewIn(new Matrix4().makeRotationX(1), left)).toBeNull();

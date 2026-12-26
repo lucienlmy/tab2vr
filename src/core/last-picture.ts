@@ -2,7 +2,7 @@
 // second eye right after the first one, they do nothing, and that eye would stay black. So what the page has drawn last is noted, call
 // by call, and drawn again for an eye that got nothing: the same moment of the game, seen from where that eye is now.
 import { ownDepth, turnDepth, type OwnDepth } from './reversed-depth';
-import type { Matrix4, Texture, Vector3 } from 'three';
+import type { Matrix4, Texture, Vector2, Vector3, Vector4 } from 'three';
 import type { HeadBlur, Ways } from './head-blur';
 import { type Mirror, Mirrors, switchesIn } from './mirror';
 import { MirrorShift } from './mirror-shift';
@@ -14,10 +14,11 @@ interface Color { r: number; g: number; b: number; alpha: number }
 interface Uniform { value: unknown }
 type WithUniforms = Material & { uniforms?: Record<string, Uniform> };
 interface Copyable { clone(): unknown; copy(o: unknown): unknown }
-type View = (camera: PerspectiveCamera) => Matrix4 | Vector3;
+type Numbers = Matrix4 | Vector2 | Vector3 | Vector4;
+type View = (camera: PerspectiveCamera) => Numbers;
 /** `live`: the page has copied it from its camera, so it has to be the eye's. */
 /** `old`: it is about the view of the page's last frame. */
-interface Kept { uniform: Uniform; value: unknown; old?: boolean; live: ((camera: PerspectiveCamera, eye: number) => Matrix4 | Vector3) | null }
+interface Kept { uniform: Uniform; value: unknown; old?: boolean; live: ((camera: PerspectiveCamera, eye: number) => Numbers) | null }
 /** The numbers of a fog: pages also keep one and give it other numbers. */
 interface Air { fog: Fog; color: [number, number, number]; near?: number; far?: number; density?: number }
 type Fog = { color: { r: number; g: number; b: number } } & Pick<Air, 'near' | 'far' | 'density'>;
@@ -83,7 +84,8 @@ const place: View = (c) => c.position.clone().setFromMatrixPosition(c.matrixWorl
 const isMatrix = (v: unknown): v is Matrix4 => !!(v as { isMatrix4?: boolean } | null)?.isMatrix4;
 const isPlace = (v: unknown): v is Vector3 => !!(v as Vector3 | null)?.isVector3;
 const isCopyable = (v: unknown): v is Copyable => typeof v === 'object' && !!v && !(v as { isTexture?: boolean }).isTexture && typeof (v as Copyable).clone === 'function' && typeof (v as Copyable).copy === 'function';
-const near = (a: ArrayLike<number>, b: ArrayLike<number>): boolean => { for (let i = 0; i < a.length; i++) if (Math.abs(a[i]! - b[i]!) > 1e-5 * Math.max(1, Math.abs(b[i]!))) return false; return true; };
+const close = (a: number, b: number): boolean => Math.abs(a - b) <= 1e-5 * Math.max(1, Math.abs(b));
+const near = (a: ArrayLike<number>, b: ArrayLike<number>): boolean => { for (let i = 0; i < a.length; i++) if (!close(a[i]!, b[i]!)) return false; return true; };
 
 const LOOK = 60; // frames: so often it is looked for things in the world that show a picture of the page's
 const LASTING = 5000; // ms: a page that has skipped a frame is likely to do it again
@@ -286,10 +288,43 @@ export class Marks {
   }
 }
 
+type OfLens = readonly [make: (scale: number, off: number) => number, back: (scale: number, n: number) => number];
+const WIDE: ReadonlyArray<(scale: number) => number> = [(s) => 1 / s, (s) => 2 / s, (s) => s];
+/** Where the middle is, or an edge; `back`: the matrix's own number, out of that. */
+const OFF: readonly OfLens[] = [[(_, o) => o, (_, n) => n], [(s, o) => o / s, (s, n) => n * s], [(s, o) => (o - 1) / s, (s, n) => n * s + 1], [(s, o) => (o + 1) / s, (s, n) => n * s - 1]];
+/**
+ * Some pages hand over the lens alone, without a matrix: how wide it sees and where its middle is, as four numbers, or only its middle as two.
+ * A lens with its middle in the middle of the picture tells nothing: it is the same for both eyes. The page may move its picture by a part of a
+ * pixel in each frame, and tell these steps so: told by how wide the lens is, and that part stays.
+ */
+function lensIn(value: Vector2 | Vector4, { projectionMatrix: { elements: e } }: PerspectiveCamera): View | null {
+  const far = Math.max(Math.abs(e[8]!), Math.abs(e[9]!));
+  if (far < 1e-3) return null;
+  const all = value.toArray(), last = all.length - 2, made: Array<(scale: number, off: number) => number> = [];
+  for (let i = 0; i < last; i++) {
+    const n = all[i]!, scale = e[i * 5]!, f = WIDE.find((one) => close(Math.abs(n), one(scale))), sign = Math.sign(n);
+    if (!f) return null;
+    made.push((s) => sign * f(s));
+  }
+  const most = last ? Math.min(PART, far / 4) : 1e-5;
+  for (let i = 0; i < 2; i++) {
+    const n = all[last + i]!, scale = e[i * 5]!, off = e[8 + i]!;
+    let best: (typeof made)[number] | null = null, least = most;
+    for (const [make, back] of OFF) for (const sign of [1, -1]) {
+      const by = back(scale, sign * n) - off;
+      if (Math.abs(by) < least) { least = Math.abs(by); best = (s, o) => sign * make(s, o + by); }
+    }
+    if (!best) return null;
+    made.push(best);
+  }
+  return ({ projectionMatrix: { elements: now } }) => (value.clone() as Vector4).fromArray(made.map((f, i) => f(now[(i % 2) * 5]!, now[8 + (i % 2)]!)));
+}
+
 /** Which of the camera's numbers this is. `made`: those already calculated, to be handed in again while the camera stays as it is. */
 export function viewIn(value: unknown, camera: PerspectiveCamera, made = new Map<View, ReturnType<View>>()): View | null {
   const of = (v: View): ReturnType<View> => { let m = made.get(v); if (!m) made.set(v, (m = v(camera))); return m; };
   if (isMatrix(value)) return VIEWS.find((v) => near(value.elements, (of(v) as Matrix4).elements)) ?? null;
+  if ((value as Vector4 | null)?.isVector4 || (value as Vector2 | null)?.isVector2) return lensIn(value as Vector2 | Vector4, camera);
   return isPlace(value) && near(value.toArray(), (of(place) as Vector3).toArray()) ? place : null;
 }
 
