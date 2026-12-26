@@ -39,6 +39,14 @@ test('what a mirror shows is where it would be seen through the lens of this eye
   expect(seen.projectionMatrix.equals(before)).toBe(true);
 });
 
+test('the lens of a mirror reaches as far as if three.js had turned it before it cut away what is behind the mirror', () => {
+  const camera = eye(), mirrors = new GpuMirrors(), seen = mirrored(camera, water, up), other = camera.clone();
+  other.projectionMatrix.copy(camera.projectionMatrix).elements[8] = 0.24;
+  const wanted = mirrored(other, water, up).projectionMatrix.elements;
+  mirrors.draw(camera, () => mirrors.draw(seen, () => seen.projectionMatrix.elements.forEach((x, i) => expect(x, String(i)).toBeCloseTo(wanted[i]!, 6))));
+  expect(seen.projectionMatrix.elements[8]).toBe(-0.24);
+});
+
 test('a mirror seen in a mirror is turned once more', () => {
   const camera = eye(), mirrors = new GpuMirrors(), wall = new Vector3(0, 0, -12), out = new Vector3(0, 0, 1), sides: number[] = [];
   mirrors.draw(camera, () => { const a = mirrored(camera, water, up); mirrors.draw(a, () => { const b = mirrored(a, wall, out); sides.push(a.projectionMatrix.elements[8]!); mirrors.draw(b, () => sides.push(b.projectionMatrix.elements[8]!)); }); });

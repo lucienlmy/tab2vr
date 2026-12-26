@@ -748,6 +748,25 @@ const headsetLenses = (page: Page) => page.evaluate(() => {
   } });
 });
 
+for (const mode of ['pipeline', 'steps']) for (const three of ['r187', 'now']) test(`${mode}, three.js ${three}: what a mirror shows is in its place with the lenses of a headset`, async ({ page }, info) => {
+  const errors = await open(page, `mode=${mode}&pixels&mirror=${three}`);
+  await enterVr(page);
+  await keepSize(page);
+  await page.waitForTimeout(1500);
+  const even = await eyes(page, 'yellow'); // it stands behind the player: only its reflection is seen
+  await info.attach('even', { body: await page.screenshot(), contentType: 'image/png' });
+  await headsetLenses(page);
+  await page.waitForTimeout(1500);
+  const uneven = await eyes(page, 'yellow');
+  await info.attach('uneven', { body: await page.screenshot(), contentType: 'image/png' });
+  info.annotations.push({ type: 'numbers', description: JSON.stringify({ even, uneven }) });
+  for (const [e, lean] of [['left', 0.1212], ['right', -0.1212]] as const) {
+    expect(even[e].count, e).toBeGreaterThan(300);
+    expect(Math.abs(uneven[e].x - even[e].x - lean), `${e}: as far to the side as everything else`).toBeLessThan(0.02);
+  }
+  expect(errors).toEqual([]);
+});
+
 test('a page that works out by hand where each point looks to, and only knows lenses that look straight ahead: what it draws so is in its place for each eye', async ({ page }, info) => {
   const errors = await open(page, 'mode=steps&ray');
   await headsetLenses(page);

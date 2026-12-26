@@ -115,8 +115,16 @@ if (params.has('mirror')) { // a wall of it, with a large yellow box in it that 
   mirror.scale.set(4, 5, 1);
   box(0xa0a000, 3, 2.8, 4.5).scale.setScalar(3);
   // Up to r187 a mirror of three.js left the function in place that draws each thing.
-  type Mirrored = { updateBefore(frame: unknown): unknown };
+  type Mirrored = { updateBefore(frame: unknown): unknown; getVirtualCamera(camera: THREE.Camera): THREE.Camera };
   const base = (mirrored as unknown as { _reflectorBaseNode: Mirrored })._reflectorBaseNode, { updateBefore } = base;
+  if (params.get('mirror') === 'r187') { // … and gave its camera the lens of the player as it is: left and right were not changed in it
+    const { getVirtualCamera } = base, done = new Set<THREE.Camera>();
+    base.getVirtualCamera = function (camera) {
+      const own = getVirtualCamera.call(this, camera), p = own.projectionMatrix, { copy } = p;
+      if (!done.has(own)) { done.add(own); p.copy = (from) => { copy.call(p, from); p.elements[8]! *= -1; return p; }; } // three.js changes it back
+      return own;
+    };
+  }
   base.updateBefore = function (frame) {
     const draw = renderer.getRenderObjectFunction(), { setRenderTarget } = renderer;
     renderer.setRenderTarget = function (...args) { renderer.setRenderTarget = setRenderTarget; renderer.setRenderObjectFunction(draw!); return setRenderTarget.apply(this, args); };

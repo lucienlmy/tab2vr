@@ -23,7 +23,7 @@ import { GpuClock } from './gpu-clock';
 import { GpuTimer } from './gpu-timer';
 import { usualPlace } from './gpu-camera';
 import { placeOf, WorldUp } from './world-up';
-import { GpuMirrors } from './gpu-mirrors';
+import { turnedMirrors } from './gpu-mirrors';
 import { GpuPage, type GpuPageInVr } from './gpu-page';
 import { type GpuOver, GpuScreen } from './gpu-screen';
 import { Graphics } from './graphics';
@@ -588,7 +588,7 @@ export class Tab2VR {
     this.direct?.dispose();
     this.direct = null;
     const v: View = {
-      renderer, gpu, render: renderer.render, setAnimationLoop: renderer.setAnimationLoop,
+      renderer, gpu, render: gpu ? turnedMirrors(renderer.render) : renderer.render, setAnimationLoop: renderer.setAnimationLoop,
       pageLoop: (how === 'late' && gpu?.getAnimationLoop?.()) || null, still: null, finished: null, xrLoop: null, selector: new SceneSelector(), plain: new WeakSet(), cameras: new CameraSelector(), reflections: new WeakSet(), camera: null,
       canvasWidth: renderer.domElement.width, shape: 1, warmedUp: null, buffered: false, inside: false, copied: false, chain: gpu || !this.picksPicture ? null : new ViewChain(), finish: gpu ? null : new PageFinish(this.win, renderer.domElement), warm: false, sample: null, flat: false, window: null, drawnAt: -Infinity, foundAt: 0, depth: 0, scenes: 0, toScreen: false, device: null, lost: false, dropped: false, adapting: false, graphics: new Graphics(renderer),
     };
@@ -645,13 +645,12 @@ export class Tab2VR {
       return run();
     };
 
-    const self = this, mirrors = gpu && new GpuMirrors();
+    const self = this;
     const render: RenderFn = function (this: WebGLRenderer, ...args) {
       const scenes = (args[0] as Scene)?.isScene ? 1 : 0;
       v.depth++;
       v.scenes += scenes;
-      const draw = () => { if (self.quiet && self.active === v) self.quiet.draw(() => self.onRender(v, args)); else self.onRender(v, args); };
-      try { if (mirrors) mirrors.draw(args[1] as PerspectiveCamera, draw); else draw(); } finally { v.depth--; v.scenes -= scenes; }
+      try { if (self.quiet && self.active === v) self.quiet.draw(() => self.onRender(v, args)); else self.onRender(v, args); } finally { v.depth--; v.scenes -= scenes; }
       if (self.active && self.active !== v && !v.depth) self.ui.drewBeside(renderer.domElement);
     };
     const setAnimationLoop: WebGLRenderer['setAnimationLoop'] = (cb) => {
