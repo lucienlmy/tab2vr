@@ -671,7 +671,7 @@ it('OwnEnglish: a list in another language, with the page\'s own English in anot
 
 it('choicesOf: what a list in another language names and no button does comes last, and no button changes for it', () => {
   const plain = words(), more = words(), at = (w: KeyWords) => state({ words: w, keys: layoutOf('mouse', { words: w }) });
-  more.scripted.spare = [{ keys: 'Mouse', does: 'Aim' }, { keys: 'W', does: 'Go' }, { keys: 'J', does: 'Grab an ankle' }];
+  more.scripted.spare = [{ keys: 'Mouse', does: 'Aim' }, { keys: 'W', does: 'Go' }, ...choicesOf(at(plain)).filter((c) => c.code?.startsWith('Key')).map((c) => ({ keys: c.code!.slice(3), does: 'Said otherwise' })), { keys: 'J', does: 'Grab an ankle' }];
   expect(rowsOf(at(more))).toEqual(rowsOf(at(plain)));
   expect(choicesOf(at(more)).slice(0, -1)).toEqual(choicesOf(at(plain)));
   expect(choicesOf(at(more)).at(-1)).toMatchObject({ code: 'KeyJ', text: 'Grab an ankle' });

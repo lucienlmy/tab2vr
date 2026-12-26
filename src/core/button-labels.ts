@@ -177,7 +177,7 @@ export function choicesOf(s: State): Choice[] {
   }
   for (const { keys, does } of words.scripted.spare ?? []) {
     const [code] = codesOf(keys), act = actIn(does);
-    if (!code || there.has(code) || names.has(does) || words.ofMenu(code) || /^(?:none|pause)$/.test(act ?? '') || !/^(?:Key[^WASD]|Digit)/.test(code)) continue;
+    if (!code || there.has(code) || out.some((c) => c.code === code) || names.has(does) || words.ofMenu(code) || /^(?:none|pause)$/.test(act ?? '') || !/^(?:Key[^WASD]|Digit)/.test(code)) continue;
     names.add(does);
     there.add(code);
     out.push({ code, icon: named(act, does)[0], text: does });
