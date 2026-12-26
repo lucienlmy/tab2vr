@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { aimAt, enterVr, eyes, frames, pull } from './helpers';
+import { aim, aimAt, button, enterVr, eyes, frames, pull } from './helpers';
 
 const screen = (page: Page) => page.evaluate(() => (window.__tab2vr.report() as { menuScreen: { state: string; texts: number; updateMs: number } }).menuScreen);
 const cyan = async (page: Page) => (await eyes(page, 'cyan')).left.count;
@@ -631,5 +631,46 @@ test('a light that shines in over the edge of the HUD ends softly in the headset
   const { light, plate } = await seen();
   expect(light[0], 'the light ends little by little').toBeLessThan(40);
   expect(plate[0], 'the plate is all there').toBeGreaterThan(200);
+  expect(await errors(page)).toEqual([]);
+});
+
+test('a slider and a row of cards that hold the pointer follow the ray, and hold it no longer than the press', async ({ page }) => {
+  await page.addInitScript(() => {
+    addEventListener('DOMContentLoaded', () => { document.body.insertAdjacentHTML('beforeend', `
+      <div style="position:fixed;inset:0;z-index:1000;background:#123;color:#fff;font-size:24px"><h1>Settings</h1><button>Play</button>
+      <div id="volume" style="position:absolute;left:300px;top:200px;width:400px;height:40px;background:#456;cursor:ew-resize"></div>
+      <div id="cards" style="position:absolute;left:300px;top:400px;width:400px;height:120px;background:#456"><button id="card" style="width:200px;height:120px">Desert</button></div></div>`);
+      const said: string[] = [], volume = document.getElementById('volume')!, cards = document.getElementById('cards')!;
+      Object.assign(window, { said });
+      const set = (e: PointerEvent) => { volume.dataset.value = String(Math.round((e.clientX - 300) / 4)); };
+      volume.onpointerdown = (e) => { volume.setPointerCapture(e.pointerId); set(e); };
+      volume.onpointermove = (e) => { if (volume.hasPointerCapture(e.pointerId)) set(e); };
+      cards.onpointerdown = (e) => cards.setPointerCapture(e.pointerId);
+      cards.onpointerup = (e) => { if (cards.hasPointerCapture(e.pointerId)) said.push('chosen'); };
+      for (const type of ['gotpointercapture', 'lostpointercapture', 'click']) cards.addEventListener(type, (e) => said.push(type + ' ' + (e.target as Element).id));
+    });
+  });
+  await open(page, '');
+  const native = await page.evaluate(() => String(Object.getOwnPropertyDescriptor(Element.prototype, 'hasPointerCapture')!.value));
+  await enterVrByKey(page);
+  await expect.poll(() => screen(page), { timeout: 10_000 }).toMatchObject({ state: 'menu' });
+  const value = () => page.evaluate(() => Number(document.getElementById('volume')!.dataset.value));
+  await aim(page, 380, 220);
+  await button(page, 'trigger', 1);
+  await expect.poll(value).toBeGreaterThan(15);
+  expect(await value()).toBeLessThan(25);
+  await aim(page, 620, 300); // past its edge
+  expect(await value()).toBeGreaterThan(74);
+  expect(await value()).toBeLessThan(86);
+  await button(page, 'trigger', 0);
+  await aim(page, 380, 220);
+  expect(await value()).toBeGreaterThan(74);
+  await aim(page, 400, 460);
+  await button(page, 'trigger', 1);
+  await page.waitForTimeout(150);
+  await button(page, 'trigger', 0);
+  // The order and the target of the click are those of a real mouse.
+  await expect.poll(() => page.evaluate(() => (window as unknown as { said: string[] }).said)).toEqual(['gotpointercapture cards', 'chosen', 'lostpointercapture cards', 'click cards']);
+  expect(await page.evaluate(() => String(Object.getOwnPropertyDescriptor(Element.prototype, 'hasPointerCapture')!.value))).toBe(native);
   expect(await errors(page)).toEqual([]);
 });

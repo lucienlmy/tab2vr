@@ -1,6 +1,7 @@
 // Pages that go where the cursor is in their window and never catch the mouse: a bird flies towards it, a ship follows it. The right
 // controller is that cursor, as a hand on a mouse, and the right stick adds to it. Whether the page cares at all is learnt while the player tries it.
 import { SteadyHand, wrap, type Angles } from './mouse-look';
+import { PointerHold } from './pointer-hold';
 
 const DEADZONE = 0.12;
 const CURVE = 1.5; // fine near the middle: some pages have their full turn long before the edge of the window
@@ -244,12 +245,13 @@ export class CursorSender {
       bubbles: true, cancelable: true, composed: true, view: win, clientX: at.x, clientY: at.y, screenX: at.x, screenY: at.y, button: 0, buttons,
       movementX: last ? at.x - last.x : 0, movementY: last ? at.y - last.y : 0, pointerId: 1, pointerType: 'mouse', isPrimary: true,
     };
-    for (const e of [new win.PointerEvent('pointermove', { ...init, button: -1 }), new win.MouseEvent('mousemove', init)]) {
+    const pointer = new win.PointerEvent('pointermove', { ...init, button: -1 }), mouse = new win.MouseEvent('mousemove', init);
+    for (const e of [pointer, mouse]) {
       if (onRead) for (const [name, value] of [['clientX', at.x], ['x', at.x], ['pageX', at.x + win.scrollX], ['offsetX', at.x]] as const) {
         const real = name === 'offsetX' ? e.offsetX : value;
         Object.defineProperty(e, name, { configurable: true, get: () => { onRead(); return real; } });
       }
-      this.to.el.dispatchEvent(e);
     }
+    PointerHold.of(win).send(this.to.el, pointer, mouse);
   }
 }

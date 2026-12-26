@@ -1,5 +1,6 @@
 // Headset controllers → keyboard and mouse buttons, for pages that know nothing about gamepads. The map comes from the site's profile.
 import { Held, type Hand, type InputGate, type Pads } from './input';
+import { PointerHold } from './pointer-hold';
 
 type Direction = 'up' | 'down' | 'left' | 'right';
 /** Controls of the headset as they are called in profiles. Numbers are xr-standard buttons. */
@@ -209,9 +210,9 @@ export class KeySender {
     const button = Number(code.at(-1));
     const init = { bubbles: true, cancelable: true, composed: true, view: this.win, clientX: at?.x ?? 0, clientY: at?.y ?? 0, button, buttons: down ? [1, 4, 2][button] ?? 0 : 0, detail: 1 };
     this.around(() => {
-      to.dispatchEvent(new PointerEvent(down ? 'pointerdown' : 'pointerup', { ...init, detail: 0, pointerId: 1, pointerType: 'mouse', isPrimary: true }));
-      to.dispatchEvent(new MouseEvent(down ? 'mousedown' : 'mouseup', init));
-      if (button === 0 && !down) to.dispatchEvent(new MouseEvent('click', init));
+      const hold = PointerHold.of(this.win);
+      hold.send(to, new PointerEvent(down ? 'pointerdown' : 'pointerup', { ...init, detail: 0, pointerId: 1, pointerType: 'mouse', isPrimary: true }), new MouseEvent(down ? 'mousedown' : 'mouseup', init));
+      if (button === 0 && !down) hold.clicked(to).dispatchEvent(new MouseEvent('click', init));
       if (button === 2 && down) to.dispatchEvent(new MouseEvent('contextmenu', init));
     });
   }

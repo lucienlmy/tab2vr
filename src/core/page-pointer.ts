@@ -3,8 +3,13 @@
 import { describeKey } from './keys';
 import { asksName } from './name-field';
 import { PANEL_TAG } from './page-ui';
+import { PointerHold } from './pointer-hold';
 
-const CLICKABLE = 'button,a[href],input,select,textarea,label,summary,[role="button"],[role="tab"],[role="menuitem"],[role="option"],[onclick]';
+const CLICKABLE = 'button,a[href],input,select,textarea,label,summary,[role="button"],[role="tab"],[role="menuitem"],[role="option"],[role="slider"],[role="switch"],[role="checkbox"],[role="radio"],[role="menuitemradio"],[role="menuitemcheckbox"],[role="link"],[onclick]';
+/** What the page shows over something to drag: a slider, a row of cards, a knob. */
+const DRAGGED = /^(grab|grabbing|(ew|ns|col|row)-resize)$/;
+/** Larger than this part of the window it is the picture of the game or a whole page, not a control. */
+const LARGE = 0.35;
 const TEXT_INPUT = /^(text|search|email|url|tel|password|number)$/;
 const PLAYER = 'Player';
 /** The hand shakes: a press that moved less than this is still a click, px. */
@@ -35,7 +40,8 @@ export class PagePointer {
   private clicked: { el: Element | null; at: number } = { el: null, at: 0 };
 
   /** `sheet`: is this canvas a map or a menu that the page has drawn itself? */
-  constructor(private readonly win: Win, private readonly sheet: (el: Element) => boolean = () => false) {}
+  constructor(private readonly win: Win, private readonly sheet: (el: Element) => boolean = () => false) { this.hold = PointerHold.of(win); }
+  private readonly hold: PointerHold;
 
   get pressed(): boolean { return this.press !== null; }
 
@@ -51,7 +57,15 @@ export class PagePointer {
     if (!el || el.closest(':disabled')) return null;
     if (el.localName === 'canvas') return this.sheet(el) ? el : el.closest('button,a[href],[role="button"]'); // an icon; the scene itself is no button
     for (let e: Element | null = el; e; e = parentOf(e)) if (e.matches(CLICKABLE)) return e;
-    return this.win.getComputedStyle(el).cursor === 'pointer' ? el : null;
+    const { cursor } = this.win.getComputedStyle(el);
+    return cursor === 'pointer' ? el : DRAGGED.test(cursor) ? this.dragged(el, cursor) : null;
+  }
+
+  /** The cursor is inherited: whose is it, and is that a control? */
+  private dragged(el: Element, cursor: string): Element | null {
+    for (let up; (up = parentOf(el)) && this.win.getComputedStyle(up).cursor === cursor;) el = up;
+    const { width, height } = el.getBoundingClientRect();
+    return width * height < LARGE * this.win.innerWidth * this.win.innerHeight ? el : null;
   }
 
   /** The slider under the pointer, also when it points at the slider's label. */
@@ -105,11 +119,11 @@ export class PagePointer {
       named = control.localName === 'input' && asksName(control as HTMLInputElement);
     }
     // Unlike el.click(), it carries the coordinates; the browser still toggles check boxes and follows links.
-    const now = this.win.performance.now();
+    const now = this.win.performance.now(), to = this.hold.clicked(p.el);
     const twice = p.el === this.clicked.el && now - this.clicked.at < DOUBLE_MS;
     this.clicked = twice ? { el: null, at: 0 } : { el: p.el, at: now };
-    p.el.dispatchEvent(new this.win.MouseEvent('click', { ...this.init(x, y, 0), detail: twice ? 2 : 1 }));
-    if (twice && p.el.isConnected) p.el.dispatchEvent(new this.win.MouseEvent('dblclick', { ...this.init(x, y, 0), detail: 2 }));
+    to.dispatchEvent(new this.win.MouseEvent('click', { ...this.init(x, y, 0), detail: twice ? 2 : 1 }));
+    if (twice && to.isConnected) to.dispatchEvent(new this.win.MouseEvent('dblclick', { ...this.init(x, y, 0), detail: 2 }));
     if (named && !twice) this.giveName(control as HTMLInputElement);
   }
 
@@ -194,8 +208,7 @@ export class PagePointer {
   private send(el: Element, what: 'move' | 'over' | 'out' | 'enter' | 'leave' | 'down' | 'up' | 'cancel', x: number, y: number, buttons: number, related: Element | null = null): void {
     const init = this.init(x, y, buttons, related);
     if (what === 'enter' || what === 'leave') init.bubbles = false;
-    el.dispatchEvent(new this.win.PointerEvent('pointer' + what, { ...init, detail: 0 }));
-    el.dispatchEvent(new this.win.MouseEvent('mouse' + (what === 'cancel' ? 'up' : what), init));
+    this.hold.send(el, new this.win.PointerEvent('pointer' + what, { ...init, detail: 0 }), new this.win.MouseEvent('mouse' + (what === 'cancel' ? 'up' : what), init));
   }
 }
 

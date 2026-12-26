@@ -31,7 +31,7 @@ describe('KeySender', () => {
     const heard: unknown[] = [], element = { dispatchEvent: (e: { type: string; clientX: number; clientY: number }) => heard.push([e.type, e.clientX, e.clientY]) };
     class MouseEvent { constructor(readonly type: string, init: object) { Object.assign(this, init); } }
     const doc = { pointerLockElement: null as object | null, body: null, activeElement: null };
-    const k = new KeySender({ document: doc, MouseEvent, PointerEvent: MouseEvent } as never, { 'right-trigger': 'Button0' });
+    const k = new KeySender({ document: doc, Element: class {}, MouseEvent, PointerEvent: MouseEvent, addEventListener() {}, removeEventListener() {} } as never, { 'right-trigger': 'Button0' });
     k.under = () => ({ el: element as never, x: 640, y: 360 });
     const held = { right: pad([0]) };
     gate.update(held); k.poll(held, gate);

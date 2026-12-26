@@ -1,6 +1,7 @@
 // Pages that turn their view while the mouse drags the picture, and never catch the mouse: the right stick is that drag. Which button they want,
 // which way they turn and how far for a pixel is learnt while the player tries it. A page that does not turn gets no further presses.
 import { curve, wrap } from './mouse-look';
+import { PointerHold } from './pointer-hold';
 
 const DEADZONE = 0.25;
 const TRY = 0.45; // px a ms, while nothing is known yet
@@ -113,8 +114,7 @@ export class DragSender {
       movementX: move.dx, movementY: 0, pointerId: 1, pointerType: 'mouse', isPrimary: true,
     };
     const el = at.el.isConnected ? at.el : win.document.documentElement;
-    el.dispatchEvent(new win.PointerEvent('pointer' + move.do, move.do === 'move' ? { ...init, button: -1 } : init));
-    el.dispatchEvent(new win.MouseEvent('mouse' + move.do, init));
+    PointerHold.of(win).send(el, new win.PointerEvent('pointer' + move.do, move.do === 'move' ? { ...init, button: -1 } : init), new win.MouseEvent('mouse' + move.do, init));
     if (move.do === 'up') this.at = null;
   }
 }
