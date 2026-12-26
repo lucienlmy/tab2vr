@@ -947,7 +947,7 @@ export function guessMenu(win: Window & typeof globalThis, l: Layout): boolean |
   const n = covered.filter(Boolean).length;
   if (covered[0] || n >= 4) return true;
   if (hasPanel(win, width, height)) return true;
-  if (hasChoice(win) || hasList(win, width, height)) return true;
+  if (hasChoice(win) || hasList(win, width, height) || hasTitledButton(win, width, height)) return true;
   if (SIDES.some(([x, points]) => points.every((i) => covered[i]) && hasRows(win, x * width, height, width))) return true;
   // The mouse may go through the game's picture too: then it is not among what lies under a point.
   if (!games && ![...win.document.querySelectorAll('canvas')].some((c) => c.clientWidth > width * 0.5 && c.clientHeight > height * 0.5 && c.checkVisibility({ opacityProperty: true, visibilityProperty: true }))) return undefined;
@@ -1008,6 +1008,24 @@ function hasList(win: Window & typeof globalThis, width: number, height: number)
   }
   rows.sort((a, b) => a - b);
   return rows.filter((y, i) => !i || y - rows[i - 1]! >= height * LIST.tall).length >= LIST.rows;
+}
+
+const TITLED = { title: 0.04, button: 0.04, apart: 0.5, aligned: 0.02 }; // of the window's height, the last one of its width
+/**
+ * A large heading, and under it the button that the page has put the keys' focus on: "Paused", "Go on". Nothing else has to say that it is a menu,
+ * not even a panel behind it: it may stand right on the game's picture, at its side, with one button only. What a HUD is headed with is small.
+ */
+function hasTitledButton(win: Window & typeof globalThis, width: number, height: number): boolean {
+  const b = win.document.activeElement;
+  if (!b?.matches('button:enabled,a[href],[role="button"]') || !/\p{L}{2}/u.test(b.textContent ?? '') || b.closest('[inert]')) return false;
+  const shows = (e: Element) => e.checkVisibility({ opacityProperty: true, visibilityProperty: true }), r = b.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2;
+  if (r.height < height * TITLED.button || !shows(b)) return false;
+  if (!b.contains(win.document.elementsFromPoint(x, y).find((e) => e.localName !== PANEL_TAG) ?? null)) return false;
+  return [...win.document.querySelectorAll('h1,h2,h3,[role="heading"]')].some((h) => {
+    if (!/\p{L}{2}/u.test(h.textContent ?? '') || parseFloat(win.getComputedStyle(h).fontSize) < height * TITLED.title || !shows(h)) return false;
+    const t = h.getBoundingClientRect(), near = width * TITLED.aligned;
+    return t.bottom > 0 && t.bottom <= r.top + 1 && r.top - t.bottom < height * TITLED.apart && (Math.abs(t.x - r.x) < near || Math.abs(t.x + t.width / 2 - x) < near);
+  });
 }
 
 const CHOICES = 3; // two are a switch, which may stand in the HUD

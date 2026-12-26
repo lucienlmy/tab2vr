@@ -303,6 +303,55 @@ test('a result right on the picture is a menu when the page puts the keys on "Ri
   expect(await errors(page)).toEqual([]);
 });
 
+test('a large heading over the button that has the keys is a menu, small words over it or a button elsewhere are not', async ({ page }) => {
+  await open(page, 'ui=none');
+  await enterVrByKey(page);
+  const show = (title: string, size: number, left = 0) => page.evaluate(([title, size, left]) => {
+    document.getElementById('row')?.remove();
+    document.body.insertAdjacentHTML('beforeend', `<div id="row" style="position:fixed;left:60px;bottom:120px;z-index:1000;color:#fff"><h2 style="margin:0 0 20px;font-size:${size}px;line-height:1">${title}</h2><button style="height:44px;margin-left:${left}px">Go on</button></div>`);
+    document.querySelector<HTMLElement>('#row button')!.focus();
+  }, [title, size, left] as const);
+  for (const [title, size, left] of [['Lap 2', 14, 0], ['Paused', 50, 400]] as const) {
+    await show(title, size, left);
+    await page.waitForTimeout(600);
+    expect(await screen(page)).toMatchObject({ state: 'hud' });
+  }
+  await show('Paused', 50);
+  await expect.poll(() => screen(page)).toMatchObject({ state: 'menu' });
+  await page.evaluate(() => document.querySelector<HTMLElement>('#row button')!.blur());
+  await expect.poll(() => screen(page)).toMatchObject({ state: 'hud' });
+  expect(await errors(page)).toEqual([]);
+});
+
+test('the menu goes with the first reading after the game has caught the mouse, not with the one that had begun before', async ({ page }) => {
+  await open(page, 'ui=none');
+  await enterVrByKey(page);
+  await page.evaluate(() => {
+    document.body.insertAdjacentHTML('beforeend', `<div id="pause" style="position:fixed;inset:0;z-index:1000;background:#000c;color:#fff;font-size:8px">${Array.from({ length: 500 }, (_, i) => `<span style="display:inline-block;width:40px">w${i}</span>`).join('')}<button style="width:300px;height:60px">Resume</button></div>`);
+  });
+  for (let i = 0; i < 6; i++) {
+    await expect.poll(() => screen(page)).toMatchObject({ state: 'menu' });
+    const readings = await page.evaluate(async (wait) => {
+      const ui = (globalThis as any).__tab2vr.ui, frame = () => new Promise((r) => requestAnimationFrame(r)), pause = document.getElementById('pause')!;
+      while (!ui.going) await frame(); // one is under way
+      await new Promise((r) => setTimeout(r, wait));
+      const caught = new Promise((r) => document.addEventListener('pointerlockchange', r, { once: true }));
+      await document.querySelector<HTMLElement>('canvas[data-engine]')!.requestPointerLock();
+      await caught;
+      pause.style.display = 'none';
+      const before = ui.looks, t0 = performance.now();
+      while (ui.state === 'menu' && performance.now() - t0 < 8000) await new Promise((r) => setTimeout(r, 2));
+      const n = ui.looks - before;
+      document.exitPointerLock();
+      pause.style.display = '';
+      return n;
+    }, i * 3);
+    expect(readings).toBeLessThanOrEqual(1);
+    await page.waitForTimeout(1500); // the browser lets a page catch the mouse again only then
+  }
+  expect(await errors(page)).toEqual([]);
+});
+
 test('a button that starts the game is known behind the key that is drawn on it', async ({ page }) => {
   await open(page, 'ui=none');
   await enterVrByKey(page);

@@ -162,7 +162,11 @@ export class UiMirror {
     // Out of the page: nothing it presses there comes to us, so there must be no cursor that seems to be on something.
     win.document.addEventListener('mouseout', (e) => { if (e.isTrusted && !e.relatedTarget) this.outside = true; }, true);
     // A pause begins or ends with it. On the window: who listens on the document is taken for the page, see PointerLock.cares.
-    win.addEventListener('pointerlockchange', () => { if (this.timer !== null) this.hurry(); }, true);
+    win.addEventListener('pointerlockchange', () => {
+      if (this.timer === null) return;
+      if (win.document.pointerLockElement && this.state === 'menu') this.dropReading();
+      this.hurry();
+    }, true);
     win.document.addEventListener('mouseover', (e) => { if (e.isTrusted) this.outside = false; }, true);
   }
 
@@ -225,6 +229,15 @@ export class UiMirror {
 
   /** The player has pressed something that a menu comes or goes with, and waits for it. */
   hurry(): void { this.pace.hurry(this.now()); this.refreshSoon(); }
+
+  /** The game goes on: a reading that has begun before that still sees the menu, and to finish it would keep the menu up for that long. */
+  private dropReading(): void {
+    if (!this.going) return;
+    if (this.step !== null) this.win.clearTimeout(this.step);
+    this.going = this.step = this.counting = null;
+    this.again = false;
+    this.drawn &&= 'dropped'; // it may have drawn a part: the next one draws all
+  }
 
   /** The screen returns to where the player looks. */
   snap(): void { if (this.screen) this.screen.snap = true; }
