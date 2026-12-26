@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { aim, button, enterVr, frames } from './helpers';
+import { aim, enterVr, frames, pull } from './helpers';
 
 // Start screens without a button, over a game that reads a gamepad: it hears no mouse from us while it is played.
 const SHEET = 'position:fixed;inset:0;z-index:100000;background:rgba(0,0,0,.6);color:#fff;font-size:40px;text-align:center';
@@ -8,7 +8,7 @@ async function open(page: Page, html: string, script: string): Promise<void> {
   await page.addInitScript(([html, script]) => {
     const w = window as unknown as { began: string[]; heard: string[] };
     w.began = []; w.heard = [];
-    for (const type of ['mousedown', 'click', 'keydown']) addEventListener(type, (e) => w.heard.push(type === 'keydown' ? (e as KeyboardEvent).code : type), true);
+    for (const type of ['mousedown', 'click', 'keydown']) addEventListener(type, (e) => w.heard.push(type === 'keydown' ? (e as KeyboardEvent).code : `${type} ${(e.target as Element).localName}`), true);
     addEventListener('DOMContentLoaded', () => {
       document.body.insertAdjacentHTML('beforeend', html!);
       new Function('o', 'start', script!)(document.getElementById('o'), (how: string) => { w.began.push(how); document.getElementById('o')?.remove(); });
@@ -20,14 +20,13 @@ async function open(page: Page, html: string, script: string): Promise<void> {
   await expect.poll(() => frames(page)).toBeGreaterThan(5);
   await enterVr(page);
   await page.waitForTimeout(2500);
+  await page.evaluate(() => { (window as unknown as { heard: string[] }).heard.length = 0; }); // the click that has started VR
 }
 const list = (page: Page, what: 'began' | 'heard') => page.evaluate((what) => (window as unknown as Record<string, string[]>)[what]!, what);
 const state = (page: Page) => page.evaluate(() => (window.__tab2vr.report() as unknown as { menuScreen: { state: string } }).menuScreen.state);
 async function trigger(page: Page, x: number, y: number): Promise<void> {
   await aim(page, x, y);
-  await button(page, 'trigger', 1);
-  await page.waitForTimeout(200);
-  await button(page, 'trigger', 0);
+  await pull(page);
   await page.waitForTimeout(700);
 }
 
@@ -81,6 +80,6 @@ for (const [name, size, menu] of [['the name of the game in large letters over a
     await expect.poll(() => state(page)).toBe('menu');
     const at = (await page.locator('#o button').boundingBox())!;
     await trigger(page, at.x + at.width / 2, at.y + at.height / 2);
-    expect(await list(page, 'began')).toEqual(['walk']);
+    expect({ began: await list(page, 'began'), heard: await list(page, 'heard') }).toMatchObject({ began: ['walk'] });
   });
 }

@@ -1,7 +1,7 @@
 // "Click anywhere to start", "Press SPACE to begin": many pages begin with such words and no button at all.
 const VERB = 'start|play|begin|continue|resume|proceed|enter|ride|race|drive|fly|launch';
 // "To start", "to start the game" and no more: "to start the engine", "to play music", "to enter the car" are said in the middle of a game.
-const TO = `to\\s(?:${VERB})(?: (?:the |your |a |new )*(?:game|run|race|ride|match|mission|journey|adventure|experience|world|playing|exploring|driving|flying))?(?=[ \\t]*(?:$|[\\n.,!…·•|–—:;()\\[\\]▶►]))`;
+const TO = `to\\s(?:${VERB})(?: (?:the |your |a |new )*(?:game|run|race|ride|match|mission|journey|adventure|experience|world|playing|exploring|driving|flying))?(?=[ \\t]*(?:$|[\\n.,!…·•|–—:;()\\[\\]▶►]|\\s+or\\s))`;
 const CLICK = new RegExp(`(?:click|tap)(?:\\s+(?:anywhere|here|(?:on )?the screen|(?:the |your )?mouse|once))?,?\\s+${TO}`, 'i');
 const KEY = new RegExp(`(?:press|hit|push|tap)(?: the)?\\W{1,3}(space ?bar|space|enter|return)(?![a-z])(?:\\W{1,3}(?:key|bar))?[^.!?\\n]{0,20}?\\W{1,3}${TO}`, 'i');
 const ANY = new RegExp(`(?:press|hit|push|tap) (?:any|a) (?:key|button)(?:(?:,? or [^.!?\\n]{1,24}?)?,?\\s+${TO}|(?=[ \\t]*(?:$|[\\n.!…])))`, 'i');
