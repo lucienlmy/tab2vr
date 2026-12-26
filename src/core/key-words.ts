@@ -469,6 +469,7 @@ export class KeyWords {
   private last(el: Element, out: Array<Pair | Turns>, inside = false): Piece[] {
     if (padStrip(el)) return [null];
     if (el.localName !== 'body' && PAD_ONLY.test(piecesOf(el))) return []; // "Hold View / Create" beside the key that does the same: no name for that key
+    if (oneWord(el)) return [null];
     const hung = el.localName === 'button' ? hungOn(el) : null;
     if (hung) { out.push(hung); return [null]; }
     const code = el.localName === 'button' ? codeOn(el) : null;
@@ -684,6 +685,16 @@ const cut = (w: string): string => w.slice(0, 19).replace(/\/[^/]*$/, '').slice(
 
 /** "Hold, then let go to jump": how it is pressed, and then what for. */
 const PRESSED_SO = /^(?:hold|tap|press)(?: (?:it )?down)?\s*[,;]\s*(?:(?:and|then)\s+)*(?:(?:let (?:it )?go|release)(?: it)?\s+(?=to\s))?/iu;
+/** `GL<span>O</span>BE`, `F<i>o</i>rmula`: a name with a letter painted in its middle. No key stands inside a word. */
+function oneWord(el: Element): boolean {
+  const all = el.childNodes, end = (n: ChildNode | undefined, at: RegExp) => n?.nodeType === 3 && at.test((n as Text).data);
+  for (let i = 1; i < all.length - 1; i++) {
+    const c = all[i]!;
+    if (c.nodeType === 1 && (c as Element).localName !== 'kbd' && end(all[i - 1], /\p{L}$/u) && end(all[i + 1], /^\p{L}/u) && /^\p{L}$/u.test(c.textContent ?? '')) return /^\s*\p{L}{3,}\s*$/u.test(el.textContent ?? '');
+  }
+  return false;
+}
+
 /** Short enough for a small sign: "Jump / double jump / drop" → "Jump". */
 export function labelFrom(does: string): string {
   const s = does.replace(/\([^)]*(?:\)|$)/g, '').trim().replace(PRESSED_SO, '').replace(/^(?:to|for)\s+(?=\p{L}{2})/iu, '').split(/\s*(?:[·•|;:,.]|\s\/\s|\s[—–-]\s)\s*/).find((p) => /\p{L}{2}/u.test(p))?.replace(/\s+/g, ' ') ?? '';
@@ -696,6 +707,7 @@ export function labelFrom(does: string): string {
   }
   // "Get in", "Zoom in", "Log on" are whole; "Talk to" and "Look at" wait for a word.
   if (/^(?:get|hop|step|climb|log|sign|zoom|lean|turn|switch|strap|go|come) (?:in|on)$/i.test(out)) return out[0]!.toUpperCase() + out.slice(1);
+  if (/^(?:drs|abs|ers|tcs|esp|hud|gps)$/.test(out)) return out.toUpperCase(); // as every driver knows them
   return out && out[0]!.toUpperCase() + out.slice(1).replace(/(?:\s(?:the|an?|to|on|in|of|and|or|your|this|from|with|for|at|by))+$/i, '');
 }
 

@@ -549,3 +549,13 @@ it('a hidden hint with nothing but its key does not take the words that follow i
   w.readNow();
   expect(w.now.has('KeyP')).toBe(false);
 });
+
+it('a letter in the middle of a name is no key', () => {
+  const keys = '<div><kbd>R</kbd><span>Reset</span></div><div><kbd>C</kbd><span>Camera</span></div><div><kbd>Space</kbd><span>Handbrake</span></div>';
+  const w = new KeyWords();
+  w.read(dom(keys + '<div><span>GL<span>O</span>BE</span> <span>PRIX</span></div><h1><span>Mini</span><span>F<i>o</i>rmula</span></h1>'));
+  expect(w.words.map((x) => x.code).sort()).toEqual(['KeyC', 'KeyR', 'Space']);
+  const real = new KeyWords();
+  real.read(dom(keys + '<div>Open<b>O</b></div>'));
+  expect(real.labelOf('KeyO')).toBe('Open');
+});
