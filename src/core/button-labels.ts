@@ -195,6 +195,9 @@ const NO_HINTS = /^(?:script|style|template|svg|canvas|textarea|select|iframe|ta
 /** `hopL`, `lane left`, `strafe left`. A bare "left" is only what the button is called, and a dodge is not a way to walk. */
 const SIDEWAYS = /^(?:(hop|lane|step|side ?step|shuffle)|(move|walk|strafe|steer)) (l|left|r|right)$/;
 
+/** The text of an element without the sign of the button, which stands by itself: the A of HANDBRAKE is no sign. */
+export const besides = (n: Node, sign: string): string => n.nodeType === 3 ? ((n as Text).data.trim() === sign ? ' ' : (n as Text).data) : [...n.childNodes].map((c) => besides(c, sign)).join('');
+
 /** What the page says the buttons of a gamepad do: on its help screen, or, before that has been seen, in its scripts. */
 export class PadNames {
   private readonly shown = new Map<string, string>();
@@ -350,7 +353,7 @@ export class PadNames {
         const keys = text.replace(/^[LR]S(?: [↑↓←→])? \+ /i, '').split(/\s+·\s+/)[0]!.split(/\s*\/\s*|\s+or\s+/).map((k) => ONE.exec(k.trim()));
         if (keys.some((k) => !k)) continue;
         const own = el.childNodes.length > 1 ? el : el.parentElement;
-        const does = (own?.textContent ?? '').replace(/\s+/g, ' ').trim().split(text).join(' ').trim();
+        const does = own ? besides(own, text).replace(/\s+/g, ' ').trim() : '';
         if (!own || does.length < 3 || does.length > 60) continue;
         // Several buttons in a row with one text: nobody knows which of them it is about.
         if ([...own.children].some((c) => c !== el && ONE.test((c.textContent ?? '').trim()))) continue;

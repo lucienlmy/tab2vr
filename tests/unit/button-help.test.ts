@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { AloftWatch, Climb, TakeOff, type AirKeys } from '../../src/core/aloft';
-import { airKeys, choicesOf, PadNames, rowsOf, type State } from '../../src/core/button-labels';
+import { airKeys, besides, choicesOf, PadNames, rowsOf, type State } from '../../src/core/button-labels';
 import { layoutOf } from '../../src/core/controls';
 import type { Vec } from '../../src/core/flat-screen';
 import { CardWatch, Ring } from '../../src/core/hand-cards';
@@ -152,6 +152,12 @@ describe('flight and names of the buttons', () => {
   it('up and down are on the right stick, if the page has keys for them', () => {
     const w = new KeyWords(); w.readList([{ keys: 'SPACE', does: 'Ascend' }, { keys: 'C', does: 'Descend' }]);
     expect(layoutOf('mouse', { words: w })).toMatchObject({ 'right-stick-up': 'Space', 'right-stick-down': 'KeyC' });
+  });
+  it('the sign of a button goes from its text, the same letter in a word stays', () => {
+    const t = (data: string) => ({ nodeType: 3, data, childNodes: [] }), el = (...childNodes: object[]) => ({ nodeType: 1, childNodes }), said = (...of: object[]) => besides(el(...of) as unknown as Node, 'A').replace(/\s+/g, ' ').trim();
+    expect(said(el(t('A')), t('HANDBRAKE'))).toBe('HANDBRAKE');
+    expect(said(t('PUT AWAY '), el(t(' A ')))).toBe('PUT AWAY');
+    expect(said(el(t('A')), el(t('A')), el(t('Jump')))).toBe('Jump');
   });
   it('a gamepad: names from the scripts, its missing buttons on the ring', () => {
     const w = new KeyWords(), pad = new PadNames(); pad.take(padIn(PAD));
