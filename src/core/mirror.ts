@@ -113,9 +113,8 @@ export class Mirror {
     }
   }
 
-  /** Which of the water's numbers say where a point of it is in the picture, and how to make them for the other eye. Null: nobody can tell. */
-  numbersOf(material: Material, water: Mesh): Array<{ uniform: Uniform; first: () => Matrix4 | null; second: () => Matrix4 | null }> | null {
-    const all = Object.values((material as Material & { uniforms?: Record<string, Uniform> }).uniforms ?? {}).filter((u) => (u.value as { isMatrix4?: boolean } | null)?.isMatrix4);
+  /** Which of the water's matrices say where a point of it is in the picture, and how to make them for the other eye. Null: nobody can tell. */
+  numbersOf(all: Uniform[], water: Mesh): Array<{ uniform: Uniform; first: () => Matrix4 | null; second: () => Matrix4 | null }> | null {
     const view = viewOf(this.page), half = view.clone().set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1);
     const ways = [null, half].flatMap((before) => [null, water.matrixWorld].map((after) => (v: Matrix4) => { const m = before ? before.clone().multiply(v) : v.clone(); return after ? m.multiply(after) : m; }));
     const found = all.flatMap((uniform) => {

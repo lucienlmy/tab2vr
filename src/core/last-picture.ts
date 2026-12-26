@@ -117,6 +117,13 @@ function givenTo(m: WithUniforms, renderer: WebGLRenderer): Uniform[] {
   return all ? [...picturesOf(m), ...Object.values(all).filter((u) => (u?.value as Texture | null)?.isTexture)] : picturesOf(m);
 }
 
+/** The matrices of its shader, also those that a page has put into one of three.js' own: the material itself does not show them. */
+function matricesOf(m: WithUniforms, renderer: WebGLRenderer): Uniform[] {
+  const { properties } = renderer as unknown as { properties?: { get(o: object): { uniforms?: Record<string, Uniform> } } };
+  const all = m.uniforms ?? (Object.hasOwn(m, 'onBeforeCompile') ? properties?.get(m).uniforms : undefined);
+  return Object.values(all ?? {}).filter((u) => (u?.value as { isMatrix4?: boolean } | null)?.isMatrix4);
+}
+
 /**
  * The names of what the shader of a material really has. Pages hand all that they have to every material, also a picture that this very step draws,
  * and most shaders ask for a part of it. Null: it has not been drawn yet as it is now.
@@ -857,7 +864,7 @@ export class LastPicture {
       const { value } = uniform, target = this.owners.get(value as object), mirror = target && this.waters.get(target);
       if (!mirror) { shows.push({ uniform, value }); continue; }
       let places: ReturnType<Mirror['numbersOf']> = null; // null: each eye would look for it in the wrong place
-      this.aside(() => { places = mirror.numbersOf(material, mesh); });
+      this.aside(() => { places = mirror.numbersOf(matricesOf(material, this.renderer), mesh); });
       if (places) this.wet.add(target!);
       shows.push({ uniform, value, places });
     }
