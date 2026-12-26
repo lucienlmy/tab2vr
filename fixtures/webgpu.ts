@@ -27,6 +27,7 @@
 //   ?mirror                             a large mirror ahead shows a yellow box that stands behind the player
 //   ?told                               rows of boxes, each told by the page where the camera is: upper row all the same, lower row how far it is
 //                                       from that box. Magenta: that is not where the camera of the picture is
+//   ?aside                              the page has its shaders built aside, and leaves out what waits for its own
 //   ?webgl                              WebGPURenderer without WebGPU
 import * as THREE from 'three/webgpu';
 import { Fn, cameraPosition, float, getViewPosition, ivec2, length, mix, modelWorldMatrix, mrt, normalize, output, velocity, pass, positionView, reflector, rtt, screenCoordinate, screenSize, screenUV, texture, uniform, uv, vec2, vec4 } from 'three/tsl';
@@ -314,6 +315,10 @@ function frame(time?: number): void {
 }
 
 await renderer.init();
+if (params.has('aside')) {
+  const list = (renderer as unknown as { _pipelines: { updateForRender(o: object): void; getForRender(o: object, promises: Array<Promise<void>>): void } })._pipelines;
+  list.updateForRender = (o) => { list.getForRender(o, []); };
+}
 if (mode === 'animloop') void renderer.setAnimationLoop(frame);
 else {
   const tick = (time: number) => { requestAnimationFrame(tick); frame(time); };

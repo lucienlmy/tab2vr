@@ -6,6 +6,7 @@ import { OwnPlace, type Drawing } from './own-place';
 import { BlurWidth, type Drawing as Blurred } from './blur-width';
 import { GpuCanvas } from './gpu-canvas';
 import { LightMaps } from './light-maps';
+import { quadsAtOnce, type Builder } from './quads-at-once';
 import { Resting } from './resting';
 import { SecondEye } from './second-eye';
 import type { Color, Matrix4, Vector2 } from 'three';
@@ -108,6 +109,8 @@ export class EyePipeline {
   private frame: NodeFrame | null = null;
   private readonly watched = new WeakSet<object>();
   private last: { quad: Object3D; camera: QuadCamera } | null = null;
+  /** An eye is being drawn. */
+  private drawing = false;
   /** frames in a row that the page has not drawn */
   private skipped = 0;
   private readonly resting = new Resting();
@@ -128,6 +131,7 @@ export class EyePipeline {
     // Scene → Object3D → EventDispatcher → Object
     this.stage = new (baseCtor(world()!, 3) as new () => Scene)();
     this.homes.listen(gpu.backend as unknown as Drawing);
+    this.restore.push(quadsAtOnce(gpu.backend as unknown as Builder, () => this.drawing));
     this.history = new EyeHistory(gpu);
     this.canvas = new GpuCanvas(renderer, gpu);
     this.blurs = new BlurWidth(renderer.domElement.height);
@@ -200,12 +204,14 @@ export class EyePipeline {
     gpu.setOutputRenderTarget(null); // or the page's scene passes would take the headset's cameras
     // No samples until the end of the frame, three.js sets them for each: every change makes it create its buffers anew.
     Object.assign(target, { samples: 0, depthBuffer: false });
+    this.drawing = true;
     try {
       withSize(r as unknown as SizedRenderer, ...this.size(target), () => eyes.forEach((eye, i) => {
         r.setRenderTarget(target, i);
         draw(eye, i);
       }), hear);
     } finally {
+      this.drawing = false;
       target.depthBuffer = depthBuffer;
       gpu.setOutputRenderTarget(output);
       r.setRenderTarget(previous);

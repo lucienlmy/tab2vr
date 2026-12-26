@@ -802,6 +802,22 @@ for (const mode of ['pipeline', 'closed']) test(`a page that draws the world abo
   expect(errors).toEqual([]);
 });
 
+test('a page that has its shaders built aside, and leaves out what waits for its own: its picture is there at once in VR, not when the last of a long row is done', async ({ page }) => {
+  const errors = await open(page, 'mode=pipeline&aside');
+  await expect.poll(async () => (await eyes(page, 'red')).left.count, 'the page without VR').toBeGreaterThan(100);
+  await page.evaluate(() => {
+    const { prototype: p } = GPUDevice, build = p.createRenderPipelineAsync;
+    p.createRenderPipelineAsync = async function (d) { const made = await build.call(this, d); await new Promise((r) => setTimeout(r, 20_000)); return made; };
+  });
+  await enterVr(page);
+  const seen = async () => { const red = await eyes(page, 'red'); return Math.min(red.left.count, red.right.count); };
+  await expect.poll(seen, { message: 'the whole picture', timeout: 8000 }).toBeGreaterThan(100);
+  await page.evaluate(() => { (window.__tab2vr as unknown as { detail: { told: { scale: number } } }).detail.told.scale = 0.6; });
+  await page.waitForTimeout(300);
+  expect(await seen(), 'a smaller one').toBeGreaterThan(40);
+  expect(errors).toEqual([]);
+});
+
 test('a page that loads in VR: darkness instead of its half-ready scene, and its preparations go through', async ({ page }, info) => {
   const errors = await open(page, 'mode=closed');
   await page.evaluate(() => { (window.__tab2vr as { profile: unknown }).profile = { id: 'test', match: [], eyePipeline: true }; });
