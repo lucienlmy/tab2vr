@@ -35,12 +35,25 @@ export function threeRevision(win: Window): string {
   return String((win as unknown as { __THREE__?: string }).__THREE__ ?? '?');
 }
 
+const UNPACKING = ['UNPACK_ROW_LENGTH', 'UNPACK_IMAGE_HEIGHT', 'UNPACK_SKIP_PIXELS', 'UNPACK_SKIP_ROWS', 'UNPACK_SKIP_IMAGES'] as const;
+/**
+ * Before a copy of a texture, a new three.js looks up how pictures are unpacked. What it has forgotten it asks the browser for, and that
+ * one waits until everything drawn so far has been taken in, in every frame. `resetState` has just set these to 0, so three.js is told so.
+ */
+function knowUnpacking(r: WebGLRenderer): void {
+  const state = r.state as unknown as { getParameter?: (what: number) => unknown; pixelStorei?: (what: number, value: number) => void } | undefined;
+  if (!state?.getParameter || !state.pixelStorei) return;
+  const gl = r.getContext() as WebGL2RenderingContext;
+  for (const what of UNPACKING) state.pixelStorei(gl[what], 0);
+}
+
 /** three.js has to forget what it believed to be set. Its own `resetState` also turns the depth buffer the usual way round, for good, and drops the page's clear color. */
 export function forgetState(r: WebGLRenderer): void {
   const depth = r.state?.buffers?.depth as unknown as { getReversed?: () => boolean; setReversed?: (on: boolean) => void; setClear: (depth: number) => void } | undefined;
   const reversed = !!depth?.getReversed?.();
   r.resetState();
   if (reversed) depth!.setReversed!(true);
+  knowUnpacking(r);
   depth?.setClear(1); // or it doesn't know the value to turn when the page turns its depth round for a draw: nothing would be nearer than what is cleared
   r.setClearAlpha(r.getClearAlpha()); // sets the color too
 }
