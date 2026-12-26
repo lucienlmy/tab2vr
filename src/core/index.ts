@@ -1620,7 +1620,7 @@ export class Tab2VR {
       if (what === 'world') this.rig!.keep();
       v.renderer.xr.updateCamera(this.rig!.eye);
       return v.renderer.xr.getCamera().cameras;
-    }, () => this.settings.framebufferScale, () => this.ownLens(camera), this.lensMiddle, seen && new FlatWorld(seen.scene, seen.camera, camera, () => this.rig!.meter, seen.camera ? undefined : { size: () => this.pageSize(), hung: () => this.ui.hung(this.rig!) }));
+    }, () => this.settings.framebufferScale, () => this.ownLens(camera), this.lensMiddle, seen && new FlatWorld(seen.scene, seen.camera, camera, () => this.rig!.meter, { size: () => this.pageSize(), hung: () => (seen.camera && !this.canvasCopies?.shownOn ? null : this.ui.hung(this.rig!)) }));
   }
 
   /** On its way to the screen, before the page's renderer has drawn it. */

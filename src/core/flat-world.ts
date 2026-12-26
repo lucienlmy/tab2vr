@@ -95,7 +95,7 @@ export class FlatWorld {
 
   private hung: Hung | null = null;
 
-  /** `camera`: null when the page lays its world on its window, see `laidOnPage`; `page` then tells of that. `meter`: units of the page in a meter, as the eyes are placed now. */
+  /** `camera`: null when the page lays its world on its window, see `laidOnPage`. `page` tells of that window, and where it hangs if the world belongs there now. `meter`: units of the page in a meter, as the eyes are placed now. */
   constructor(readonly scene: Scene, readonly camera: OrthographicCamera | null, private readonly deep: PerspectiveCamera, private readonly meter: () => number, private readonly page?: { size(): { width: number; height: number }; hung(): Hung | null }) {}
 
   /** What the eyes see of the page's world. The way they really look is only needed for the window as a whole. */

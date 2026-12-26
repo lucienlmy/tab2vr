@@ -36,6 +36,7 @@
 //   ?loads=stars | nothing              no mesh in its world, only points or nothing at all, until START in its title is pressed
 //   ?icon                               before the world, the page draws a cyan square on a green ground in a corner of its canvas, made small for it, and copies it into
 //                                       a flat canvas (icon), then once more with another size; and the canvas as a whole, once drawn, into one as large as the window (whole)
+//   ?studio                             a window of the page's own covers its canvas, as large as the page and not to be seen through, and the world is shown on a flat canvas in it
 //   ?webgl                              WebGPURenderer without WebGPU
 import * as THREE from 'three/webgpu';
 import { Fn, cameraPosition, float, getViewPosition, ivec2, length, mix, modelWorldMatrix, mrt, normalize, output, velocity, pass, positionView, reflector, rtt, screenCoordinate, screenSize, screenUV, texture, uniform, uv, vec2, vec4 } from 'three/tsl';
@@ -299,12 +300,13 @@ if (mode === 'window') { // a drop of water: the player's red box with a flat ca
     renderer.render(top, lens);
   };
 }
-if (mode === 'cards') { // a menu: red pictures stand by the page's cyan words, px by px, and a yellow box is far behind them. The camera carries them, or (&still) stands before them
+if (mode === 'cards') { // a menu: a red picture and a magenta one stand under the page's cyan words, px by px, and a yellow box is far behind them. The camera carries them, or (&still) stands before them
   const world = new THREE.Scene(), high = innerHeight, away = high / 2 / Math.tan(THREE.MathUtils.degToRad(17)), lens = new THREE.PerspectiveCamera(34, innerWidth / high, 1, 60000), held = new THREE.Group();
   const thing = (color: number, w: number, h: number, x: number, y: number, z: number, to: THREE.Object3D) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicNodeMaterial({ color })); m.position.set(x - innerWidth / 2, high / 2 - y, z); to.add(m); };
   world.background = new THREE.Color(0x000040);
   world.add(lens, held);
   thing(0xa00000, 144, 60, 632, 400, 0, held);
+  thing(0xa000a0, 144, 60, 632, 600, 0, held);
   for (let i = 0; i < 3; i++) thing(0x00a000, 20, 20, 300 + 40 * i, 600, 0, held);
   thing(0xa0a000, 500, 500, 1000, 300, -2000, world);
   lens.position.z = away;
@@ -337,6 +339,10 @@ const flatCanvas = (id: string, width: number, height: number, style: string): H
   document.body.append(c);
   return c;
 };
+if (params.has('studio')) document.body.insertAdjacentHTML('beforeend', '<div style="position:fixed;inset:0;background:#024"></div>');
+const studio = params.has('studio') ? flatCanvas('studio', innerWidth, innerHeight, 'width:100vw;height:100vh') : null;
+const over = document.querySelector('.selected')?.parentElement;
+if (studio && over) document.body.append(over); // its words are in that window
 const icon = params.has('icon') ? { scene: new THREE.Scene(), camera: new THREE.OrthographicCamera(-3, 3, 2, -2, 0.1, 10), to: flatCanvas('icon', 96, 32, ''), whole: flatCanvas('whole', innerWidth, innerHeight, 'width:100vw;height:100vh;opacity:0') } : null;
 if (icon) {
   icon.scene.background = new THREE.Color(0x00ff00);
@@ -379,6 +385,7 @@ function frame(time?: number): void {
     renderer.setRenderTarget(target); renderer.render(scene, up); renderer.setRenderTarget(null);
   }
   if (wet) { renderer.setRenderTarget(wet.target); renderer.render(wet.scene, camera); renderer.setRenderTarget(null); }
+  if (studio) { renderer.setPixelRatio(devicePixelRatio); renderer.setSize(innerWidth, innerHeight, false); } // in every frame
   if (icon) {
     const { scene: small, camera: straight, to, whole } = icon, { toneMapping } = renderer, c = renderer.domElement;
     renderer.toneMapping = THREE.NoToneMapping;
@@ -397,6 +404,7 @@ function frame(time?: number): void {
   else if (pipeline) pipeline.render();
   else if (steps) steps();
   else renderer.render(scene, camera);
+  if (studio) { const to = studio.getContext('2d')!; to.clearRect(0, 0, studio.width, studio.height); to.drawImage(renderer.domElement, 0, 0, studio.width, studio.height); }
 }
 
 await renderer.init();

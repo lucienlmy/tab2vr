@@ -155,6 +155,8 @@ export class FrameSteps {
   private corrected = -Infinity;
   /** It has made something else of its window, and has not been told since. */
   private astray = false;
+  /** What it wanted when it was last told again. It wants the same still: a page that sets its size in every frame, and not when it is told. */
+  private wish = '';
   /** The page draws its world smaller than the rest by a limit in pixels. */
   private hasShare = false;
   /** drawn frames since the last skipped one */
@@ -212,7 +214,7 @@ export class FrameSteps {
       // late, when its window is the monitor's again: to tell it once more would bring the same.
       if (!this.telling && !this.running && !this.answer) return;
       this.asked = x > 1 && y > 1 ? [x, y] : null;
-      if (this.telling) { this.answer = this.asked; return; }
+      if (this.telling) { this.answer = this.asked; this.wish = ''; return; }
       const { asked, answer } = this;
       this.astray = !!asked && !(answer && asked[0] === answer[0] && asked[1] === answer[1]);
     };
@@ -399,7 +401,12 @@ export class FrameSteps {
   private fit(target: WebGLRenderTarget): void {
     // Some set it in every frame: they are not told every time, or they would make their buffers anew all the time. Others set it once, and wait to be told.
     const now = this.win.performance.now();
-    if (this.astray && now - this.corrected >= RETELL) { this.corrected = now; this.stale = true; }
+    if (this.astray && now - this.corrected >= RETELL) {
+      const wish = String([this.asked, this.width, this.height]);
+      this.astray = false;
+      if (wish !== this.wish) { this.corrected = now; this.stale = true; }
+      this.wish = wish;
+    }
     if (this.window && !this.eyes.length) this.eyes = this.look();
     const whole = (this.window && this.window.sizeIn(target.width, target.height, this.lensOfEye!)) ?? [target.width, target.height];
     const eye = whole.map((n, k) => Math.round(n * this.scale() * (this.even?.grow[k] ?? 1))) as [number, number], { scale = 1, free = false } = this.detail?.told ?? {};
@@ -421,6 +428,7 @@ export class FrameSteps {
     const { Math: math } = this.win as Window & typeof globalThis, tell = () => this.leave();
     // A world in a window is as large on the page as it was. It may be laid out by the px of its buttons, and those have not moved: it only has more pixels to a px.
     const { innerWidth, innerHeight } = this.win, [w, h, ratio] = this.window ? [innerWidth, innerHeight, width / innerWidth] : [width, height, 1];
+    if (this.window) this.keepRatio(ratio);
     this.asked = this.answer = null;
     this.astray = false;
     this.telling = true;
@@ -428,6 +436,19 @@ export class FrameSteps {
       if (free) withoutLimits(math, [width, height], tell, this.share, this.shares, this.limits); else this.hasShare = withAreaLimit(math, width * height, null, tell, this.limits) || (this.hasShare && !anew);
     }))); } finally { this.telling = false; }
   }
+
+  /** Not only while it is told: a page asks again for each small picture that it draws, and copies that by the size it has worked out before. */
+  private keepRatio(ratio: number): void {
+    const { win } = this;
+    if (!this.ratioOf) {
+      const own = Object.getOwnPropertyDescriptor(win, 'devicePixelRatio');
+      if (own && !own.configurable) return;
+      this.restore.push(() => { if (own) Object.defineProperty(win, 'devicePixelRatio', own); else delete (win as { devicePixelRatio?: number }).devicePixelRatio; });
+    }
+    this.ratioOf = ratio;
+    Object.defineProperty(win, 'devicePixelRatio', { configurable: true, get: () => this.ratioOf, set: () => {} });
+  }
+  private ratioOf = 0;
 
   /** After a frame: the page may have to draw larger or smaller from the next one on. */
   tune(period: number, now: number): void {

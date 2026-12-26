@@ -531,6 +531,7 @@ for (const [how, query] of [['', ''], [', shown one frame later', '&pairs'], [',
 
 for (const [when, query] of [['', ''], [', before the player has moved', '&start']] as const) test(`a world that the page draws with a flat camera, over a deep one${when}: a window, with the player in it`, async ({ page }, info) => {
   const errors = await open(page, 'mode=window' + query);
+  await page.evaluate(() => { const told: number[][] = (window as unknown as { __told: number[][] }).__told = []; addEventListener('resize', () => { told.push([innerWidth, innerHeight, devicePixelRatio]); }); });
   await expect.poll(async () => (await eyes(page, 'red')).left.count, { message: 'the page before VR', timeout: 20_000 }).toBeGreaterThan(100);
   await enterVr(page);
   await page.waitForTimeout(1500);
@@ -540,11 +541,16 @@ for (const [when, query] of [['', ''], [', before the player has moved', '&start
   expect((red.left.x - red.right.x) - (yellow.left.x - yellow.right.x), 'the yellow box is far behind the red one').toBeGreaterThan(0.005);
   await page.evaluate(() => { window.__xrDevice.position.set(0.4, 1.6, 0); });
   await expect.poll(async () => (await eyes(page, 'red')).left.x, 'the head moves before the window').toBeLessThan(red.left.x - 0.03);
+  const told = await page.evaluate(() => (window as unknown as { __told: number[][] }).__told);
+  expect(told.length).toBeGreaterThan(0);
+  expect(told.filter(([w, h]) => w !== 1280 || h !== 720), 'its buttons have not moved, so it is told the size that it has').toEqual([]);
+  expect(await page.evaluate(() => devicePixelRatio), 'and has as many pixels to a px afterwards').toBe(told.at(-1)![2]);
   const r = await report(page);
   expect(r.log.join('\n')).toContain('a window');
   expect(r.log.filter((l) => /error/i.test(l))).toEqual([]);
   await page.evaluate(() => window.__tab2vr.exit());
   await expect.poll(() => page.evaluate(() => window.__tab2vr.presenting)).toBe(false);
+  expect(await page.evaluate(() => devicePixelRatio)).toBe(1);
   await expect.poll(async () => (await eyes(page, 'red')).left.count, { message: 'the page after VR', timeout: 20_000 }).toBeGreaterThan(100);
   expect(errors).toEqual([]);
 });
@@ -552,6 +558,12 @@ for (const [when, query] of [['', ''], [', before the player has moved', '&start
 for (const [how, query] of [['its camera carries', ''], ['stand before its camera', '&still']] as const) test(`pictures of a menu that ${how}, laid out by the px of its words: they stay at them in VR`, async ({ page }, info) => {
   const errors = await open(page, 'mode=cards&ui=menu' + query);
   await expect.poll(async () => (await eyes(page, 'red')).left.count, { message: 'the page before VR', timeout: 20_000 }).toBeGreaterThan(100);
+  /** How high the words are over the red picture. One: as far as the magenta picture is below it. */
+  const high = async () => {
+    const [words, red, below] = [await eyes(page, 'cyan'), await eyes(page, 'red'), await eyes(page, 'magenta')];
+    return (red.left.y - words.left.y) / (below.left.y - red.left.y);
+  };
+  const onPage = await high();
   await enterVr(page);
   /** How far the red picture is from being right under the cyan words, for the worse eye. */
   const off = async () => {
@@ -560,6 +572,7 @@ for (const [how, query] of [['its camera carries', ''], ['stand before its camer
     return Math.max(Math.abs(red.left.x - words.left.x), Math.abs(red.right.x - words.right.x));
   };
   await expect.poll(off, { timeout: 20_000 }).toBeLessThan(0.006);
+  await expect.poll(async () => Math.abs(await high() - onPage), 'as high as on the page').toBeLessThan(0.03);
   await info.attach('vr', { body: await page.screenshot(), contentType: 'image/png' });
   const red = await eyes(page, 'red'), yellow = await eyes(page, 'yellow');
   expect((red.left.x - red.right.x) - (yellow.left.x - yellow.right.x), 'the yellow box is far behind the red one').toBeGreaterThan(0.005);
@@ -1063,6 +1076,38 @@ for (const mode of ['raf', 'closed', 'steps', 'window']) {
     await page.evaluate(() => { window.__tab2vr.exit(); });
     await page.waitForTimeout(800);
     await expect.poll(pixels, 'and after VR').toBe('cyan cyan green cyan cyan green');
+    expect(errors).toEqual([]);
+  });
+}
+
+for (const mode of ['raf', 'steps', 'window&start']) {
+  test(`a page that covers its canvas and shows its world on a flat one has the world in VR (${mode})`, async ({ page }, info) => {
+    const errors = await open(page, `mode=${mode}&studio&ui=menu`);
+    const least = async () => { const e = await eyes(page, 'red'); return Math.min(e.left.count, e.right.count); };
+    await expect.poll(async () => (await eyes(page, 'red')).left.count, { message: 'on the flat page', timeout: 20_000 }).toBeGreaterThan(100);
+    await enterVr(page);
+    await page.waitForTimeout(1500);
+    await info.attach('vr', { body: await page.screenshot(), contentType: 'image/png' });
+    await expect.poll(least, 'in VR').toBeGreaterThan(100);
+    if (mode === 'window&start') { // a click on a thing of the world has to be one on the page where that thing is
+      const words = await page.evaluate(() => { const b = document.querySelector('.selected')!.getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; });
+      const slope = async () => { const red = (await eyes(page, 'red')).left, cyan = (await eyes(page, 'cyan')).left; return ((red.y - cyan.y) * 720) / ((cyan.x - red.x) * 640); };
+      await expect.poll(async () => Math.abs(await slope() - (360 - words.y) / (words.x - 440)), 'the red box is as far from the words as on the page').toBeLessThan(0.05);
+      const told = await page.evaluate(async () => { // by a card whose speed is not measured, so that nothing but the page itself is a reason
+        const { frameSteps } = window.__tab2vr as unknown as { frameSteps: { detail: { frame(): void } | null } };
+        if (frameSteps.detail) frameSteps.detail.frame = () => {};
+        await new Promise((r) => setTimeout(r, 1500));
+        let n = 0;
+        addEventListener('resize', () => { n++; });
+        await new Promise((r) => setTimeout(r, 4500));
+        return n;
+      });
+      expect(told, 'it sets its size in every frame, and is not told again and again').toBeLessThan(2);
+    }
+    expect((await report(page)).log.filter((l) => /error/i.test(l))).toEqual([]);
+    await page.evaluate(() => { window.__tab2vr.exit(); });
+    await page.waitForTimeout(800);
+    await expect.poll(async () => (await eyes(page, 'red')).left.count, { message: 'and after VR', timeout: 20_000 }).toBeGreaterThan(100);
     expect(errors).toEqual([]);
   });
 }
