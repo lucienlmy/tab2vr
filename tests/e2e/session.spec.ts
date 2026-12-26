@@ -128,6 +128,7 @@ for (const three of ['three', 'three-r150']) for (const [name, late] of [['never
     await expect.poll(() => log(page)).toContain('could not connect in 0.4 s');
     await page.waitForTimeout(1500);
     expect(await ended(page), 'the session is closed').toBe(1);
+    expect(await status(page)).toContain('VR did not start: check that the headset is on');
     await page.evaluate(() => { window.__tab2vr.limits.connect = 15_000; });
     await worksAgain(page, size);
     expect(errors.filter((e) => three === 'three' || !oldError(e))).toEqual([]);

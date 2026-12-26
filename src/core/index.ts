@@ -102,6 +102,7 @@ import { asGpu, deviceDescription, finishColors, gpuDescription, GpuDevices, gpu
 // By now the page and the browser are known to be fine: whatever is missing is on the headset's side.
 const QUICK = 9; // measured frames
 const SHADERS_DUE = 3000; // ms: after that the picture matters more than a smooth start
+const NOT_STARTED = 'VR did not start: check that the headset is on and connected to the PC, wait a few seconds and press Enter VR again. If it keeps failing, reload the page';
 const NO_SESSION = 'the headset did not let the page in: check that it is on and connected to the PC, wait a few seconds and press Enter VR again. If it keeps failing, restart the browser and the headset\'s link';
 /** Not one picture has come out: better the page on the monitor and a reason than a black headset. */
 const CANT_DRAW = 'tab2vr can\'t draw this game in VR: please press Copy diagnostics and send us the text';
@@ -985,7 +986,7 @@ export class Tab2VR {
       if (session && !ended) await new Entry(this.win).wait(session.end(), limits.end, 'no answer').catch((x) => this.log.error('closing the session', x));
       if (this.active || this.directVr) this.onEnd();
       if (session) this.attempt('canvas size', () => restoreSize(session!));
-      else if (!entry.cancelled) this.refuse(refusal(e, this.headset) ?? NO_SESSION);
+      if (!entry.cancelled) this.refuse(session ? NOT_STARTED : refusal(e, this.headset) ?? NO_SESSION);
     } finally {
       this.entering = null;
       if (!this.session) this.attempt('mouse', () => this.lock?.stop());
