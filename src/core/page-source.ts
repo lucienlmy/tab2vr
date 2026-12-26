@@ -250,6 +250,15 @@ export function hintsIn(text: string, translated: boolean): Said['keys'] {
   return best.length >= 5 && best.filter((b) => b.sure).length >= 3 ? best.map(({ keys, does }) => ({ keys, does })) : [];
 }
 
+/** `{IDLE:0,WALK:1,RUN:2,ATTACK:3,…}`: names that are only numbered through, the moves of an enemy or tricks. The buttons of a gamepad may be, too, but then
+ * a pedal, the aim or a shot is on a trigger, or the pause on Start, or some of them stand for keys. */
+function isCounted(pad: Said['pad']): boolean {
+  const all = Object.keys(pad).map(Number), first = Math.min(...all);
+  if (Math.max(...all) - first >= all.length || Object.values(pad).some((p) => p.code)) return false;
+  const act = (b: number) => (pad[b]?.name ? actOf(pad[b]!.name!) : 'other');
+  return ![6, 7].some((b) => /^(?:gas|brake|faster|slower|fire|aim|missile)$/.test(act(b))) && !/pause|menu|\bstart|option/i.test(pad[9]?.name ?? '');
+}
+
 export function padIn(text: string): Said['pad'] {
   for (const [table] of text.matchAll(TABLE)) {
     const pad: Said['pad'] = {};
@@ -263,7 +272,7 @@ export function padIn(text: string): Said['pad'] {
       if (code || !/^(?:other|none|move)$/.test(actOf(spoken(name)))) known++;
       pad[button] = code ? { code: name } : { name: spoken(name) };
     }
-    if (!twice && all >= 6 && known >= 4) return pad;
+    if (!twice && all >= 6 && known >= 4 && !isCounted(pad)) return pad;
   }
   const each = eachIn(text);
   return Object.keys(each).length ? each : settingsIn(text);

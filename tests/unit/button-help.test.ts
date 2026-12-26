@@ -716,3 +716,9 @@ describe('a page that has one line for the gamepad', () => {
     expect([pad.of(1, false, w)?.text, pad.of(5, false, w)?.text]).toEqual(['Roll', 'Camera']);
   });
 });
+
+it('names that are only numbered through are no buttons', () => {
+  expect(padIn('X=D(`ZANIM`,{IDLE:0,WALK:1,RUN:2,ATTACK:3,SPECIAL:4,AIRBORNE:5,STAGGER:6,DEAD:7,EAT:8,FROZEN:9,STUMBLE:10,RISE:11,FEED:12,SCRAMBLE:13,CLIMB:14,THROW:15,SIT:16,FLOORED:17})')).toEqual({});
+  expect(padIn('Gl={1:`GrabMethod`,2:`GrabJudo`,3:`GrabMute`,4:`GrabStalefish`,5:`GrabIndy`,6:`GrabCrossbone`,7:`GrabNose`,8:`GrabTail`,9:`GrabTuckKnee`,10:`GrabMelon`}')).toEqual({});
+  expect(Object.keys(padIn('b={brake:0,boost:1,drift:2,recover:3,item:4,lookBack:5,reverse:6,accelerate:7,camera:8}')).length).toBe(9);
+});
