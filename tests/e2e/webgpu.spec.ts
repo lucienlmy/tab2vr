@@ -541,7 +541,7 @@ test('a page with its own pipeline is drawn sharper by a quick card and less sha
   const feed = (ms: number) => page.evaluate((ms) => {
     const vr = window.__tab2vr as unknown as Vr, own = vr.detail!, { card, frame } = Object.getPrototypeOf(own) as Tuned, w = window as unknown as { __t?: number };
     own.card = () => {};
-    own.frame = (size, shape) => { card.call(own, ms); return frame.call(own, size, shape, 14, w.__t = (w.__t ?? performance.now()) + 14 * Math.max(1, Math.ceil(ms / 14))); };
+    own.frame = (size, shape) => { card.call(own, ms * size ** 2); return frame.call(own, size, shape, 14, w.__t = (w.__t ?? performance.now()) + 14 * Math.max(1, Math.ceil(ms / 14))); };
   }, ms);
   const told = () => page.evaluate(() => (window.__tab2vr as unknown as { detail: { told: { scale: number } } }).detail.told.scale);
   await feed(2);

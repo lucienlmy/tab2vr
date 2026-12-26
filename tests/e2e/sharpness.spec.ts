@@ -277,11 +277,11 @@ for (const query of ['', 'wet']) test(`a world that is drawn straight into the h
   await open(page, query, 'raf');
   const layer = () => page.evaluate(() => { const l = window.__tab2vr.session!.renderState.baseLayer!; return { width: l.framebufferWidth, smooth: l.antialias, seen: (window.__tab2vr as unknown as { headsetLayer: { now: { scale: number } } }).headsetLayer.now.scale }; });
   const feed = (ms: number) => page.evaluate((ms) => {
-    const w = window as unknown as { __feed?: number; __t?: number }, vr = window.__tab2vr as unknown as Vr, { card, frame } = Object.getPrototypeOf(vr.detail) as Card, own = vr.detail!;
+    const w = window as unknown as { __feed?: number; __t?: number; __size?: number }, vr = window.__tab2vr as unknown as Vr, { card, frame } = Object.getPrototypeOf(vr.detail) as Card, own = vr.detail!;
     own.card = () => {};
-    own.frame = (size, shape) => frame.call(own, size, shape, 14, w.__t = (w.__t ?? performance.now()) + 14 * Math.max(1, Math.ceil(ms / 14)));
+    own.frame = (size, shape) => frame.call(own, w.__size = size, shape, 14, w.__t = (w.__t ?? performance.now()) + 14 * Math.max(1, Math.ceil(ms / 14)));
     clearInterval(w.__feed);
-    w.__feed = window.setInterval(() => { if (vr.detail) card.call(vr.detail, ms); }, 20);
+    w.__feed = window.setInterval(() => { if (vr.detail) card.call(vr.detail, ms * (w.__size ?? 1) ** 2); }, 20);
   }, ms);
   const before = await layer();
   await feed(2);
