@@ -302,7 +302,7 @@ it('a step drawn with the camera of the player reads what it read, like any othe
 describe('a page that smooths its picture with the one of the frame before', () => {
   const eye = new OrthographicCamera();
   /** What each draw reads and where it goes, by eye: the page's own frame, then the same for the second eye. */
-  function run(frames: number, size = 64, news = -1) {
+  function run(frames: number, size = 64, news = -1, looked = -1) {
     const every: string[][] = [];
     const [first, second, world] = [0, 1, 2].map(() => new WebGLRenderTarget(size, size)) as [WebGLRenderTarget, WebGLRenderTarget, WebGLRenderTarget];
     const now = { value: null as Texture | null }, past = { value: null as Texture | null }, blend = new Mesh(new PlaneGeometry(), new ShaderMaterial({ uniforms: { now, past } }));
@@ -330,6 +330,7 @@ describe('a page that smooths its picture with the one of the frame before', () 
       who = 'right';
       last.play((_, d) => d(), 1, true);
       every.push([...log]);
+      if (frame === looked) { who = 'check'; last.through(() => {}, new WebGLRenderTarget(1, 1)); }
     }
     return { log: [...log], every, last, targets: [first, second] };
   }
@@ -340,6 +341,10 @@ describe('a page that smooths its picture with the one of the frame before', () 
   it('also in the frames after the page has given its pictures another size: the first eye never gets what the second one saw', () => {
     const { every } = run(10, 64, 6), steps = every.slice(6).map((f) => [f[0], f[2]]);
     expect(steps.slice(1)).toEqual(Array(3).fill(['left left', 'right right']));
+  });
+  it('also after a look at what its steps do with a place in the picture: neither eye gets what was drawn for that', () => {
+    const { every } = run(10, 64, -1, 6);
+    expect(every.slice(6).map((f) => [f[0], f[2]])).toEqual(Array(4).fill(['left left', 'right right']));
   });
   it('a window in front of the player\'s camera shows each eye what that eye sees behind it', () => {
     const [a, b, screen] = [0, 1, 2].map(() => new WebGLRenderTarget(64, 64)) as [WebGLRenderTarget, WebGLRenderTarget, WebGLRenderTarget];

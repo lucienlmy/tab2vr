@@ -317,7 +317,7 @@ export class LastPicture {
   /** Which buffer of the page a texture belongs to. */
   private readonly owners = new WeakMap<object, WebGLRenderTarget>();
   /** Buffers with the picture of the frame before, and one like that for the second eye: smoothed with what the other eye has seen, edges would tear. */
-  private readonly twins = new Map<WebGLRenderTarget, { twin: WebGLRenderTarget; drawn: boolean } | null>();
+  private twins = new Map<WebGLRenderTarget, { twin: WebGLRenderTarget; drawn: boolean } | null>();
   /** Buffers that had one until the page gave them another size: they need it from their first picture on. Later, the first eye would find the other's there. */
   private readonly resized = new WeakSet<WebGLRenderTarget>();
   /** Buffers whose picture is the same for both eyes, also while nothing new is drawn there: a map of the ground from above, what steps have made of it, prints in the snow. */
@@ -691,11 +691,14 @@ export class LastPicture {
 
   /**
    * The page's steps once more, but instead of its world they get what `paint` puts into the page's buffers: shows what the steps do with a place
-   * in the picture. Whatever has been drawn into those buffers is drawn anew in the page's next frame.
+   * in the picture. Whatever has been drawn into those buffers is drawn anew in the page's next frame, but for those that keep a picture for it:
+   * these steps get others to draw into, or the first eye would smooth its next picture with what `paint` has left there.
    */
   through(paint: (world: boolean) => void, screen: WebGLRenderTarget): void {
-    const now = this.call(null, [], false), painted = new Set<unknown>();
+    const now = this.call(null, [], false), painted = new Set<unknown>(), { twins } = this;
     this.playing = true;
+    this.twins = new Map([...twins.keys(), ...memories(this.calls, (v) => this.owners.get(v as object))].map((t) => [t, null]));
+    this.apart = this.twins.size > 0;
     try {
       const done = this.finished();
       for (const c of this.calls) {
@@ -708,10 +711,12 @@ export class LastPicture {
         else if (c.target && c.target !== screen && (world || !painted.has(c.target))) { painted.add(c.target); paint(world); }
       }
     } finally {
-      this.playing = false;
+      this.playing = this.apart = false;
       this.turnBack();
       this.set(now);
       this.turned.clear();
+      for (const t of [...this.twins.keys()]) this.forget(t);
+      this.twins = twins;
     }
   }
 
