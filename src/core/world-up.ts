@@ -4,7 +4,7 @@ import type { Matrix4 } from 'three';
 import type { Object3D, PerspectiveCamera } from './three';
 
 export type Vec = [number, number, number];
-export interface Place { pos: Vec; dir: Vec; roll: number }
+export interface Place { pos: Vec; dir: Vec; up: Vec; roll: number }
 
 const ACROSS = 0.3; // of the look: so much it has to go to the side
 const LEVEL = 0.02; // of the camera's right side
@@ -34,7 +34,7 @@ function worldOf(c: PerspectiveCamera): Matrix4 {
 
 /** Where the page's camera is and looks. `z`: that is up in the page's world, and is y in what comes back. */
 export function placeOf(c: PerspectiveCamera, z = false): Place {
-  const e = worldOf(c).elements, long = Math.hypot(e[8]!, e[9]!, e[10]!) || 1;
+  const e = worldOf(c).elements, long = Math.hypot(e[8]!, e[9]!, e[10]!) || 1, high = Math.hypot(e[4]!, e[5]!, e[6]!) || 1;
   const vec = (i: number, k: number): Vec => (z ? [e[i]! * k, e[i + 2]! * k, -e[i + 1]! * k] : [e[i]! * k, e[i + 1]! * k, e[i + 2]! * k]);
-  return { pos: vec(12, 1), dir: vec(8, -1 / long), roll: Math.atan2(vec(0, 1)[1], vec(4, 1)[1]) };
+  return { pos: vec(12, 1), dir: vec(8, -1 / long), up: vec(4, 1 / high), roll: Math.atan2(vec(0, 1)[1], vec(4, 1)[1]) };
 }

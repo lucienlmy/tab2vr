@@ -93,6 +93,54 @@ export class SteepRise {
   }
 }
 
+const LEANS = 0.83; // cosine: from here its up is far from the up of the world
+const BIT_MS = 150, PAUSE_MS = 1500;
+const TURNS = 0.002; // radians in a bit: less is no turn
+const SLIDES = 0.1; // of its way: so little it goes along the axis that it turns about
+const AHEAD_THERE = 0.6; // cosine: it sees what flies there from above and behind
+const NOSE = 0.8; // of the turn: the nose goes down, and hardly to a side
+const MIDDLE = 0.1; // of the way to the middle: so little that moves
+const BITS = 4;
+const dot = (a: Vec, b: Vec): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const cross = (a: Vec, b: Vec): Vec => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const less = (a: Vec, b: Vec): Vec => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+
+/**
+ * The page's camera goes round a small planet: ahead, with its nose always turning down, round one point below it that stays. Up is another way
+ * everywhere there, and with a level horizon the player would look past the planet into the sky.
+ */
+export class GlobeWatch {
+  private was: { pos: Vec; dir: Vec; up: Vec; at: number } | null = null;
+  private middle: Vec | null = null;
+  private bits = 0;
+
+  /** True once it has gone round like that for a while, where up is far from the up of the world. */
+  poll(pos: Vec, dir: Vec, up: Vec, now: number): boolean {
+    const { was } = this;
+    if (was && now - was.at < BIT_MS) return false;
+    const way = was ? less(pos, was.pos) : null, long = way ? Math.hypot(...way) : 0;
+    if (was && !long && now - was.at < PAUSE_MS) return false; // the page draws less often than the headset, or stands
+    this.was = { pos, dir, up, at: now };
+    const middle = was && way && now - was.at < PAUSE_MS ? this.middleOf(was, way, long, pos, dir, up) : null, first = this.middle;
+    if (!middle) { this.middle = null; this.bits = 0; return false; }
+    if (!first || Math.hypot(...less(middle, first)) > MIDDLE * Math.hypot(...less(pos, middle))) { this.middle = middle; this.bits = 1; return false; }
+    this.bits++;
+    return this.bits >= BITS && up[1] < LEANS;
+  }
+
+  /** The point that it has gone round since then, or null. */
+  private middleOf(was: { dir: Vec; up: Vec }, way: Vec, long: number, pos: Vec, dir: Vec, up: Vec): Vec | null {
+    const right = cross(dir, up), before = cross(was.dir, was.up);
+    // How the three sides of the camera have turned: the sum of was × is, twice the sine of the angle long.
+    const [a, b, c] = [cross(was.dir, dir), cross(was.up, up), cross(before, right)];
+    const w: Vec = [(a[0] + b[0] + c[0]) / 2, (a[1] + b[1] + c[1]) / 2, (a[2] + b[2] + c[2]) / 2], sine = Math.hypot(...w);
+    if (sine < TURNS || dot(way, dir) < long * AHEAD_THERE || Math.abs(dot(way, w)) > SLIDES * long * sine || -dot(w, right) < NOSE * sine) return null;
+    const far = 1 / (2 * Math.tan(Math.asin(Math.min(1, sine)) / 2) * sine), to = cross(w, way);
+    const middle: Vec = [pos[0] - way[0] / 2 + to[0] * far, pos[1] - way[1] / 2 + to[1] * far, pos[2] - way[2] / 2 + to[2] * far], down = less(pos, middle);
+    return dot(down, up) > Math.hypot(...down) / 2 ? middle : null;
+  }
+}
+
 const TOP = 1.05; // radians: as steep as the stick makes it
 const SWING = 3.2; // radians a second
 const DEAD = 0.2;
