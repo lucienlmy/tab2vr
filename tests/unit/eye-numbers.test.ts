@@ -437,3 +437,46 @@ it('a page that only blurs what moves is not told that the head has turned, just
   near(seen(true, 0.5), clip(head(0.2, 0))); // the body has gone: from where it was, looking as now
   near(seen(false, 0.5), clip(head(0, 0))); // what smooths its picture with the last one needs what the eye has really seen
 });
+
+it('the way to a place in the sky is the eye\'s own: the page has taken the place of its camera out by hand, and moved its lens by a part of a pixel', () => {
+  const camera = new PerspectiveCamera(60, 1, 0.1, 100), numbers = new EyeNumbers(camera, true), scene = new Scene(), back = new Matrix4(), lens = new Matrix4(), turn = new Matrix4();
+  const eyes = [view(0.17), view(0.23)], moved = 0.0008;
+  eyes[1]!.world.multiply(new Matrix4().makeRotationY(0.3));
+  for (let k = 0; k < 3; k++) {
+    numbers.watch(true);
+    camera.matrixAutoUpdate = false; // the page runs with the first eye's camera
+    camera.matrixWorld.copy(eyes[0]!.world);
+    camera.projectionMatrix.copy(eyes[0]!.projection);
+    lens.copy(camera.projectionMatrix);
+    lens.elements[8]! += moved;
+    lens.invert();
+    back.copy(camera.matrixWorld).setPosition(0, 0, 0).multiply(lens);
+    turn.copy(camera.matrixWorld);
+    turn.elements[12] = turn.elements[13] = turn.elements[14] = 0; // and nothing after that
+    numbers.pause();
+    eyes.forEach((v, i) => look(numbers, i, v));
+  }
+  const own = back.clone();
+  eyes.forEach((v, i) => {
+    const restore = numbers.toEye(i, scene), shifted = v.projection.clone();
+    shifted.elements[8]! += moved;
+    near(back, v.world.clone().setPosition(0, 0, 0).multiply(shifted.invert()));
+    near(turn, v.world.clone().setPosition(0, 0, 0));
+    const eyes = back.clone();
+    restore();
+    near(numbers.liveOf(back)!(i) as Matrix4, eyes);
+  });
+  near(back, own);
+});
+
+it('a matrix whose place, or lens, the page has changed to something else is not the camera\'s any more', () => {
+  const camera = new PerspectiveCamera(60, 1, 0.1, 100), numbers = new EyeNumbers(camera, true), placed = new Matrix4(), wide = new Matrix4();
+  camera.position.set(3, 1, 2);
+  camera.updateMatrixWorld();
+  numbers.watch(true);
+  placed.copy(camera.matrixWorld).setPosition(0, 5, 0);
+  wide.copy(camera.projectionMatrix);
+  wide.elements[8] = 0.2;
+  expect(numbers.recipeOf(placed)).toBeNull();
+  expect(numbers.recipeOf(wide)).toBeNull();
+});

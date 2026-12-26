@@ -13,6 +13,8 @@ type Source = (typeof SOURCES)[number];
 export type Recipe =
   | { op: 'camera'; key: Source; frame: number; shift: readonly [number, number]; /** another camera of the page; without: the first */ side?: PerspectiveCamera }
   | { op: 'turn'; a: Recipe; size: number }
+  /** The same without a place: a sky is as far away wherever the camera stands. */
+  | { op: 'placeless'; a: Recipe; size: number }
   | { op: 'product'; a: Recipe; b: Recipe; size: number }
   | { op: 'inverse'; a: Recipe; size: number };
 /** How far the middle of the lens is off the middle of the picture, as two numbers of the projection. */
@@ -71,6 +73,9 @@ const same = (t: Target, v: readonly number[]): boolean => {
   for (let i = 0; i < 16; i++) if (e[i] !== v[i]) return false;
   return true;
 };
+/** What else is in `t` than was calculated: only the place has been put to nothing, or the lens moved by a part of a pixel. Pages do both by hand. */
+const onlyOther = (t: Matrix4, v: readonly number[], at: readonly number[]): boolean => t.elements.every((n, i) => n === v[i] || at.includes(i));
+const PLACE = [12, 13, 14] as const, OFF = [8, 9] as const;
 const sees = (v: EyeView, world: Matrix4, projection: Matrix4): boolean => same(world, v.world.elements) && same(projection, v.projection.elements);
 const through = (v: Known | undefined, camera: PerspectiveCamera): EyeView | undefined => v?.sides?.[v.cameras.indexOf(camera)];
 const sizeOf = (r: Recipe): number => (r.op === 'camera' ? 1 : r.size);
@@ -364,13 +369,27 @@ export class EyeNumbers {
     if (at >= 0) return { op: 'camera', key: SOURCES[at % 4]!, frame: this.frame, shift: [0, 0], side: this.sides[(at >> 2) - 1] };
     if (!this.notes.size) return null;
     const n = this.notes.get(t as Target);
-    return n && !n.place && same(t as Target, n.value) ? n.recipe : null;
+    return n && !n.place && this.holds(t as Target, n) ? n.recipe : null;
+  }
+
+  /** Is that still in there? What a page does to its numbers without a calculation is noted here. */
+  private holds(t: Target, n: Note): boolean {
+    if (same(t, n.value)) return true;
+    if (n.place || !isMatrix(t)) return false;
+    const { elements: e } = t, { recipe: r, value } = n;
+    if (PLACE.every((i) => e[i] === 0) && onlyOther(t, value, PLACE)) n.recipe = { op: 'placeless', a: r, size: sizeOf(r) + 1 };
+    else if (r.op === 'camera' && r.key === 'projectionMatrix' && OFF.every((i) => Math.abs(e[i]! - value[i]!) < SMALL) && onlyOther(t, value, OFF)) n.recipe = { ...r, shift: [r.shift[0] + e[8]! - value[8]!, r.shift[1] + e[9]! - value[9]!] };
+    else return false;
+    n.value = read(t);
+    n.eyes = [];
+    return true;
   }
 
   /** The same for eye `i`. */
   forEye(r: Recipe, i: number): Matrix4 {
     if (r.op === 'inverse') return this.forEye(r.a, i).invert();
     if (r.op === 'turn') { const a = this.forEye(r.a, i); return a.clone().identity().extractRotation(a); }
+    if (r.op === 'placeless') { const a = this.forEye(r.a, i), { elements: e } = a; e[12] = e[13] = e[14] = 0; return a; }
     if (r.op === 'product') { const a = this.forEye(r.a, i); return a.multiplyMatrices(a, this.forEye(r.b, i)); }
     const { now, before } = this.views[i]!, whole = r.frame >= this.from ? now : this.withoutHead(now, before), other = r.side;
     const v = other ? through(whole, other) ?? through(now, other) ?? { world: other.matrixWorld, projection: other.projectionMatrix } : whole;
@@ -565,7 +584,7 @@ export class EyeNumbers {
     if (scene) this.findObjects(scene);
     const mine = this.mine ??= [...this.notes].filter(([t]) => this.ofObjects.get(t) === false);
     const made: Array<[Target, Made & { value: readonly number[]; eyes?: Note['eyes'] }]> = [];
-    for (const n of mine) if (same(n[0], n[1].value)) made.push(n);
+    for (const n of mine) if (this.holds(n[0], n[1])) made.push(n);
     for (const t of this.middles) if (Math.abs(t.x) < SMALL && Math.abs(t.y) < SMALL) made.push([t, { recipe: { op: 'middle', shift: [t.x, t.y] }, place: false, value: [t.x, t.y] }]);
     // A shift alone may also be what the page takes away again to compare two pictures. With a reach it is where the lens looks.
     const reaches = [...this.sights.values()].includes('reach');
