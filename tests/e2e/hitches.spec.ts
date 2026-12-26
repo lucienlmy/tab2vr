@@ -53,3 +53,66 @@ for (const three of ['three', 'three-r150']) test(`${three}: the first menu in V
   await enterVr(page);
   await expectReadyMenu(page);
 });
+
+// A game keeps the last seconds for a replay: it copies its canvas into a small buffer after each of its frames. In a headset the canvas stays
+// empty, the picture is in the headset's own buffer; the emulator of the tests draws on the canvas, so one is made for it here.
+for (const mode of ['composer', 'raf']) for (const where of ['a buffer of the headset', 'the canvas']) test(`${mode}: a page that copies its screen gets its picture in VR, too, with the headset's in ${where}`, async ({ page }) => {
+  await page.addInitScript(() => { // a canvas with several samples for each pixel can't be copied smaller in one step: such games ask for one without
+    const { getContext } = HTMLCanvasElement.prototype as unknown as { getContext: (...args: unknown[]) => unknown };
+    HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, kind: string, set?: object) { return getContext.call(this, kind, kind === 'webgl2' ? { ...set, antialias: false } : set); } as never;
+  });
+  await page.addInitScript({ path: 'dist/test/emulator.js' });
+  if (where !== 'the canvas') await page.addInitScript(() => {
+    const win = window as unknown as { XRWebGLLayer: typeof XRWebGLLayer }, make = win.XRWebGLLayer, { prototype } = make, made = new WeakMap<object, WebGLFramebuffer>(), contexts = new WeakMap<object, WebGL2RenderingContext>();
+    win.XRWebGLLayer = new Proxy(make, { construct: (c, args, as) => { const layer = Reflect.construct(c, args, as) as object; contexts.set(layer, args[1] as WebGL2RenderingContext); return layer; } });
+    Object.defineProperty(prototype, 'framebuffer', { configurable: true, get(this: XRWebGLLayer) {
+      const gl = contexts.get(this);
+      if (!gl) return null;
+      if (!made.has(this)) {
+        const held = gl.getParameter(gl.FRAMEBUFFER_BINDING), store = gl.getParameter(gl.RENDERBUFFER_BINDING), frame = gl.createFramebuffer()!, w = this.framebufferWidth, h = this.framebufferHeight;
+        gl.bindFramebuffer(gl.FRAMEBUFFER, frame);
+        for (const [format, at] of [[gl.RGBA8, gl.COLOR_ATTACHMENT0], [gl.DEPTH24_STENCIL8, gl.DEPTH_STENCIL_ATTACHMENT]] as const) {
+          const pixels = gl.createRenderbuffer();
+          gl.bindRenderbuffer(gl.RENDERBUFFER, pixels); gl.renderbufferStorage(gl.RENDERBUFFER, format, w, h); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, at, gl.RENDERBUFFER, pixels);
+        }
+        gl.bindRenderbuffer(gl.RENDERBUFFER, store); gl.bindFramebuffer(gl.FRAMEBUFFER, held);
+        made.set(this, frame);
+      }
+      return made.get(this)!;
+    } });
+  });
+  await page.addInitScript({ path: 'dist/tab2vr.user.js' });
+  await page.goto(`/?mode=${mode}`);
+  await expect.poll(() => frames(page)).toBeGreaterThan(3);
+  /** How much of the small picture is red, how far across the middle of that is, and how many of its lines and columns it takes. */
+  const taken = () => page.evaluate(() => new Promise<{ red: number; x: number; shape: number }>((done) => {
+    let n = 0;
+    const take = () => {
+      if (++n < 5) return void requestAnimationFrame(take);
+      const gl = document.querySelector('canvas')!.getContext('webgl2')!, W = 160, H = 90, store = gl.createRenderbuffer(), small = gl.createFramebuffer(), scissor = gl.isEnabled(gl.SCISSOR_TEST);
+      const held = gl.getParameter(gl.RENDERBUFFER_BINDING), { width: w, height: h } = gl.canvas, px = new Uint8Array(W * H * 4), cw = Math.min(w, (h * 16) / 9), ch = (cw * 9) / 16, [x, y] = [(w - cw) / 2, (h - ch) / 2].map(Math.round) as [number, number];
+      gl.disable(gl.SCISSOR_TEST);
+      gl.bindRenderbuffer(gl.RENDERBUFFER, store); gl.renderbufferStorage(gl.RENDERBUFFER, gl.RGBA8, W, H); gl.bindRenderbuffer(gl.RENDERBUFFER, held);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, small); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, store);
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null);
+      gl.blitFramebuffer(x, y, x + Math.round(cw), y + Math.round(ch), 0, 0, W, H, gl.COLOR_BUFFER_BIT, gl.LINEAR);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, small); gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, px);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null); // the screen, as a page knows it
+      if (scissor) gl.enable(gl.SCISSOR_TEST);
+      const xs: number[] = [], ys: number[] = [];
+      for (let i = 0; i < W * H; i++) if (px[i * 4]! > 110 && px[i * 4 + 1]! < 60 && px[i * 4 + 2]! < 60) { xs.push(i % W); ys.push((i / W) | 0); }
+      const wide = (a: number[]) => Math.max(...a) - Math.min(...a) + 1;
+      done({ red: xs.length, x: xs.reduce((a, b) => a + b, 0) / xs.length / W, shape: wide(xs) / wide(ys) });
+    };
+    requestAnimationFrame(take);
+  }));
+  await expect.poll(async () => (await taken()).red, { timeout: 20000 }).toBeGreaterThan(20); // the first frames may come before its shaders
+  const flat = await taken();
+  await enterVr(page);
+  const vr = await taken();
+  expect(vr.red, 'not a black picture').toBeGreaterThan(20);
+  expect(Math.abs(vr.x - flat.x), 'one eye, with the same thing in the middle').toBeLessThan(0.12);
+  expect(Math.abs(vr.shape / flat.shape - 1), 'neither stretched nor squeezed').toBeLessThan(0.25);
+  const before = await page.evaluate(() => window.__tab2vr.frameStats.frames);
+  await expect.poll(() => page.evaluate(() => window.__tab2vr.frameStats.frames)).toBeGreaterThan(before + 5);
+});

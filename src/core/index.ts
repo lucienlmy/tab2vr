@@ -83,6 +83,7 @@ import { ShaderPatches } from './shader-patches';
 import { SolidGlass } from './solid-glass';
 import { SolidPicture } from './solid-picture';
 import { CopyHabit, ScreenCopy, takesScreen } from './screen-copy';
+import { ScreenReads, type Shown as OnScreen } from './screen-reads';
 import { threeRevision, type Mesh, type PerspectiveCamera, type Scene, type WebGLRenderer, type WebGLRenderTarget } from './three';
 import { GRAPHICS_BACK, GRAPHICS_LOST, isOutOfMemory, OUT_OF_MEMORY } from './trouble';
 import { placeEyesInWorld } from './eye-places';
@@ -298,6 +299,16 @@ export class Tab2VR {
   /** for old versions of three.js, see there */
   private headsetTarget: HeadsetTarget | null = null;
   private quiet: QuietSession | null = null;
+  private screenReads: ScreenReads | null = null;
+  private pageRuns = false;
+  /** What the page would see on its screen now, for whoever reads it past three.js. */
+  private shownNow(v: View): OnScreen | null {
+    const layer = this.pageRuns && this.active === v ? this.session?.renderState.baseLayer : null;
+    const eye = layer ? v.renderer.xr.getCamera().cameras[this.eyeFrames?.eyeNow ?? 0] as (PerspectiveCamera & { viewport?: { x: number; y: number; z: number; w: number } }) | undefined : undefined;
+    if (!layer || !eye?.viewport) return null;
+    const { x, y, z: w, w: h } = eye.viewport, e = eye.projectionMatrix.elements;
+    return { frame: layer.framebuffer ?? null, at: { x, y, w, h }, middle: [-e[8]!, -e[9]!] };
+  }
   private oldTarget(v: View): WebGLRenderTarget | null {
     const layer = v.gpu ? null : this.session?.renderState.baseLayer;
     if (layer && !v.sample && this.eyeFrames && v.selector.main) { // the simple picture needs none
@@ -1153,6 +1164,7 @@ export class Tab2VR {
     this.useMouse();
     const view = this.headCamera?.viewProjection ?? (this.eyeFrames ? v.camera!.matrixWorldInverse : undefined);
     if (this.profile?.shaders && view && !v.gpu) this.patches = new ShaderPatches(this.profile.shaders, view, v.camera!.projectionMatrix);
+    if (!v.gpu) this.screenReads = new ScreenReads(v.renderer.getContext() as WebGL2RenderingContext, () => this.shownNow(v));
     if (this.profile?.lateReads && !v.gpu) this.reads = new LateReads(v.renderer.getContext() as WebGL2RenderingContext);
     if (this.profile?.solidGlass && !v.gpu) this.glass = new SolidGlass(this.profile.solidGlass);
     this.patchShaders(v.selector.main!);
@@ -1991,6 +2003,7 @@ export class Tab2VR {
     this.attempt('shaders', () => patches?.restore());
     this.attempt('glass', () => glass?.restore());
     this.attempt('late reads', () => reads?.dispose());
+    this.attempt('screen reads', () => { this.screenReads?.dispose(); this.screenReads = null; });
     this.attempt('gpu timer', () => timer?.dispose());
     this.attempt('solid picture', () => solid?.dispose());
     this.attempt('eye pipeline', () => eyePipeline?.dispose());
@@ -2084,7 +2097,9 @@ export class Tab2VR {
       this.adjustPicture(v);
       if (this.eyeFrames) this.recenterIfAsked();
       this.ui.pageBegins();
-      const ran = this.eyeFrames && this.xrTarget ? this.eyeFrames.run(this.xrTarget, this.eyeRuns(v, time)) : this.runSteps(v, time);
+      this.pageRuns = true;
+      let ran: number;
+      try { ran = this.eyeFrames && this.xrTarget ? this.eyeFrames.run(this.xrTarget, this.eyeRuns(v, time)) : this.runSteps(v, time); } finally { this.pageRuns = false; }
       this.ui.pageEnds();
       this.copies?.pause();
       this.quiet?.frame(ran);
