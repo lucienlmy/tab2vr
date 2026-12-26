@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
-import { BufferAttribute, DynamicDrawUsage, InstancedInterleavedBuffer, InterleavedBufferAttribute, Matrix4, PerspectiveCamera, Vector3 } from 'three';
-import { alike, copyOf, differing, forget, wideLens } from '../../src/core/second-eye';
+import { BufferAttribute, DynamicDrawUsage, Euler, InstancedInterleavedBuffer, InterleavedBufferAttribute, Matrix4, PerspectiveCamera, Vector3 } from 'three';
+import { alike, copyOf, differing, forget, mirrored, mirrorOf, wideLens } from '../../src/core/second-eye';
 
 const NEAR = 0.1;
 /** An eye of a headset: its lens is uneven, and it is turned outwards. */
@@ -83,4 +83,31 @@ it('a list for the card is known by its version, one that goes there each time b
   data.needsUpdate = true;
   expect(alike(before, copyOf(part)), 'part of another').toBe(false);
   expect(copyOf({ buffer: new Float32Array(3) }).length, 'numbers of its own').toBe(12);
+});
+
+it('a camera behind a mirror is known by its place and its lens, and so is where the other eye has its own', () => {
+  const eyes = [eye(-0.03, 0.08, [-1.3, 0.9, 1, -1.2]), eye(0.03, -0.08, [-0.9, 1.3, 1, -1.2])] as const;
+  for (const turned of [[-Math.PI / 2, 0], [0.3, 0.4]] as const) {
+    /** As three.js has it: looking from behind the glass, with its lens the other way round, and cut off at the glass. */
+    const behind = (c: PerspectiveCamera): PerspectiveCamera => {
+      const at = new Vector3(0.5, 0.2, -2), across = new Vector3(0, 0, 1).applyEuler(new Euler(turned[0], turned[1], 0)), v = new PerspectiveCamera();
+      const over = (p: Vector3) => p.clone().sub(across.clone().multiplyScalar(2 * p.clone().sub(at).dot(across))), ahead = new Vector3(0, 0, -1).applyMatrix4(c.matrixWorld);
+      v.position.copy(over(new Vector3().setFromMatrixPosition(c.matrixWorld)));
+      v.up.set(0, 1, 0).transformDirection(c.matrixWorld).reflect(across);
+      v.lookAt(over(ahead));
+      v.updateMatrixWorld();
+      v.projectionMatrix.copy(c.projectionMatrix);
+      Object.assign(v.projectionMatrix.elements, { 8: -c.projectionMatrix.elements[8]!, 2: 0.3, 6: 0.4, 10: -1.1, 14: -0.7 });
+      return v;
+    };
+    const [first, second] = eyes.map(behind) as [PerspectiveCamera, PerspectiveCamera], mirror = mirrorOf(first, eyes[0])!;
+    const there = mirrored(eyes, mirror);
+    [first, second].forEach((c, i) => {
+      there[i]!.matrixWorld.elements.forEach((n, k) => expect(n).toBeCloseTo(c.matrixWorld.elements[k]!, 6));
+      for (const k of [0, 5, 8, 9]) expect(there[i]!.projectionMatrix.elements[k]).toBeCloseTo(c.projectionMatrix.elements[k]!, 9);
+    });
+    expect(mirrorOf(second, eyes[0]), 'the other eye\'s').toBe(null);
+  }
+  expect(mirrorOf(eyes[0], eyes[0]), 'the eye itself').toBe(null);
+  expect(mirrorOf(eye(3, 1, [-1.3, 0.9, 1, -1.2]), eyes[0]), 'a camera on a wall').toBe(null);
 });

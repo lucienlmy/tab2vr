@@ -418,6 +418,11 @@ test('a pipeline for each eye: a mirror in the world has the same in it for the 
     return (['left', 'right'] as const).every((side) => twice[side].count > 300 && Math.abs(once[side].count - twice[side].count) <= twice[side].count * 0.05);
   }, { timeout: 15_000 }).toBe(true);
   await info.attach('once', { body: await page.screenshot(), contentType: 'image/png' });
+  const there = await page.evaluate(() => {
+    const { mirrors } = (window.__tab2vr as unknown as { eyePipeline: { second: { mirrors: Map<object, { tape: { items: object[]; broken: boolean } }> } } }).eyePipeline.second;
+    return [...mirrors.values()].map(({ tape }) => ({ broken: tape.broken, bundled: tape.items.some((i) => 'bundle' in i) }));
+  });
+  expect(there, 'what the mirror shows is gone through once, too').toEqual([{ broken: false, bundled: true }]);
   expect(errors).toEqual([]);
 });
 

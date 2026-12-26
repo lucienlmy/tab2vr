@@ -46,8 +46,9 @@ interface Eyed { binding: Binding; uniforms: Uniform[] }
 interface Known { version: number; before: unknown; after: unknown; same: number; other: number }
 type Item = { bundle: GPURenderBundle } | { args: Args; known: Known | null; looks: Look[] };
 interface Tape { target: object | null; mrt: object | null; items: Item[]; /** they set the shared numbers for the second eye */ leaders: Args[]; led: Set<object>; eyed: Eyed[]; /** what those numbers were for the first eye */ told: Map<object, number[]>; broken: boolean }
-interface Now { tape: Tape; eye: number; context: object | null; open: boolean; lens: (() => void) | null; look: Look[] | null; /** something else was drawn on the way */ busy: boolean; /** passes of three.js's own within this one */ inner: number; /** numbers that hang on the eye, as the second one has them */ seen: Map<object, number[]> }
+interface Now { tape: Tape; eye: number; /** in a mirror */ there: boolean; context: object | null; open: boolean; lens: (() => void) | null; look: Look[] | null; /** something else was drawn on the way */ busy: boolean; /** passes of three.js's own within this one */ inner: number; /** numbers that hang on the eye, as the second one has them */ seen: Map<object, number[]> }
 
+const blank = (target: object | null, mrt: object | null): Tape => ({ target, mrt, items: [], leaders: [], led: new Set(), eyed: [], told: new Map(), broken: false });
 const SURE = 2, GIVE_UP = 4; // looks that found the same for both eyes, or not
 const CUSTOM_BLENDING = 5, DYNAMIC_DRAW = 35048;
 
@@ -140,10 +141,32 @@ export function wideLens(out: Matrix4, eyes: readonly Eye[], i: number, near: nu
   return out.multiplyMatrices(lens, view).multiply(eyes[i]!.matrixWorld);
 }
 
+/** From an eye to where it stands behind a mirror, if this camera is that of one: what a mirror does twice is nothing. Null: it is another camera. */
+export function mirrorOf(camera: PerspectiveCamera, eye: Eye): Matrix4 | null {
+  const m = camera.matrixWorld.clone().multiply(camera.matrixWorld.clone().makeScale(-1, 1, 1)).multiply(eye.matrixWorld.clone().invert()), e = m.elements;
+  const twice = m.clone().multiply(m).elements, own = camera.projectionMatrix.elements, lens = eye.projectionMatrix.elements;
+  const far = Math.max(1, Math.abs(e[12]!), Math.abs(e[13]!), Math.abs(e[14]!));
+  if (m.determinant() > 0 || twice.some((n, i) => Math.abs(n - (i % 5 ? 0 : 1)) > (i < 12 ? 1e-3 : 1e-3 * far))) return null;
+  return Math.abs(own[0]! / lens[0]! - 1) < 0.01 && Math.abs(own[5]! / lens[5]! - 1) < 0.01 && Math.abs(own[8]! + lens[8]!) < 0.01 && Math.abs(own[9]! - lens[9]!) < 0.01 ? m : null;
+}
+
+/** The eyes as they stand behind that mirror. */
+export function mirrored(eyes: readonly Eye[], mirror: Matrix4): Eye[] {
+  return eyes.map((eye) => {
+    const matrixWorld = mirror.clone().multiply(eye.matrixWorld).multiply(mirror.clone().makeScale(-1, 1, 1)), projectionMatrix = eye.projectionMatrix.clone();
+    projectionMatrix.elements[8]! *= -1;
+    return { ...eye, matrixWorld, projectionMatrix };
+  });
+}
+
 export class SecondEye {
   private eye = -1;
   private eyes: readonly Eye[] = [];
   private tapes: Tape[] = [];
+  /** The world as a mirror in it shows it, by the picture it is drawn into. */
+  private mirrors = new Map<object, { tape: Tape; mirror: Matrix4 }>();
+  /** In a mirror things are drawn in another way, and other numbers of theirs may hang on the eye. */
+  private knownThere = new WeakMap<object, WeakMap<Material, Known>>();
   private turn = 0;
   private now: Now | null = null;
   private muted = false;
@@ -181,6 +204,7 @@ export class SecondEye {
     this.turn = 0;
     if (i) return;
     this.tapes = [];
+    this.mirrors.clear();
     this.held.clear();
     for (const c of camera.children) c.traverse((o) => { this.held.add(o); });
   }
@@ -197,12 +221,17 @@ export class SecondEye {
     if (this.eye < 0 || own || scene.overrideMaterial || !camera.isPerspectiveCamera) return draw();
     const target = r.getRenderTarget(), mrt = r.getMRT?.() ?? null, k = this.turn++;
     let tape = this.tapes[k];
-    if (this.eye === 0) this.tapes[k] = tape = { target, mrt, items: [], leaders: [], led: new Set(), eyed: [], told: new Map(), broken: false };
+    if (this.eye === 0) this.tapes[k] = tape = blank(target, mrt);
     if (!tape || tape.target !== target || tape.mrt !== mrt || tape.broken) return draw();
-    const now: Now = this.now = { tape, eye: this.eye, context: null, open: false, lens: null, look: null, busy: false, inner: 0, seen: new Map() };
     const lens = camera.projectionMatrix.clone();
-    now.lens = () => { camera.projectionMatrix.copy(lens); now.lens = null; };
     wideLens(camera.projectionMatrix, this.eyes, this.eye, camera.near);
+    this.record(tape, camera, lens, false, draw);
+  }
+
+  /** `lens`: the camera's own; it has a wider one until three.js has looked for what is in the picture. */
+  private record(tape: Tape, camera: PerspectiveCamera, lens: Matrix4, there: boolean, draw: () => void): void {
+    const r = this.renderer, now: Now = this.now = { tape, eye: this.eye, there, context: null, open: false, lens: null, look: null, busy: false, inner: 0, seen: new Map() };
+    now.lens = () => { camera.projectionMatrix.copy(lens); now.lens = null; };
     this.ours = now.eye ? () => {} : (...args) => { this.first(now, args); };
     r.setRenderObjectFunction!(this.ours);
     let done = false;
@@ -216,25 +245,51 @@ export class SecondEye {
   }
 
   /** A mirror, or the map of a light, is drawn on the way: a world of its own for each eye. */
-  apart(draw: () => void): void {
-    const { now, ours } = this, r = this.renderer;
+  apart(draw: () => void, scene?: Scene, camera?: PerspectiveCamera): void {
+    const { now, ours, muted, leader } = this, r = this.renderer;
     if (!now) return draw();
     const own = r.getRenderObjectFunction!();
     now.busy = true;
-    this.now = null;
+    this.now = this.leader = null;
+    this.muted = false;
     if (own === ours) r.setRenderObjectFunction!(null); // else it is three.js's own, for shadows
-    try { draw(); } finally { this.now = now; r.setRenderObjectFunction!(own); }
+    try {
+      if (own !== ours || now.there || !scene || !camera?.isPerspectiveCamera || scene.overrideMaterial || !this.mirror(scene, camera, draw)) draw();
+    } finally {
+      Object.assign(this, { now, ours, muted, leader });
+      r.setRenderObjectFunction!(own);
+    }
+  }
+
+  /** The same world in a mirror: where the second eye stands behind it is known from the first one. False: nothing has been drawn. */
+  private mirror(scene: Scene, camera: PerspectiveCamera, draw: () => void): boolean {
+    const r = this.renderer, target = r.getRenderTarget(), mrt = r.getMRT?.() ?? null, eye = this.eyes[this.eye];
+    if (!target || !eye) return false;
+    if (camera.parent === null) camera.updateMatrixWorld();
+    const mirror = mirrorOf(camera, eye), known = this.mirrors.get(target);
+    if (!mirror) { if (known) known.tape.broken = true; return false; }
+    let tape = known?.tape;
+    if (this.eye === 0) {
+      if (tape) { tape.broken = true; return false; } // twice in one picture
+      this.mirrors.set(target, { tape: tape = blank(target, mrt), mirror });
+    } else if (!tape || tape.broken || tape.mrt !== mrt || known!.mirror.elements.some((n, i) => Math.abs(n - mirror.elements[i]!) > 1e-3 * Math.max(1, Math.abs(n)))) return false;
+    const lens = camera.projectionMatrix.clone(), e = camera.projectionMatrix.elements;
+    wideLens(camera.projectionMatrix, mirrored(this.eyes, mirror), this.eye, camera.near);
+    for (const k of [2, 6, 10, 14]) e[k] = lens.elements[k]!; // it begins at the mirror, not at the eye
+    this.record(tape, camera, lens, true, draw);
+    return true;
   }
 
   dispose(): void {
     for (const f of this.restore.splice(0)) f();
     this.tapes = [];
+    this.mirrors.clear();
     this.ofEye.clear();
     this.eye = -1;
   }
 
   private first(now: Now, args: Args): void {
-    const known = this.about(args[0], args[4]), sure = !!known && known.same >= SURE;
+    const known = this.about(args[0], args[4], now.there), sure = !!known && known.same >= SURE;
     if (sure) this.open(now); else this.close(now);
     const looks: Look[] = [];
     if (!sure && known && known.other < GIVE_UP) now.look = looks;
@@ -273,9 +328,10 @@ export class SecondEye {
   }
 
   /** Null: it is always drawn for each eye. */
-  private about(o: Object3D, m: Material): Known | null {
-    let all = this.known.get(o);
-    if (!all) this.known.set(o, all = new WeakMap());
+  private about(o: Object3D, m: Material, there: boolean): Known | null {
+    const known = there ? this.knownThere : this.known;
+    let all = known.get(o);
+    if (!all) known.set(o, all = new WeakMap());
     let k = all.get(m);
     if (!k || k.version !== m.version || k.before !== o.onBeforeRender || k.after !== o.onAfterRender) {
       all.set(m, k = { version: m.version, before: o.onBeforeRender, after: o.onAfterRender, same: 0, other: special(o, m) ? GIVE_UP : 0 });
@@ -354,6 +410,7 @@ export class SecondEye {
         this.ofEye.delete(node);
         this.eyed = new WeakMap();
         this.known = new WeakMap();
+        this.knownThere = new WeakMap();
         return false;
       }
     }
