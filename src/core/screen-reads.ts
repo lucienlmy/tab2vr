@@ -7,8 +7,14 @@ interface Box { x: number; y: number; w: number; h: number }
 export interface Shown { frame: WebGLFramebuffer | null; at: Box; middle: readonly [number, number] }
 type Call = (this: unknown, ...args: any[]) => unknown;
 interface Store { frame: WebGLFramebuffer; pixels: WebGLRenderbuffer; w: number; h: number }
-/** A photo is drawn and saved from the same picture, and a page that draws its screen in each frame does not wait for the card in each. */
-const SAME_MS = 100;
+const VERTEX = `#version 300 es
+void main() { gl_Position = vec4(vec2(gl_VertexID & 1, gl_VertexID >> 1) * 4.0 - 1.0, 0.0, 1.0); }`;
+const FRAGMENT = `#version 300 es
+precision mediump float;
+uniform sampler2D picture;
+out vec4 color;
+void main() { color = vec4(texelFetch(picture, ivec2(gl_FragCoord.xy), 0).rgb, 1.0); }`;
+interface Printer { program: WebGLProgram; vao: WebGLVertexArrayObject; texture: WebGLTexture; frame: WebGLFramebuffer; w: number; h: number }
 const READERS = ['blitFramebuffer', 'readPixels', 'copyTexImage2D', 'copyTexSubImage2D', 'copyTexSubImage3D'] as const;
 
 /** The largest part of an eye's picture that has the shape of the canvas, with the lens's middle in its own as far as there is room. */
@@ -23,7 +29,8 @@ export class ScreenReads {
   /** One pixel for each of the eye's samples, then the size of the canvas: samples can't be scaled in one step. */
   private readonly stores: Array<Store | undefined> = [];
   private busy = false;
-  private still: { canvas: HTMLCanvasElement; at: number } | null = null;
+  private printer: Printer | null = null;
+  private broken = false;
 
   /** `shown`: null outside the page's frame. */
   constructor(private readonly gl: Gl, private readonly shown: () => Shown | null) {
@@ -41,9 +48,9 @@ export class ScreenReads {
     // The same for a photo: the canvas is drawn on another one, or saved as a file.
     const canvas = gl.canvas as HTMLCanvasElement, win = canvas.ownerDocument?.defaultView as (Window & typeof globalThis) | null | undefined, self = this;
     if (!win) return;
-    for (const name of ['toBlob', 'toDataURL']) this.wrap(canvas, name, (was) => (...args) => was.apply(self.photo() ?? canvas, args));
+    for (const name of ['toBlob', 'toDataURL']) this.wrap(canvas, name, (was) => function (this: unknown, ...args) { self.photo(); return was.apply(this, args); });
     for (const kind of [win.CanvasRenderingContext2D, win.OffscreenCanvasRenderingContext2D]) if (kind) this.wrap(kind.prototype, 'drawImage', (was) => function (this: unknown, ...args) {
-      if (args[0] === canvas) args[0] = self.photo() ?? canvas;
+      if (args[0] === canvas) self.photo();
       return was.apply(this, args);
     });
   }
@@ -56,43 +63,76 @@ export class ScreenReads {
     });
   }
 
-  /** The picture as a canvas of the same size. */
-  private photo(): HTMLCanvasElement | null {
-    const { gl } = this, { width, height } = gl.canvas, now = performance.now(), shown = this.busy ? null : this.shown();
-    if (!shown || !width || !height) return null;
-    const { canvas } = this.still ??= { canvas: (gl.canvas as HTMLCanvasElement).ownerDocument.createElement('canvas'), at: -Infinity };
-    if (now - this.still.at < SAME_MS && canvas.width === width && canvas.height === height) return canvas;
-    const pixels = new Uint8ClampedArray(width * height * 4), line = width * 4;
-    const read = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING) as WebGLFramebuffer | null, pack = gl.getParameter(gl.PIXEL_PACK_BUFFER_BINDING) as WebGLBuffer | null;
-    const ways = [gl.PACK_ROW_LENGTH, gl.PACK_SKIP_ROWS, gl.PACK_SKIP_PIXELS], set = ways.map((w) => gl.getParameter(w) as number);
+  /** Puts the picture on the canvas itself: the browser takes it from there without the page waiting for the card. Drawn, not copied: a smooth canvas takes no copies. */
+  private photo(): void {
+    const { gl } = this, { width, height } = gl.canvas, shown = this.busy || this.broken ? null : this.shown();
+    if (!shown?.frame || !width || !height) return; // no buffer of its own: the picture is on the canvas already
+    const get = <T>(what: number) => gl.getParameter(what) as T, frames = [get<WebGLFramebuffer | null>(gl.READ_FRAMEBUFFER_BINDING), get<WebGLFramebuffer | null>(gl.DRAW_FRAMEBUFFER_BINDING)] as const;
+    const program = get<WebGLProgram | null>(gl.CURRENT_PROGRAM), vao = get<WebGLVertexArrayObject | null>(gl.VERTEX_ARRAY_BINDING), unit = get<number>(gl.ACTIVE_TEXTURE), view = get<Int32Array>(gl.VIEWPORT); // the browser knows these without asking the card, but not the mask of the colours: three.js leaves that open
+    const off = [gl.SCISSOR_TEST, gl.DEPTH_TEST, gl.CULL_FACE, gl.STENCIL_TEST, gl.BLEND].filter((what) => gl.isEnabled(what));
+    gl.activeTexture(gl.TEXTURE0);
+    const texture = get<WebGLTexture | null>(gl.TEXTURE_BINDING_2D), sampler = get<WebGLSampler | null>(gl.SAMPLER_BINDING);
     this.busy = true;
     try {
-      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
-      ways.forEach((w) => gl.pixelStorei(w, 0));
-      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this.picture(shown));
-      gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(pixels.buffer));
-    } finally {
-      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, read);
-      ways.forEach((w, i) => gl.pixelStorei(w, set[i]!));
-      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pack);
+      const from = this.picture(shown), to = this.print(width, height);
+      for (const what of off) gl.disable(what);
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, from);
+      gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, to.frame);
+      gl.blitFramebuffer(0, 0, width, height, 0, 0, width, height, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.viewport(0, 0, width, height);
+      gl.useProgram(to.program);
+      gl.bindVertexArray(to.vao);
+      gl.bindTexture(gl.TEXTURE_2D, to.texture);
+      gl.bindSampler(0, null);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+    } catch { this.broken = true; } finally {
+      gl.bindSampler(0, sampler);
+      gl.bindTexture(gl.TEXTURE_2D, texture);
+      gl.activeTexture(unit);
+      gl.bindVertexArray(vao);
+      gl.useProgram(program);
+      gl.viewport(view[0]!, view[1]!, view[2]!, view[3]!);
+      for (const what of off) gl.enable(what);
+      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, frames[0]);
+      gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, frames[1]);
       this.busy = false;
     }
-    for (let i = 3; i < pixels.length; i += 4) pixels[i] = 255;
-    const row = new Uint8ClampedArray(line);
-    for (let a = 0, b = (height - 1) * line; a < b; a += line, b -= line) { // the card's first line is the lowest
-      row.set(pixels.subarray(a, a + line));
-      pixels.copyWithin(a, b, b + line);
-      pixels.set(row, b);
+  }
+
+  /** Its texture is as large as the canvas. The caller puts back what is bound. */
+  private print(w: number, h: number): Printer {
+    const { gl } = this;
+    if (!this.printer) {
+      const program = gl.createProgram()!;
+      for (const [type, text] of [[gl.VERTEX_SHADER, VERTEX], [gl.FRAGMENT_SHADER, FRAGMENT]] as const) {
+        const s = gl.createShader(type)!;
+        gl.shaderSource(s, text);
+        gl.compileShader(s);
+        gl.attachShader(program, s);
+        gl.deleteShader(s);
+      }
+      gl.linkProgram(program);
+      if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error('screen reads: ' + gl.getProgramInfoLog(program));
+      this.printer = { program, vao: gl.createVertexArray()!, texture: gl.createTexture()!, frame: gl.createFramebuffer()!, w: 0, h: 0 };
     }
-    Object.assign(canvas, { width, height });
-    canvas.getContext('2d')!.putImageData(new ImageData(pixels, width, height), 0, 0);
-    this.still.at = now;
-    return canvas;
+    const p = this.printer;
+    if (p.w === w && p.h === h) return p;
+    gl.deleteTexture(p.texture); // the size of this kind can't be changed
+    Object.assign(p, { texture: gl.createTexture()!, w, h });
+    gl.bindTexture(gl.TEXTURE_2D, p.texture);
+    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, w, h);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, p.frame);
+    gl.framebufferTexture2D(gl.DRAW_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, p.texture, 0);
+    return p;
   }
 
   dispose(): void {
     for (const f of this.undo.splice(0).reverse()) f();
-    this.still = null;
+    const { gl, printer: p } = this;
+    if (p) { gl.deleteProgram(p.program); gl.deleteVertexArray(p.vao); gl.deleteTexture(p.texture); gl.deleteFramebuffer(p.frame); }
+    this.printer = null;
     for (const s of this.stores.splice(0)) if (s) { this.gl.deleteFramebuffer(s.frame); this.gl.deleteRenderbuffer(s.pixels); }
   }
 
