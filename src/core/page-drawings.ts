@@ -2,7 +2,7 @@
 // the shapes are compared from update to update like the texts, nothing has to be loaded, and they are sharp at any size.
 import { flat, isOverWorld, movedLabel, NONE, over, piecesOf, stretched, undo, type FarMark, type FarPicture, type FarText, type Flat, type Shadow } from './far-marks';
 import { gradientColor, shownPart, type PageArt } from './page-art';
-import { isReadable } from './page-canvases';
+import { isReadable, stillOf } from './page-canvases';
 import { alphaOf, coveredBy, hungOn, isGone, isHidden, modalOf, PANEL_TAG, type Panels, type Picture, type Rect } from './page-ui';
 import type { Fitted } from './world-labels';
 
@@ -133,9 +133,11 @@ export class PageDrawings {
             if (shape) { local(e.getBoundingClientRect(), (shape.w ?? 0) + 1); shapes.push({ ...shape, m: over(inv, shape.m as unknown as Flat).map((v) => round(v, 1000)) }); }
           }
           if (e instanceof win.HTMLCanvasElement || e instanceof win.HTMLVideoElement) {
-            if (now && isReadable(e, win)) {
-              const { objectFit: fit, objectPosition } = win.getComputedStyle(e), from = 'videoWidth' in e && fit === 'cover' ? shownPart({ w: e.clientWidth, h: e.clientHeight }, { w: e.videoWidth, h: e.videoHeight }, 'cover', objectPosition) : undefined;
-              pictures.push({ canvas: e, a, ...local(e.getBoundingClientRect()), ...(from && { from }) });
+            const film = e instanceof win.HTMLVideoElement, seen = !now || !isReadable(e, win) ? null : film ? stillOf(e, win) : e;
+            if (seen) {
+              const { objectFit: fit, objectPosition } = win.getComputedStyle(e), size = 'videoWidth' in seen ? { w: seen.videoWidth, h: seen.videoHeight } : { w: seen.width, h: seen.height };
+              const from = film && fit === 'cover' ? shownPart({ w: e.clientWidth, h: e.clientHeight }, size, 'cover', objectPosition) : undefined;
+              pictures.push({ canvas: seen, a, ...local(e.getBoundingClientRect()), ...(from && { from }) });
             }
             continue;
           }

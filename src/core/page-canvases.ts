@@ -33,6 +33,37 @@ export function isReadable(el: Moving, win: Window & typeof globalThis): boolean
   return known.is;
 }
 
+interface Still { ctx: CanvasRenderingContext2D; busy: boolean; ready: boolean; refused: boolean }
+const stills = new WeakMap<HTMLVideoElement, Still>();
+
+/**
+ * The latest picture of a film, and the next one is asked for. To draw the film itself on a canvas of the CPU, the page would wait for the graphics
+ * card, 44 ms and more on a slow one: here it goes on meanwhile. Null: none has come yet. The film itself: this browser can't do that.
+ */
+export function stillOf(film: HTMLVideoElement, win: Window & typeof globalThis): Moving | null {
+  let s = stills.get(film);
+  if (!s) stills.set(film, (s = { ctx: win.document.createElement('canvas').getContext('2d', { willReadFrequently: true })!, busy: false, ready: false, refused: false }));
+  const still = s, { ctx } = still;
+  if (!still.busy && !still.refused) {
+    still.busy = true;
+    void copied(film, win).then((data) => {
+      if (ctx.canvas.width !== data.width || ctx.canvas.height !== data.height) Object.assign(ctx.canvas, { width: data.width, height: data.height });
+      ctx.putImageData(data, 0, 0);
+      still.ready = true;
+    }).catch(() => { still.refused = true; }).finally(() => { still.busy = false; });
+  }
+  return still.refused ? film : still.ready ? ctx.canvas : null;
+}
+
+async function copied(film: HTMLVideoElement, win: Window & typeof globalThis): Promise<ImageData> {
+  const frame = new win.VideoFrame(film);
+  try {
+    const { width, height } = frame.visibleRect!, data = new win.ImageData(width, height);
+    await frame.copyTo(data.data, { format: 'RGBA', colorSpace: 'srgb' } as VideoFrameCopyToOptions);
+    return data;
+  } finally { frame.close(); }
+}
+
 const DRAWS = ['drawArrays', 'drawElements', 'drawArraysInstanced', 'drawElementsInstanced'] as const;
 type Drawing = Partial<Record<(typeof DRAWS)[number], (...args: unknown[]) => void>>;
 
