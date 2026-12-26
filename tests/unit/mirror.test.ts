@@ -1,4 +1,4 @@
-import { Matrix4, Mesh, PerspectiveCamera, Plane, PlaneGeometry, Quaternion, Scene, ShaderMaterial, Vector3, Vector4, type Texture, WebGLRenderTarget } from 'three';
+import { Matrix4, Mesh, MeshStandardMaterial, PerspectiveCamera, Plane, PlaneGeometry, Quaternion, Scene, ShaderMaterial, Vector3, Vector4, type Texture, WebGLRenderTarget } from 'three';
 import { describe, expect, it } from 'vitest';
 import { LastPicture } from '../../src/core/last-picture';
 import { evenLens } from '../../src/core/eye-frames';
@@ -99,12 +99,13 @@ describe('a mirror on the ground for the other eye', () => {
   });
 
   /** Some frames of a page with a river. What the river shows while each eye sees it. */
-  function river(uniforms: (a: { shown: Texture; mirror: Matrix4 }) => Record<string, { value: unknown }>, every = 1) {
+  function river(uniforms: (a: { shown: Texture; mirror: Matrix4 }) => Record<string, { value: unknown }>, every = 1, ofThree = false) {
     let target: unknown = null;
     const player = eye(0), c = new PerspectiveCamera(), picture = new WebGLRenderTarget(64, 64), mirror = new Matrix4(), under = { value: 0 };
-    const water = new Mesh(new PlaneGeometry(), new ShaderMaterial({ uniforms: uniforms({ shown: picture.texture, mirror }) })), stone = new Mesh(new PlaneGeometry(), new ShaderMaterial({ uniforms: { under } })), world = new Scene().add(water, stone);
-    const drawn: Array<{ to: unknown; place: Matrix4; under: unknown }> = [], seen: Array<{ shown: unknown; mirror: Matrix4 | undefined }> = [], u = (water.material as ShaderMaterial).uniforms;
+    const its = uniforms({ shown: picture.texture, mirror }), water = new Mesh(new PlaneGeometry(), ofThree ? Object.assign(new MeshStandardMaterial(), { onBeforeCompile() {} }) : new ShaderMaterial({ uniforms: its })), stone = new Mesh(new PlaneGeometry(), new ShaderMaterial({ uniforms: { under } })), world = new Scene().add(water, stone);
+    const drawn: Array<{ to: unknown; place: Matrix4; under: unknown }> = [], seen: Array<{ shown: unknown; mirror: Matrix4 | undefined }> = [], u = ofThree ? its : (water.material as ShaderMaterial).uniforms;
     const renderer = {
+      properties: { get: (o: unknown) => (ofThree && o === water.material ? { uniforms: its } : {}) },
       clear() {}, getRenderTarget: () => target, setRenderTarget(t: unknown) { target = t; }, getClearAlpha: () => 1, getClearColor() {}, setClearColor() {}, getActiveCubeFace: () => 0, getActiveMipmapLevel: () => 0,
       render(_: unknown, by: PerspectiveCamera) { if (by === c) drawn.push({ to: target, place: by.matrixWorld.clone(), under: under.value }); else seen.push({ shown: u.shown!.value, mirror: (u.mirror?.value as Matrix4 | undefined)?.clone() }); },
     };
@@ -143,6 +144,16 @@ describe('a mirror on the ground for the other eye', () => {
     expect(seen[1]!.shown).toBe((drawn[1]!.to as WebGLRenderTarget).texture);
     same(seen[1]!.mirror!, should.projectionMatrix.clone().multiply(should.matrixWorldInverse));
     expect([u.shown!.value, u.mirror!.value, under.value], 'the page has its own back').toEqual([picture.texture, mirror, 0]);
+  });
+  it('a floor of three.js with numbers that the page has put into its shader: each point is found there too', () => {
+    const { drawn, seen, should } = river(({ shown, mirror }) => ({ shown: { value: shown }, mirror: { value: mirror } }), 1, true);
+    expect(seen[1]!.shown).toBe((drawn[1]!.to as WebGLRenderTarget).texture);
+    same(seen[1]!.mirror!, should.projectionMatrix.clone().multiply(should.matrixWorldInverse));
+  });
+  it('one whose numbers there nobody understands stays as it is', () => {
+    const { drawn, seen, picture } = river(({ shown }) => ({ shown: { value: shown }, odd: { value: new Matrix4().makeRotationX(1) } }), 1, true);
+    expect(drawn.length).toBe(1);
+    expect(seen[1]!.shown).toBe(picture.texture);
   });
   it('a page that draws it every other frame: the other eye keeps what it had', () => {
     const { drawn, seen, picture } = river(({ shown, mirror }) => ({ shown: { value: shown }, mirror: { value: mirror } }), 2);
