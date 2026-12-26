@@ -1,6 +1,6 @@
-import { Bone, BoxGeometry, Float32BufferAttribute, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, PerspectiveCamera, PlaneGeometry, Scene, Skeleton, SkinnedMesh, Uint16BufferAttribute, Vector3 } from 'three';
+import { Bone, BoxGeometry, BufferAttribute, Float32BufferAttribute, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, PerspectiveCamera, PlaneGeometry, Raycaster, Scene, Skeleton, SkinnedMesh, TorusKnotGeometry, Uint16BufferAttribute, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
-import { FromAbove } from '../../src/core/from-above';
+import { FromAbove, meets } from '../../src/core/from-above';
 import { Rig } from '../../src/core/rig';
 
 const SETTINGS = { levelHorizon: true, up: 0, chase: false, chaseUp: 0, chaseBack: 0, forward: 0, drawDistance: 0 };
@@ -80,7 +80,8 @@ describe('a page that looks from above', () => {
   });
 
   it('goes through a big mesh, and many big copies, bit by bit, and finds the same as in one go', () => {
-    const fine = () => new PlaneGeometry(400, 400, 300, 300).rotateX(-Math.PI / 2), bits = (m: Mesh) => { let most = 0, asked = 0; const was = Object.getPrototypeOf(m).raycast; // what one frame may cost: corners in one go
+    const fine = () => { // corners that only three's own search reads
+      const g = new PlaneGeometry(400, 400, 300, 300).rotateX(-Math.PI / 2); return g.setAttribute('position', new BufferAttribute(new Float64Array(g.attributes.position!.array), 3)); }, bits = (m: Mesh) => { let most = 0, asked = 0; const was = Object.getPrototypeOf(m).raycast; // what one frame may cost: corners in one go
       const own = m.geometry.index!.count; m.constructor.prototype.raycast = function (this: Mesh, ...a: unknown[]) { if (this.geometry && (this === m || Object.getPrototypeOf(this) === m)) { asked++; most = Math.max(most, Math.min(own, this.geometry.drawRange.count) * ((this as unknown as InstancedMesh).count ?? 1)); } return was.apply(this, a); };
       return () => { m.constructor.prototype.raycast = was; return { most, asked }; }; };
     const ground = new Mesh(fine(), new MeshBasicMaterial()), s = stage(60, 23, ground), done = bits(ground); s.scene.remove(s.ground);
@@ -92,6 +93,24 @@ describe('a page that looks from above', () => {
     const over = bits(tiles), u = t.run(6000), told = over();
     expect(u.down).toBeCloseTo(40, 1); expect(told.most).toBeLessThanOrEqual(6000);
     expect(tiles.count).toBe(9); expect(Object.hasOwn(tiles, 'getMatrixAt')).toBe(false);
+  });
+
+  it('meets the same as three does, with its own search', () => {
+    let seed = 7; const any = (n = 1) => ((seed = seed * 16807 % 2147483647) / 2147483647 * 2 - 1) * n;
+    const knot = new TorusKnotGeometry(3, 1, 200, 24), loose = knot.toNonIndexed();
+    for (const shape of [knot, loose]) for (const side of [0, 1, 2] as const) for (const copies of [0, 5]) {
+      const look = new MeshBasicMaterial({ side }), mesh = copies ? new InstancedMesh(shape, look, copies) : new Mesh(shape, look), scene = new Scene();
+      for (let i = 0; i < copies; i++) (mesh as InstancedMesh).setMatrixAt(i, new Matrix4().makeRotationX(i).scale(new Vector3(1 + i / 3, 0.7, 1.2)).setPosition(any(9), any(9), any(9)));
+      mesh.position.set(1, 2, 3); mesh.rotation.set(0.4, 1, 0.2); mesh.scale.set(2, 0.5, 1.3); scene.add(mesh); scene.updateMatrixWorld(true);
+      let met = 0;
+      for (let i = 0; i < 40; i++) {
+        const from = new Vector3(any(20), any(20), any(20)), dir = new Vector3(any(6), any(6), any(6)).sub(from).normalize(), all = new Raycaster(from, dir, 0, 60).intersectObject(scene);
+        const go = meets(scene as never, from.toArray(), dir.toArray(), 60, true, 1, Vector3 as never); let r = go.next(); while (!r.done) r = go.next();
+        if (!all[0]) { expect(r.value).toBeNull(); continue; }
+        met++; expect(new Vector3(...r.value!).distanceTo(all[0].point)).toBeLessThan(1e-3);
+      }
+      expect(met).toBeGreaterThan(5);
+    }
   });
 
   it('takes a slow page there in as many seconds as a quick one, and pays no more for one long frame', () => {

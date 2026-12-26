@@ -26,29 +26,72 @@ const CLEAR = 0.8;
 const SHARE = 0.07, LEAST = 1;
 const GLIDE = 1200; // ms: from where he stood to where he is to stand
 const MANY = 20000, HEAVY = 6e6; // copies of a mesh, corners
-/** Corners a ray goes through at one go, about a tenth of a millisecond, and copies it may pass by meanwhile. */
-const BITE = 6000, PASSED = 200;
+/** Corners a ray goes through at one go, about a tenth of a millisecond: with our own search, and with three's. Copies it may pass by meanwhile. */
+const BITE = 30000, SLOW_BITE = 6000, PASSED = 200;
 
-interface Hit { distance: number; point: Vector3; object: Object3D }
+interface Hit { distance: number; point: Vector3 }
 interface Ball { center: Vector3; radius: number; clone(): Ball; applyMatrix4(m: Matrix4): Ball }
 type Shape = Mesh & { isInstancedMesh?: boolean; isSkinnedMesh?: boolean; isBatchedMesh?: boolean; count?: number; getMatrixAt?(i: number, to: Matrix4): void };
+interface Caster { ray: { origin: Vector3; direction: Vector3 }; far: number }
 
-/** A mesh bite by bite, for a ray: a big one takes many frames' worth of time in one go. A bite is an object of ours that has all from the page's
- * mesh but what it says itself; the page's own stays as it is. Null: nothing here for the ray, only time to look at the clock.
- * `near`: whether the ray comes by there at all. */
-function* bites(mesh: Shape, count: number, near: (ball: Ball) => boolean): Generator<Shape | null> {
+/** The corners of a mesh as they lie in memory, where it is a plain one that three searches in its own way. Null: only its own `raycast` knows. */
+function plain(mesh: Shape): { at: Float32Array; index: ArrayLike<number> | null; side: number } | null {
+  const { geometry: shape, material } = mesh, { position } = shape.attributes, look = material as unknown as { side?: number };
+  let owner = Object.getPrototypeOf(mesh);
+  while (owner && !Object.hasOwn(owner, 'raycast')) owner = Object.getPrototypeOf(owner);
+  if (!owner || !Object.hasOwn(owner, mesh.isInstancedMesh ? 'getMatrixAt' : 'getVertexPosition') || Array.isArray(material)) return null;
+  if (shape.morphAttributes?.position?.length || !position || (position as { isInterleavedBufferAttribute?: boolean }).isInterleavedBufferAttribute) return null;
+  const at = position.array, index = shape.index;
+  if (!(at instanceof Object) || at.constructor.name !== 'Float32Array' || position.itemSize !== 3 || at.length < position.count * 3 || (index && index.array.length < index.count)) return null;
+  return { at: at as Float32Array, index: index && index.array, side: look.side ?? 0 };
+}
+
+/** How far along the ray `o` + t `d` it meets the triangles of these corners, nearer than `far`. three's own search makes objects of every corner,
+ * and is twenty times as slow. `side`: 0 their front, 1 their back, 2 both. */
+export function pierce(at: Float32Array, index: ArrayLike<number> | null, from: number, to: number, o: V3, d: V3, side: number, far: number): number | null {
+  const [ox, oy, oz] = o, [dx, dy, dz] = d;
+  let best = far, found = false;
+  for (let i = from; i + 2 < to; i += 3) {
+    const a = (index ? index[i]! : i) * 3, b = (index ? index[i + 1]! : i + 1) * 3, c = (index ? index[i + 2]! : i + 2) * 3;
+    const ax = at[a]!, ay = at[a + 1]!, az = at[a + 2]!, bx = at[b]! - ax, by = at[b + 1]! - ay, bz = at[b + 2]! - az, cx = at[c]! - ax, cy = at[c + 1]! - ay, cz = at[c + 2]! - az;
+    const px = dy * cz - dz * cy, py = dz * cx - dx * cz, pz = dx * cy - dy * cx, det = bx * px + by * py + bz * pz;
+    if (det === 0 || (side === 0 && det < 0) || (side === 1 && det > 0)) continue;
+    const sx = ox - ax, sy = oy - ay, sz = oz - az, u = (sx * px + sy * py + sz * pz) / det;
+    if (!(u >= 0 && u <= 1)) continue;
+    const qx = sy * bz - sz * by, qy = sz * bx - sx * bz, qz = sx * by - sy * bx, v = (dx * qx + dy * qy + dz * qz) / det;
+    if (!(v >= 0 && u + v <= 1)) continue;
+    const t = (cx * qx + cy * qy + cz * qz) / det;
+    if (t >= 0 && t < best) { best = t; found = true; }
+  }
+  return found ? best : null;
+}
+
+/** A mesh bite by bite, for a ray: a big one takes many frames' worth of time in one go. Gives what the ray meets, null for only time to look at
+ * the clock. `near`: whether the ray comes by there at all. */
+function* bites(mesh: Shape, count: number, near: (ball: Ball) => boolean, caster: Caster): Generator<Hit[] | null> {
   const shape = mesh.geometry, all = (shape.index ?? shape.attributes.position!).count, { start, count: told } = shape.drawRange, end = Math.min(all, start + told);
+  const asked = (m: Shape) => { const hits: Hit[] = []; m.raycast(caster as never, hits as never); return hits; };
   // Where the page has a search of its own for it, that is quick, and knows nothing of bites.
-  if (count * all <= BITE || mesh.isBatchedMesh || (shape as { boundsTree?: unknown }).boundsTree || Object.hasOwn(mesh, 'raycast')) { yield mesh; return; }
+  if (count * all <= SLOW_BITE || mesh.isBatchedMesh || (shape as { boundsTree?: unknown }).boundsTree || Object.hasOwn(mesh, 'raycast')) { yield asked(mesh); return; }
   if (!shape.boundingSphere) shape.computeBoundingSphere();
-  const ball = shape.boundingSphere as Ball, at = mesh.matrixWorld.clone();
-  let passed = 0;
+  const ball = shape.boundingSphere as Ball, at = mesh.matrixWorld.clone(), quick = plain(mesh), { origin, direction } = caster.ray, bite = quick ? BITE : SLOW_BITE;
+  let passed = 0, gone = 0;
   for (let i = 0; i < count; i++) {
     if (mesh.isInstancedMesh) { mesh.getMatrixAt!(i, at); at.premultiply(mesh.matrixWorld); }
     if (!near(ball.clone().applyMatrix4(at))) { if (++passed % PASSED === 0) yield null; continue; }
-    for (let from = start; from < end; from += BITE) {
-      const part = Object.create(shape, { drawRange: { value: { start: from, count: Math.min(BITE, end - from) } } }) as Mesh['geometry'];
-      yield Object.create(mesh, { geometry: { value: part }, ...(mesh.isInstancedMesh && { count: { value: 1 }, getMatrixAt: { value: (_: number, to: Matrix4) => mesh.getMatrixAt!(i, to) } }) }) as Shape;
+    if (quick) { // the ray as the mesh sees it: a way along it stays as long as it is in the world
+      const back = at.clone().invert(), o = origin.clone().applyMatrix4(back), d = origin.clone().add(direction).applyMatrix4(back).sub(o);
+      for (let from = start; from < end; from += bite) {
+        const till = Math.min(end, from + bite), t = pierce(quick.at, quick.index, from, till, [o.x, o.y, o.z], [d.x, d.y, d.z], quick.side, caster.far);
+        if (t !== null) yield [{ distance: t, point: origin.clone().addScaledVector(direction, t) }];
+        else if ((gone += till - from) >= bite) { gone = 0; yield null; }
+      }
+      continue;
+    }
+    // A bite is an object of ours that has all from the page's mesh but what it says itself; the page's own stays as it is.
+    for (let from = start; from < end; from += bite) {
+      const part = Object.create(shape, { drawRange: { value: { start: from, count: Math.min(bite, end - from) } } }) as Mesh['geometry'];
+      yield asked(Object.create(mesh, { geometry: { value: part }, ...(mesh.isInstancedMesh && { count: { value: 1 }, getMatrixAt: { value: (_: number, to: Matrix4) => mesh.getMatrixAt!(i, to) } }) }) as Shape);
     }
   }
 }
@@ -72,10 +115,8 @@ export function* meets(scene: Object3D, from: V3, dir: V3, far: number, solid: b
     const looks = ([] as Mesh['material'][]).concat(mesh.material).flat();
     if (!looks.some((m) => m?.visible && (!solid || (m.depthWrite && !(m.transparent && m.opacity < 0.9))))) continue;
     try {
-      for (const bite of bites(mesh, mesh.isInstancedMesh ? count : 1, near)) {
-        const hits: Hit[] = [];
-        bite?.raycast(caster as never, hits as never);
-        for (const h of hits) if (h.distance < caster.far) { best = h; caster.far = h.distance; } // what is further off need not be looked at
+      for (const hits of bites(mesh, mesh.isInstancedMesh ? count : 1, near, caster)) {
+        for (const h of hits ?? []) if (h.distance < caster.far) { best = h; caster.far = h.distance; } // what is further off need not be looked at
         if (best && any) return [best.point.x, best.point.y, best.point.z];
         yield;
       }
