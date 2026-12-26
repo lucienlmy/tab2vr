@@ -298,6 +298,31 @@ test('a name that the page puts over something in its world with HTML is on it f
   expect(errors).toEqual([]);
 });
 
+test('a name in the world that can be pressed is on its thing while no laser reaches it, and on the screen when one does', async ({ page }) => {
+  const errors = await open(page, 'mode=game&tags=press');
+  await enterVr(page);
+  const reach = (on: boolean) => page.evaluate((on) => { (window.__tab2vr as unknown as { ui: { unreached: () => boolean } }).ui.unreached = () => !on; }, on);
+  const far = () => page.evaluate(() => { const { ui } = window.__tab2vr as unknown as { ui: { far: unknown[]; state: string } }; return [ui.state === 'menu', ui.far.length]; });
+  expect(await page.evaluate(() => (window.__tab2vr as unknown as { ui: { unreached: () => boolean } }).ui.unreached())).toBe(true);
+  await expect.poll(far, { timeout: 20_000 }).toEqual([false, 1]);
+  for (const x of [0.15, -0.2]) {
+    await page.evaluate((x) => { const { red } = window.__fixture as unknown as { red: { position: { x: number } } }; red.position.x = x; }, x);
+    await expect.poll(async () => {
+      const name = await eyes(page, 'cyan'), box = await eyes(page, 'red'), off = (e: 'left' | 'right') => name[e].x - box[e].x;
+      return Math.max(Math.abs(off('left') + off('right')) / 5, Math.abs(off('left') - off('right')));
+    }, { message: `the box at ${x}`, timeout: 10_000 }).toBeLessThan(0.012);
+  }
+  await reach(true);
+  await expect.poll(far).toEqual([false, 0]);
+  await reach(false);
+  await expect.poll(far).toEqual([false, 1]);
+  // A menu has the laser: what can be pressed is in it.
+  await page.evaluate(() => document.body.insertAdjacentHTML('beforeend', '<div id="pause" style="position:fixed;inset:0;background:#000c;color:#fff"><button style="width:300px;height:60px">Resume</button></div>'));
+  await expect.poll(far).toEqual([true, 0]);
+  await expect.poll(() => page.evaluate(() => (window.__tab2vr as unknown as { ui: { state: string } }).ui.state)).toBe('menu');
+  expect(errors).toEqual([]);
+});
+
 for (const three of ['three', 'three-r150']) test(`${three}: a page that asks the camera of an eye where it looks: both eyes stay with the player`, async ({ page }) => {
   const errors = await open(page, `three=${three}&mode=raf&asks=eye`);
   await enterVr(page);

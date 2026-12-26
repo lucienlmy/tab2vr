@@ -1,7 +1,7 @@
 // Pages without a profile: what their HUD draws with SVG: a ring to aim with, a gauge, a face, the damage of a car. As vectors, not as pictures:
 // the shapes are compared from update to update like the texts, nothing has to be loaded, and they are sharp at any size.
 import { flat, isOverWorld, movedLabel, over, piecesOf, undo, type FarMark, type FarText, type Flat, type Shadow } from './far-marks';
-import type { PageArt } from './page-art';
+import { gradientColor, type PageArt } from './page-art';
 import { alphaOf, coveredBy, hungOn, isGone, isHidden, modalOf, PANEL_TAG, type Panels, type Picture, type Rect } from './page-ui';
 
 const SHAPES = 'path,circle,ellipse,rect,line,polyline,polygon';
@@ -99,7 +99,7 @@ export class PageDrawings {
   }
 
   /** The same of HTML: its words, what is behind them, and the icons between them. */
-  *labels(of: readonly HTMLElement[]): Generator<void, FarMark[]> {
+  *labels(of: readonly HTMLElement[], isMiddle: (el: HTMLElement) => boolean = () => false): Generator<void, FarMark[]> {
     const out: FarMark[] = [], opacities = new Map<Element, number>(), { win } = this, range = win.document.createRange();
     for (const el of of) {
       const by = movedLabel(el, win);
@@ -127,7 +127,7 @@ export class PageDrawings {
             if (shape) { local(e.getBoundingClientRect(), (shape.w ?? 0) + 1); shapes.push({ ...shape, m: over(inv, shape.m as unknown as Flat).map((v) => round(v, 1000)) }); }
           }
           if (!(e instanceof win.HTMLElement) && e.localName !== 'svg') continue;
-          const cs = win.getComputedStyle(e), fill = alphaOf(cs.backgroundColor) >= FAINT ? cs.backgroundColor : null, line = parseFloat(cs.borderTopWidth) > 0 && cs.borderTopStyle !== 'none' && alphaOf(cs.borderTopColor) >= FAINT ? cs.borderTopColor : null;
+          const cs = win.getComputedStyle(e), shade = gradientColor(cs.backgroundImage), fill = alphaOf(cs.backgroundColor) >= FAINT ? cs.backgroundColor : shade && alphaOf(shade) >= FAINT ? shade : null, line = parseFloat(cs.borderTopWidth) > 0 && cs.borderTopStyle !== 'none' && alphaOf(cs.borderTopColor) >= FAINT ? cs.borderTopColor : null;
           const b = e.getBoundingClientRect();
           if (!e.firstChild) for (const p of hungOn(e, win)) { // a crosshair is often nothing else
             const [sx, sy] = [b.width / (e as HTMLElement).offsetWidth || at[0], b.height / (e as HTMLElement).offsetHeight || at[3]], away = Math.hypot(p.w, p.h) / 2, mid = { x: p.x + p.w / 2, y: p.y + p.h / 2 };
@@ -155,7 +155,8 @@ export class PageDrawings {
       }
       if (!shapes.length && !texts.length) continue;
       const box = { x: Math.floor(x0), y: Math.floor(y0), w: Math.ceil(x1) - Math.floor(x0), h: Math.ceil(y1) - Math.floor(y0) };
-      out.push({ el, root, box, shapes, texts, key: JSON.stringify([box, shapes, texts]) });
+      const mid = isMiddle(el) && ([(r.x + r.width / 2 - at[4]) * kx, (r.y + r.height / 2 - at[5]) * ky] as const);
+      out.push({ el, root, box, shapes, texts, key: JSON.stringify([box, shapes, texts]), ...(mid && { mid }) });
     }
     return out;
   }

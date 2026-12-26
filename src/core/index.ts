@@ -435,6 +435,7 @@ export class Tab2VR {
     if (this.picksHud) {
       this.ui.worldSeen = true;
       this.ui.labels = new WorldLabels(win, () => this.markPlaces?.last ?? [], () => this.eyeFrames?.pictureSize ?? null);
+      this.ui.unreached = () => !!this.controls && !this.pressesHud;
       const by = (c: HTMLCanvasElement) => this.views.find((v) => v.renderer.domElement === c);
       this.ui.other = (c) => { const v = by(c); return !!v && !!this.active && v !== this.active; };
       this.ui.gameCanvas = () => { const c = this.active?.renderer.domElement; return c?.isConnected ? c : win.document.querySelector('canvas'); }; // some show their finished picture on another one
@@ -1778,11 +1779,12 @@ export class Tab2VR {
     this.ui.refreshSoon();
   }
 
+  private get pressesHud(): boolean { return !!this.controls?.hasCursor && !this.lock?.element; }
   private laserMode(): LaserMode {
     if (this.panel.settingsOpen) return 'settings';
     if (this.ui.pointing) return 'page';
     if (this.ui.state === 'menu') return 'menu';
-    return this.ui.state === 'hud' && this.controls?.hasCursor && !this.lock?.element ? 'hud' : 'off';
+    return this.ui.state === 'hud' && this.pressesHud ? 'hud' : 'off';
   }
 
   private pollLaser(space: XRReferenceSpace | null, frame: XRFrame): void {
@@ -2329,7 +2331,7 @@ export class Tab2VR {
   private worldOf(camera: PerspectiveCamera, marks: readonly FarMark[]): World {
     camera.updateWorldMatrix(true, false);
     const own = camera.projectionMatrix.elements, home = { world: camera.matrixWorld.elements, lens: own, own }, page = { ...home, world: (this.pick.world ?? camera.matrixWorld).elements }, seen = this.eyeFrames?.sight;
-    const { innerWidth: w, innerHeight: h } = this.win, places = marks.map((m) => over(m.root, moved(m.el, this.win))), size = this.eyeFrames?.pictureSize ?? { w, h };
+    const { innerWidth: w, innerHeight: h } = this.win, places = marks.map(({ root, el, mid }) => { const at = over(root, moved(el, this.win)); return mid ? over(at, [1, 0, 0, 1, ...mid]) : at; }), size = this.eyeFrames?.pictureSize ?? { w, h };
     const sight: Sight = seen ? { world: seen.world.elements, lens: seen.lens.elements, own } : home, known = this.markPlaces ??= new MarkPlaces();
     const far = marks.length ? known.poll(places, { w, h }, size, sight.lens, camera, camera.position) : [];
     if (seen && known.ofEye) sight.size = size;

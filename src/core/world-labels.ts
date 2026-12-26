@@ -2,26 +2,33 @@
 // (`Vector3.project`) and moves an element there. On a screen near the player such names would be beside their things, and a dozen of them would
 // look like a menu. What shows them is not their look, but that they stand exactly where the page has just calculated.
 import { movedLabel, type Size } from './far-marks';
+import { gradientColor } from './page-art';
 import { PANEL_TAG } from './page-ui';
 
 const NEAR = 1.5; // px: pages round
 const SURE = 4; // times that something in a container stood at a calculated place
 const MOST = 40;
+const ABOVE = 90; // px, as in far-marks
 const LARGE = 0.35; // of the window
 const SIGHT = 0.12; // of its height
-/** What can be pressed has to stay within reach of the laser, and pictures are not drawn out there. */
-const NOT_THERE = 'button,a[href],input,select,textarea,[role="button"],[onclick],img,canvas,video,picture,iframe';
+/** What can be pressed has to stay within reach of the laser, where there is one: see `pressed`. */
+const PRESSED = 'button,a[href],[role="button"],[onclick]';
+/** What is typed into, and pictures: they are not drawn out there. */
+const NEVER = 'input,select,textarea,img,canvas,video,picture,iframe';
+const NOT_THERE = `${PRESSED},${NEVER}`;
 
 export class WorldLabels {
   private readonly votes = new WeakMap<Element, number>();
   private readonly known = new WeakSet<Element>();
+  /** Those with their middle on the place, not their corner, and where that was when it was last found out. */
+  private readonly middles = new WeakMap<Element, readonly [number, number]>();
 
   /** `points`: what the page has turned into px in its last frame, `eye`: the size of the picture it draws in VR. */
   constructor(private readonly win: Window & typeof globalThis, private readonly points: () => ReadonlyArray<readonly [number, number, number]>, private readonly eye: () => Size | null) {}
 
-  /** Words and colours. What has a picture behind it, or nothing to show, is left to those who can. */
+  /** Words and colours, also those that run into each other. What has a picture behind it, or nothing to show, is left to those who can. */
   private isPlain(el: HTMLElement): boolean {
-    return !!(el.textContent ?? '').trim() && [el, ...el.querySelectorAll('*')].slice(0, 20).every((e) => this.win.getComputedStyle(e).backgroundImage === 'none');
+    return !!(el.textContent ?? '').trim() && [el, ...el.querySelectorAll('*')].slice(0, 20).every((e) => { const { backgroundImage: b } = this.win.getComputedStyle(e); return b === 'none' || (!b.includes('url(') && !!gradientColor(b)); });
   }
 
   /**
@@ -38,8 +45,19 @@ export class WorldLabels {
     return win.getComputedStyle(el).pointerEvents === 'none' && el.checkVisibility({ opacityProperty: true, visibilityProperty: true });
   }
 
-  /** Those that stand for things in the world. `sights`: the page's own sight as well, where there is none of ours. */
-  *finding(sights = false): Generator<void, HTMLElement[]> {
+  /** Its middle is on its thing: the page has taken half its size away from the place. */
+  isMiddle(el: HTMLElement): boolean { return this.middles.has(el); }
+
+  /** The page takes the mouse on it. */
+  isPressed(el: HTMLElement): boolean {
+    return el.matches(PRESSED) || !!el.closest('button,a[href]') || !!el.querySelector(PRESSED) || this.win.getComputedStyle(el).cursor === 'pointer';
+  }
+
+  /**
+   * Those that stand for things in the world. `sights`: the page's own sight as well, where there is none of ours. `pressed`: those that can be pressed
+   * too, for no laser reaches them now: a game with a gamepad picks its targets with buttons, and their names belong on them.
+   */
+  *finding(sights = false, pressed = false): Generator<void, HTMLElement[]> {
     const { win } = this, { innerWidth: w, innerHeight: h, document: doc } = win, points = this.points();
     const sizes = [{ w, h }, this.eye()].filter((s): s is Size => !!s), places = sizes.flatMap((s) => points.map(([x, y]) => [((x + 1) / 2) * s.w, ((1 - y) / 2) * s.h] as const));
     const found: HTMLElement[] = [], aims: HTMLElement[] = [];
@@ -51,14 +69,23 @@ export class WorldLabels {
       const box = el.parentElement, sure = (this.votes.get(box) ?? 0) >= SURE;
       if (!this.known.has(el) || !sure) {
         const at = places.length ? movedLabel(el, win) : null;
-        if (!at || !places.some(([x, y]) => Math.abs(x - at[4]) < NEAR && Math.abs(y - at[5]) < NEAR)) continue;
-        if (Math.abs(at[4] - w / 2) < 3 && Math.abs(at[5] - h / 2) < 3) continue; // a crosshair stands there too
+        if (!at) continue;
+        let [px, py] = [at[4], at[5]];
+        if (!places.some(([x, y]) => Math.abs(x - at[4]) < NEAR && Math.abs(y - at[5]) < NEAR)) {
+          const r = el.getBoundingClientRect(), mx = r.x + r.width / 2, my = r.y + r.height / 2, was = this.middles.get(el);
+          // One that stands over its thing is one if others beside it are. What stays where it is may be passed by a place once in a while.
+          if (!r.width || !places.some(([x, y]) => Math.abs(x - mx) < NEAR && (sure ? y - my > -NEAR && y - my < ABOVE : Math.abs(y - my) < NEAR))) continue;
+          if (was && !sure && Math.hypot(was[0] - mx, was[1] - my) < 2 * NEAR) continue;
+          this.middles.set(el, [mx, my]);
+          [px, py] = [mx, my];
+        }
+        if (Math.abs(px - w / 2) < 3 && Math.abs(py - h / 2) < 3) continue; // a crosshair stands there too
         if (!el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
         const r = el.getBoundingClientRect();
-        if (r.width > w * LARGE || r.height > h * LARGE || el.matches(NOT_THERE) || el.closest('button,a[href]') || el.querySelector(NOT_THERE) || win.getComputedStyle(el).cursor === 'pointer' || !this.isPlain(el)) continue;
+        if (r.width > w * LARGE || r.height > h * LARGE || el.matches(NEVER) || el.querySelector(NEVER) || (!pressed && this.isPressed(el)) || !this.isPlain(el)) continue;
         this.votes.set(box, (this.votes.get(box) ?? 0) + 1);
         this.known.add(el);
-      }
+      } else if (!pressed && this.isPressed(el)) continue;
       if (found.length < MOST) found.push(el);
     }
     return [...(aims.length === 1 ? aims : []), ...found.filter((el) => (this.votes.get(el.parentElement!) ?? 0) >= SURE && !found.some((o) => o !== el && o.contains(el)))];

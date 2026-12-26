@@ -7,7 +7,8 @@ import type { Shape } from './page-drawings';
 /** a b c d e f, as in CSS and SVG */
 export type Flat = readonly [number, number, number, number, number, number];
 /** One piece of such a drawing. `box` and all that is drawn are in its own units; `root` takes what it stands in to px of the page. */
-export interface FarMark { el: SVGGraphicsElement | HTMLElement; root: Flat; box: Rect; shapes: Shape[]; texts: FarText[]; key: string }
+export interface FarMark { el: SVGGraphicsElement | HTMLElement; root: Flat; box: Rect; shapes: Shape[]; texts: FarText[]; key: string;
+  /** where in its own units its thing is, if not where the page has moved it to */ mid?: readonly [number, number] }
 export interface FarText { text: string; x: number; y: number; m: number[]; font: string; spacing: string; fill?: string; line?: string; w?: number; a: number; shadow?: Shadow }
 /** Of a text: names over a bright sky can't be read without it. px of the page. */
 export interface Shadow { color: string; x: number; y: number; blur: number }

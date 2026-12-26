@@ -206,11 +206,11 @@ export class VrScreen extends FlatScreen<MeshTile> {
     const { eye, meter } = rig, inside = (d: number) => Math.min(Math.max(d, eye.near * 1.2), eye.far * 0.9), distance = inside(FAR * meter), { win } = this;
     const size = { w: win.innerWidth, h: win.innerHeight }, marks = world?.marks ?? [];
     marks.forEach((mark, i) => {
-      const s = (this.sprites[i] ??= this.sprite(i)), at = world!.places[i]!, { box } = mark;
+      const s = (this.sprites[i] ??= this.sprite(i)), at = world!.places[i]!, { box, mid: [mx, my] = [0, 0] } = mark;
       const { style } = mark.el;
       s.mesh.visible = mark.el.isConnected && style.display !== 'none' && style.visibility !== 'hidden' && style.opacity !== '0' && at.every(Number.isFinite) && Math.abs(at[4]) < size.w * 4 && Math.abs(at[5]) < size.h * 4; // -9999px: it is behind the player
       if (!s.mesh.visible) return;
-      this.put(s.mesh, placeFar(at, box, size, world!.sight, inside(world!.far[i] || distance)));
+      this.put(s.mesh, placeFar(at, { ...box, x: box.x - mx, y: box.y - my }, size, world!.sight, inside(world!.far[i] || distance)));
       if (s.key === mark.key) return;
       s.key = mark.key;
       const scale = Math.min(SHARP * Math.max(0.2, Math.hypot(at[0], at[1])), LARGEST / box.w, LARGEST / box.h), { canvas } = s.ctx;

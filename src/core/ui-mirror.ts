@@ -133,6 +133,8 @@ export class UiMirror {
   worldSeen = false;
   /** Names that the page puts over things in its world. */
   labels: WorldLabels | null = null;
+  /** The laser does not reach what can be pressed in the HUD. */
+  unreached: (() => boolean) | null = null;
   private far: readonly FarMark[] = [];
   private readonly reader: CanvasReader;
   private readonly pieces: HudPieces;
@@ -349,12 +351,18 @@ export class UiMirror {
     if (!this.enabled()) { this.state = 'empty'; this.barShift = 0; this.far = []; this.live = null; this.fitter.restore(); return; }
     if (this.page.fitMenus) this.fitter.update(this.page.fitMenus);
     yield;
-    const world = this.game && this.worldSeen ? this.drawings.overWorld() : [], names = this.game && this.labels ? yield* this.labels.finding(!this.hole) : [];
-    const layout = yield* readingPageUi(this.win, this.page.menusCover ? this.page.menus : undefined, this.hints, this.page.pinned, this.page.bars, this.page.plates, !!this.game, names.length ? [...world, ...names] : world, this.art, this.gameCanvas?.());
+    const world = this.game && this.worldSeen ? this.drawings.overWorld() : [], apart = this.state !== 'menu' && !!this.unreached?.();
+    let names = this.game && this.labels ? yield* this.labels.finding(!this.hole, apart) : [];
+    const read = () => readingPageUi(this.win, this.page.menusCover ? this.page.menus : undefined, this.hints, this.page.pinned, this.page.bars, this.page.plates, !!this.game, names.length ? [...world, ...names] : world, this.art, this.gameCanvas?.());
+    let layout = yield* read();
     yield;
     const found = this.game ? yield* this.canvases.finding(this.game) : [], sheet = this.game ? this.canvases.sheet : null;
     yield;
     const menu = this.page.menus ? anyVisible(this.win.document, this.page.menus) : !!sheet || this.guess?.(layout);
+    if (menu && apart && names.some((el) => this.labels!.isPressed(el))) { // now the laser comes, and they have to be there for it
+      names = names.filter((el) => !this.labels!.isPressed(el));
+      layout = yield* read();
+    }
     const pictures = this.page.pictures ? anyVisible(this.win.document, this.page.pictures) : found.length > 0;
     yield;
     const { settingsRect } = this.panel;
@@ -411,7 +419,7 @@ export class UiMirror {
     else if (middle && !this.page.pictures && content.state === 'empty') this.aim.without({ state: 'hud', items: layout.items, boxes: layout.boxes }, layout, middle, this.now(), !this.hole); // a page without a word may have one
     else this.aim.found = false;
     const far = content.state !== 'menu' && !settingsOpen && settings.hud;
-    this.far = [...(far && world.length ? yield* this.drawings.marks(world) : []), ...(far && names.length ? yield* this.drawings.labels(names) : [])];
+    this.far = [...(far && world.length ? yield* this.drawings.marks(world) : []), ...(far && names.length ? yield* this.drawings.labels(names, (el) => this.labels!.isMiddle(el)) : [])];
     if (this.page.picturesRedrawn) {
       for (const { canvas } of content.pictures ?? []) if ('getContext' in canvas) this.gate.hold(canvas);
       while (!this.gate.ready && this.now() - began < PICTURE_MS) yield true;
