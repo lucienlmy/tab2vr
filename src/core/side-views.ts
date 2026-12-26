@@ -15,6 +15,19 @@ const cutFrom = (own: readonly Axis[], base: readonly Axis[]): boolean =>
   own.every((a, i) => a.scale > base[i]!.scale) && own.some((a, i) => Math.abs(a.middle) > ASIDE && Math.abs(a.middle - base[i]!.middle) > ASIDE);
 
 /**
+ * The page has made a copy of its camera see more, by the same factor each way, and left the rest of the lens as it was: that picture is
+ * looked up by direction, through a window or a wall of glass, and only these two numbers are known there. So it has to be as wide as the
+ * page wants it, with its middle straight ahead. `seen`: the lenses that the page may have copied.
+ */
+export function openedFrom(own: Matrix4, seen: readonly Matrix4[]): boolean {
+  const [x, y] = axes(own) as [Axis, Axis];
+  return seen.some((lens) => {
+    const [u, v] = axes(lens) as [Axis, Axis], k = x.scale / u.scale;
+    return k > 0 && k < 0.98 && Math.abs(y.scale / v.scale - k) < 1e-3 && same(x.middle, u.middle) && same(y.middle, v.middle) && Math.max(Math.abs(u.middle), Math.abs(v.middle)) > ASIDE;
+  });
+}
+
+/**
  * The page has drawn with the lens `own`, and its first camera with `page`: the lens for this eye. A camera that shows a part of the
  * first one's picture shows the same part of the eye's; one with another angle of view sees as wide as the eye does. The depth stays.
  * `base`: what the page has found in this camera, and may have cut a small part out of, away from the middle.

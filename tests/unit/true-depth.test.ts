@@ -2,7 +2,7 @@ import { BufferGeometry, Float32BufferAttribute, type BufferAttribute, Matrix4, 
 import { describe, expect, it } from 'vitest';
 import { comesTo, lensIn, SPOTS, strengthOf, asScreen } from '../../src/core/lens-check';
 import { netOf, stepOf, straight, worthIt } from '../../src/core/lens-grid';
-import { lensFor, put, SideView, surrounds } from '../../src/core/side-views';
+import { lensFor, openedFrom, put, SideView, surrounds } from '../../src/core/side-views';
 import { ViewChain, worldOf } from '../../src/core/view-chain';
 import { aroundBoth, roundEye } from '../../src/core/eye-frames';
 
@@ -132,6 +132,15 @@ it('lensFor: a small part away from the middle is cut out of the lens that the p
     const wide = lensFor(new Matrix4(), own, [page, eye, page], eye, eye);
     for (const i of [0, 5, 8, 9]) expect(wide.elements[i]).toBeCloseTo(eye.elements[i]!);
   }
+});
+
+it('openedFrom: a copy of the camera that sees more each way; not a weapon with a lens of its own, a part of the picture or the same lens', () => {
+  const eye = new PerspectiveCamera(60, 1, 0.1, 10).projectionMatrix;
+  eye.elements[0] = 0.9; eye.elements[5] = 0.8; eye.elements[8] = -0.24; eye.elements[9] = -0.19;
+  const as = (x: number, y: number, middle = true) => { const m = eye.clone(); m.elements[0]! *= x; m.elements[5]! *= y; if (!middle) m.elements[8] = m.elements[9] = 0; return m; };
+  expect(openedFrom(as(1 / 1.4, 1 / 1.4), [new Matrix4(), eye])).toBe(true);
+  for (const m of [as(1, 1), as(1 / 1.4, 1 / 1.4, false), as(1 / 1.4, 1), as(2, 2)]) expect(openedFrom(m, [eye])).toBe(false);
+  expect(openedFrom(as(1, 1, false).multiplyScalar(0.7), [as(1, 1, false)])).toBe(false); // even lenses say nothing
 });
 
 it('surrounds: a cockpit is around the player, a weapon is not', () => {

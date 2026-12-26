@@ -23,7 +23,7 @@ import { CanvasSize } from './canvas-size';
 import type { Rig } from './rig';
 import type { Settings } from './settings';
 import { heldBy, moveHeld, type Held } from './held';
-import { lensFor, put, SideView, surrounds } from './side-views';
+import { lensFor, openedFrom, put, SideView, surrounds } from './side-views';
 import { LateSize } from './late-size';
 import { SizeReads } from './size-reads';
 import { asScreen, type LensCheck } from './lens-check';
@@ -654,9 +654,10 @@ export class EyeFrames {
     if (this.drawing) v.settle();
     v.look(this.win.performance.now(), this.rig.meter);
     v.around ||= this.sides.some((o) => o.around && o.standsWith(v)); // a part of the same cockpit, like the hood of the car
-    const own = c.projectionMatrix.clone(), base = v.found.clone();
+    const own = c.projectionMatrix.clone(), base = v.found.clone(), opened = this.seesMore(own);
     // What is drawn before the world and has little in it is a sky: no head gets any nearer to it.
-    v.quiet(() => this.from(c, v.page, this.besideEye(v, before && v.light), () => {
+    v.quiet(() => this.from(c, v.page, opened ? this.eyeAt(v.page) : this.besideEye(v, before && v.light), () => {
+      if (opened) return this.straight(c, draw);
       lensFor(c.projectionMatrix, own, [this.firstLens!, this.eye!.projectionMatrix, v.lens], this.eye!.projectionMatrix, base);
       c.projectionMatrixInverse.copy(c.projectionMatrix).invert();
       draw();
@@ -675,6 +676,10 @@ export class EyeFrames {
     if (side) return this.drawSide(side, draw);
     if (apart ? !this.eye || !this.applied : !this.holds(camera)) return draw();
     const { pageWorld } = this, still = !apart ? pageWorld : this.left?.camera === camera ? this.left.world : camera.matrixWorld;
+    if (!apart && this.seesMore(camera.projectionMatrix)) {
+      const ahead = () => this.straight(camera, draw);
+      return standsWith(camera, this.camera) ? ahead() : this.from(camera, still, this.eyeAt(still), ahead);
+    }
     const place = this.byHand(still, !!scene && this.inside(scene, camera));
     if (apart || place) return this.from(camera, still, place ?? this.eyeAt(still), () => this.widen(camera, draw));
     if (!standsWith(camera, this.camera)) return this.from(camera, still, this.mat.copy(this.eye!.matrixWorld), () => this.widen(camera, draw));
@@ -769,6 +774,17 @@ export class EyeFrames {
     this.raised += (to - this.raised) * (1 - Math.exp((-RAISE * (now - this.raisedAt)) / 1000));
     if (Math.abs(to - this.raised) < 0.002) this.raised = to;
     this.raisedAt = now;
+  }
+
+  /** Does the page see more of the world with this lens than with its first camera? Then it is nothing that is held. */
+  private seesMore(lens: Matrix4): boolean { return openedFrom(lens, [this.eye!.projectionMatrix, this.firstLens!]); }
+
+  /** The lens of the page's, looking straight ahead. */
+  private straight({ projectionMatrix: p, projectionMatrixInverse: inverse }: PerspectiveCamera, draw: () => void): void {
+    const own = [p.clone(), inverse.clone()] as const;
+    p.elements[8] = p.elements[9] = 0;
+    inverse.copy(p).invert();
+    try { draw(); } finally { p.copy(own[0]); inverse.copy(own[1]); }
   }
 
   private widen(camera: PerspectiveCamera, draw: () => void): void {
