@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { EyeMemory, type PageTexture } from '../../src/core/eye-memory';
+import { copyPicture, EyeMemory, type PageTexture } from '../../src/core/eye-memory';
 import type { GpuRenderer } from '../../src/core/webgpu';
 
 /** Textures that hold a word, and a device that copies it. */
@@ -64,4 +64,11 @@ it('the same for a page that smooths with one texture', () => {
   for (const k of [4, 5]) { memory.frame(); memory.again(true); expect(draw(k + '-', a, a)).toEqual(['2-0', '2-1']); }
   memory.frame(); expect(draw('6-', a, a)).toEqual(['5-0', '5-1']);
   memory.frame(); memory.again(true); expect(draw('7-', a, a)).toEqual(['5-0', '5-1']);
+});
+
+it('a copy of a picture with several samples to a pixel is one that can be drawn to: the card makes no other', () => {
+  const made: GPUTextureDescriptor[] = [];
+  const device = { createTexture: (d: GPUTextureDescriptor) => { made.push(d); return {}; }, queue: { submit() {} }, createCommandEncoder: () => ({ copyTextureToTexture() {}, finish: () => null }) } as unknown as GPUDevice;
+  for (const sampleCount of [1, 4]) copyPicture(device, { width: 8, height: 8, depthOrArrayLayers: 1, format: 'depth32float', mipLevelCount: 1, sampleCount } as GPUTexture);
+  expect(made.map((d) => d.usage & 16)).toEqual([0, 16]);
 });

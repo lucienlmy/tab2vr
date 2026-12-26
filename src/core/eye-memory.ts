@@ -16,7 +16,7 @@ export const isSummary = (t: PageTexture): boolean => { const { width = 0, heigh
 export function copyPicture(device: GPUDevice, from: GPUTexture, to?: GPUTexture): GPUTexture {
   to ??= device.createTexture({
     label: 'tab2vr memory', size: [from.width, from.height, from.depthOrArrayLayers], format: from.format, sampleCount: from.sampleCount,
-    mipLevelCount: from.mipLevelCount, usage: 3, // COPY_SRC | COPY_DST
+    mipLevelCount: from.mipLevelCount, usage: from.sampleCount > 1 ? 19 : 3, // COPY_SRC | COPY_DST, and what has several samples to a pixel has to be one that can be drawn to
   });
   const encoder = device.createCommandEncoder({ label: 'tab2vr memory' });
   for (let level = 0; level < from.mipLevelCount; level++) {
