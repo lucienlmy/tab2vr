@@ -81,6 +81,21 @@ describe('ViewChain: what the finished picture is made of', () => {
       if (now) expect([c.world?.camera === eye, c.seen.length]).toEqual([true, 2]);
     }
   });
+  it('a page that makes its buffers anew in the headset, where nothing is counted: the world is as heavy as before, and what the player holds is not it', () => {
+    const c = new ViewChain(), play = (from: number, to: number, into: unknown, heavy: number, light: number) => {
+      const last = step(into as never);
+      for (let now = from; now < to; now += 16) {
+        c.note(world as never, eye as never, into as never, heavy, now, [2]);
+        c.note(last as never, flat as never, null, 2, now, [2]);
+        c.note(car as never, driver as never, null, light, now, [2]);
+      }
+    };
+    play(0, 1000, target(), 90000, 5000);
+    expect(c.world?.scene).toBe(world);
+    play(1000, 6000, target(200, 100), 0, 0);
+    expect(c.world?.scene, 'the same world in a buffer of another size').toBe(world);
+    expect(c.world?.triangles).toBe(90000);
+  });
   it('a sky reaches further, but there is little in it', () => {
     const s = (far: number, triangles: number) => ({ scene: world, camera: new PerspectiveCamera(60, 2, 0.1, far), triangles, at: 0 }) as never;
     const land = s(100, 1000);

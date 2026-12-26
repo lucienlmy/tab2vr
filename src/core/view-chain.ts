@@ -76,6 +76,8 @@ export class ViewChain {
   /** One camera may draw several worlds, and one world may be drawn by several cameras. */
   private readonly pairs = new WeakMap<object, WeakMap<object, object>>();
   private readonly found = new WeakMap<object, number>();
+  /** Triangles of each pair when they were last counted. In the headset nobody counts, and the page may make its buffers anew there: a world is not light because its buffer is new. */
+  private readonly weights = new WeakMap<object, number>();
   private draws = 0;
   private pictures = 0;
   private lost = Infinity;
@@ -94,13 +96,14 @@ export class ViewChain {
     let there = target ? this.drawn.get(target) : this.screen;
     if (!there) this.drawn.set(target!, there = new Map());
     if (!target) { this.pictures++; if (!perspective) this.draws++; }
-    const key = perspective ? this.pair(object, camera) : object, before = there.get(key);
+    const key = perspective ? this.pair(object, camera) : object, weight = triangles || this.weights.get(key) || 0;
+    if (perspective) this.weights.set(key, weight);
     if (!target) {
       if (perspective && this.begun.has(key)) { this.shown = this.left; this.begun = new Set(); this.left = new Set(); } // the next frame
       if (wipes && !corner) this.left.clear();
       if (perspective) { this.begun.add(key); if (!corner) this.left.add(key); }
     }
-    there.set(key, { ...(perspective && { scene: object as Scene, camera: camera as PerspectiveCamera, triangles: triangles || before?.triangles || 0 }), reads, at: now, picture: this.pictures });
+    there.set(key, { ...(perspective && { scene: object as Scene, camera: camera as PerspectiveCamera, triangles: weight }), reads, at: now, picture: this.pictures });
     if (there.size > LONGEST) for (const [k, d] of there) if (this.old(d, now)) there.delete(k);
     if (!target && !perspective && (!this.world || this.draws % EVERY === 0)) this.look(now, aspects);
     else if (this.world && now - this.lookedAt > OLD) this.look(now, aspects);
