@@ -6,7 +6,7 @@
 
 ## Supported sites
 
-72 games and sites, by genre. Click a genre to open its list.
+73 games and sites, by genre. Click a genre to open its list.
 
 <details>
 <summary><b>Racing and rally (19)</b></summary>
@@ -70,7 +70,7 @@
 </details>
 
 <details>
-<summary><b>Zombies and survival (6)</b></summary>
+<summary><b>Zombies and survival (7)</b></summary>
 
 - [Survive The Night](https://survivethenightgame.com/): zombie survival for one player or a team: search for supplies by day, build and hold out at night. Start a game on the PC screen (first time: **Play tutorial**, you play it alone), and press **Enter VR** when you see the 3D world. Your right hand aims, your head looks around freely. Right trigger: shoot or hit, left trigger: aim, right grip: reload, B: next weapon, hold B: heal, A: use and pick up, X: flashlight, hold X: map, Y: inventory, left stick: walk (forward is where your hand points), left grip: run, right stick: turn, up to jump, down to crouch. Press the right stick: hammer, then the right trigger opens the building wheel; press it again to put the hammer away. Press the left stick: pause. In the inventory, a double click uses or equips a thing. The woods are dark on the flat screen, too: the flashlight helps<br><br><a href="https://survivethenightgame.com/"><img src="pictures/survive-the-night.jpg" width="600" alt="Survive The Night"></a>
 - [Unburied](https://unburied.inkwave.workers.dev/) \*: zombies storm your bunker, board up the windows. Choose **SOLO**<br><br><a href="https://unburied.inkwave.workers.dev/"><img src="pictures/unburied.jpg" width="600" alt="Unburied"></a>
@@ -78,6 +78,7 @@
 - [Till Dark](https://till-dark.vercel.app/) \*: a walk out of a rainy forest before night falls, and you are not alone there. It draws with WebGPU and needs [a browser flag](#sites-that-draw-with-webgpu)<br><br><a href="https://till-dark.vercel.app/"><img src="pictures/till-dark.jpg" width="600" alt="Till Dark"></a>
 - [Until She Wakes](https://untilshewakes.vercel.app/) \*: a shooter from behind cover, in a dark suburb full of the dead. Choose **HORDE** or **STORY** before you press **Enter VR**. Aim with the right hand, right trigger: fire, Y: pause<br><br><a href="https://untilshewakes.vercel.app/"><img src="pictures/until-she-wakes.jpg" width="600" alt="Until She Wakes"></a>
 - [Cinderwake](https://cinderwake.io/) \*: hold out against crowds of monsters until dawn, seen from above. Your skills fire by themselves. Point the right controller at a button and pull the trigger to click it: that is how you start, and how you choose a boon at each new level. Left stick: walk, right grip: a quick step, B: your hero, X: the book of skills and monsters, Y: pause. It draws with WebGPU and needs [a browser flag](#sites-that-draw-with-webgpu). Entering VR takes a moment while the game gets its picture ready for both eyes<br><br><a href="https://cinderwake.io/"><img src="pictures/cinderwake.jpg" width="600" alt="Cinderwake"></a>
+- [Dead Transit](https://dead-transit.vercel.app/) \*: a first-person shooter in a rainy city full of the dead, and a hard one: they come at you from the first steps. Choose **START MISSION** and wait until you stand inside the ambulance, then press **Enter VR**. Walk to its doors and press A to open them, your gun is outside. Your right hand aims. Right trigger: shoot, left trigger: aim, right grip: reload, left stick: walk, left grip: run, right stick: turn, A: use, B: crouch, X: flashlight, press the left stick: throw a bottle, hold the right grip: map, Y: pause. The game may stop for a moment when its helicopter first appears<br><br><a href="https://dead-transit.vercel.app/"><img src="pictures/dead-transit.jpg" width="600" alt="Dead Transit"></a>
 
 </details>
 
@@ -152,7 +153,7 @@
 
 </details>
 
-24 of them have their own settings built in. The other 48 are marked with \*: tab2vr works out by itself how to show and control these. They were played through their first minutes with controllers only, with an emulated headset. Their buttons are in [Games that are not on the list](#games-that-are-not-on-the-list).
+24 of them have their own settings built in. The other 49 are marked with \*: tab2vr works out by itself how to show and control these. They were played through their first minutes with controllers only, with an emulated headset. Their buttons are in [Games that are not on the list](#games-that-are-not-on-the-list).
 
 The pictures were not taken in VR. They belong to the authors of the sites: some are their own promotional pictures, the others are screenshots. The pictures of [Tailfin](https://github.com/felixpy/tailfin) (© Felix Yang) and [The Golden Line](https://github.com/StarKnightt/golden-line) (© Prasenjit (StarKnightt)) come from their repositories, under the MIT license. If you are an author and want a picture changed or removed, open an [issue](https://github.com/neokrasav4ik/tab2vr/issues).
 
