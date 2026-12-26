@@ -2,7 +2,8 @@
 // it would lie at the player's feet, with nothing before his eyes. The horizon stays level: it is the player who stands lower and further back,
 // just as far from what the page looks at, where he sees it a little below straight ahead.
 import type { Matrix4 } from 'three';
-import type { Mesh, Object3D, Vector3 } from './three';
+import { movesElsewhere } from './unseen';
+import type { Mesh, Object3D, Vector3, WebGLRenderer } from './three';
 
 type V3 = [number, number, number];
 const RAD = Math.PI / 180;
@@ -99,7 +100,17 @@ function* bites(mesh: Shape, count: number, near: (ball: Ball) => boolean, caste
 /** What a ray meets first. One mesh at a time: the page has many. What has a skeleton is left out: it goes about, so it is neither the ground nor
  * in the way for long, and three.js works out where every corner of it is anew for a ray. `solid`: only what hides the things behind it.
  * `any`: whatever it meets will do, the first one found. */
-export function* meets(scene: Object3D, from: V3, dir: V3, far: number, solid: boolean, layers: number, V: new (x: number, y: number, z: number) => Vector3, any = false): Generator<void, V3 | null> {
+// Textures that three's own vertex shaders read: bones, targets of a morph, batches, and a height map, which three itself takes as it is on screen only.
+const OF_THREE = /^(boneTexture|morphTargetsTexture|batchingTexture|batchingIdTexture|batchingColorTexture|displacementMap)$/;
+/** Does this vertex shader move things in its own way, and read a texture of the page's own? Then the ground on screen is not where its corners lie in memory:
+ * those are a flat net, and the hills come only on the card. */
+export function liftsGround(shader: string): boolean {
+  const text = shader.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, ' ');
+  return movesElsewhere(text) && [...text.matchAll(/\b(?:texture(?:2D)?(?:Lod(?:EXT)?)?|texelFetch)\s*\(\s*(\w+)/g)].some(([, name]) => !OF_THREE.test(name!));
+}
+
+export function* meets(scene: Object3D, from: V3, dir: V3, far: number, solid: boolean, layers: number, V: new (x: number, y: number, z: number) => Vector3, any = false,
+  /** what it was, whenever something nearer is found */ met?: (mesh: Mesh) => void): Generator<void, V3 | null> {
   const origin = new V(...from), direction = new V(...dir), todo: Object3D[] = [scene];
   // Only what three's own meshes ask of a Raycaster.
   const intersectsSphere = (s: { center: Vector3; radius: number }) => { const to = s.center.clone().sub(origin); return to.addScaledVector(direction, -Math.max(0, to.dot(direction))).length() <= s.radius; };
@@ -116,13 +127,26 @@ export function* meets(scene: Object3D, from: V3, dir: V3, far: number, solid: b
     if (!looks.some((m) => m?.visible && (!solid || (m.depthWrite && !(m.transparent && m.opacity < 0.9))))) continue;
     try {
       for (const hits of bites(mesh, mesh.isInstancedMesh ? count : 1, near, caster)) {
-        for (const h of hits ?? []) if (h.distance < caster.far) { best = h; caster.far = h.distance; } // what is further off need not be looked at
+        for (const h of hits ?? []) if (h.distance < caster.far) { best = h; caster.far = h.distance; met?.(mesh); } // what is further off need not be looked at
         if (best && any) return [best.point.x, best.point.y, best.point.z];
         yield;
       }
     } catch { /* a mesh of its own kind */ }
   }
   return best && [best.point.x, best.point.y, best.point.z];
+}
+
+const lifting = new WeakMap<object, boolean>(); // by program
+/** Whether the page's shader for this mesh lifts its corners. Not known before it has been drawn once: then no. */
+export function liftedBy(renderer: WebGLRenderer, mesh: Mesh): boolean {
+  const { properties } = renderer as unknown as { properties?: { get(m: object): { currentProgram?: { vertexShader?: WebGLShader } } } };
+  return ([] as Mesh['material'][]).concat(mesh.material).flat().some((m) => {
+    const program = m && properties?.get(m).currentProgram;
+    if (!program?.vertexShader) return false;
+    let is = lifting.get(program);
+    if (is === undefined) lifting.set(program, is = liftsGround(renderer.getContext().getShaderSource(program.vertexShader) ?? ''));
+    return is;
+  });
 }
 
 export class FromAbove {
@@ -147,7 +171,8 @@ export class FromAbove {
   private goal: FromAbove['found'] = null;
 
   constructor(private readonly scene: () => Object3D | null, private readonly may: () => boolean,
-    /** The page has no hero who walks. */ private readonly still: () => boolean = () => false) {}
+    /** The page has no hero who walks. */ private readonly still: () => boolean = () => false,
+    /** This mesh is on screen elsewhere than its corners say. */ private readonly lifted: (mesh: Mesh) => boolean = () => false) {}
 
   /** Moves `pos` from the page's camera to where the player should be. `ahead`: its heading with a level horizon. */
   place(pos: Vector3, down: number, ahead: { x: number; z: number }, meter: number, view: { far: number; layers: number; /** the tangent of half the height of its picture */ lens?: number }, now: number): void {
@@ -188,11 +213,13 @@ export class FromAbove {
     const scene = this.scene();
     if (!scene) return;
     const c = Math.cos(down), ray = (from: V3, dir: V3, far: number, solid = true, any = false) => meets(scene, from, dir, far, solid, view.layers, V, any);
-    const middle = yield* ray(pos, [ahead.x * c, -Math.sin(down), ahead.z * c], view.far, false);
+    let first: Mesh | null = null;
+    const middle = yield* meets(scene, pos, [ahead.x * c, -Math.sin(down), ahead.z * c], view.far, false, view.layers, V, false, (m) => { first = m; });
+    if (first && this.lifted(first)) { this.found = null; return; } // nobody knows how far away it is: he would be put under the hills
     const far = middle && Math.hypot(middle[0] - pos[0], middle[1] - pos[1], middle[2] - pos[2]);
     if (!far || far < (this.still() ? TABLE : NEAR) * meter) { this.found = null; return; }
-    const reach = far * reachOf(view.lens ?? Infinity), first = firstStep(down), room = far < NEAR * meter ? reach / 4 : meter;
-    for (const angle of [first, ...STEPS.filter((s) => s > first)]) {
+    const reach = far * reachOf(view.lens ?? Infinity), lowest = firstStep(down), room = far < NEAR * meter ? reach / 4 : meter;
+    for (const angle of [lowest, ...STEPS.filter((s) => s > lowest)]) {
       if (angle >= down) break;
       const at = standing(pos, down, ahead, far, angle, reach);
       const above = yield* ray([at[0], pos[1], at[2]], [0, -1, 0], pos[1] - at[1] + room, true, true); // not in the ground, nor in a tree

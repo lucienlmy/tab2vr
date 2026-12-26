@@ -64,6 +64,8 @@ const OWN = [
   /^mvPosition=vec4\(transformed,1\.0\)$/, /^mvPosition=(modelViewMatrix|instanceMatrix|batchingMatrix)\*mvPosition$/, /^mvPosition=modelViewMatrix\*vec4\(transformed,1\.0\)$/,
   /^gl_Position=projectionMatrix\*mvPosition$/, /^gl_Position\.z[-+*]?=/,
 ];
+/** Does it put a point somewhere else than three.js would? `text`: a vertex shader without its remarks. */
+export const movesElsewhere = (text: string): boolean => [...text.matchAll(MOVES)].some(([, name, part, sign, value]) => !OWN.some((r) => r.test(`${name}${part}${sign}${value}`.replace(/\s+/g, ''))));
 export function movesByBones(shader: string): boolean {
   const text = shader.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, ' ');
   if (!/\bskinned\b/.test(text) || /#define\s+(position|transformed|skinIndex|skinWeight)\b/.test(text)) return false;

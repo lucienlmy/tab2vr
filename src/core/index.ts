@@ -31,7 +31,7 @@ import { CAREFUL_NAMES, pedalNames, HoldButton, MenuPresses, readHands, VirtualG
 import { ButtonHelp } from './button-help';
 import { ControlChoice, type Vec } from './controls';
 import { AimDepth } from './aim-depth';
-import { FromAbove } from './from-above';
+import { FromAbove, liftedBy } from './from-above';
 import { Orbit } from './orbit';
 import { CullPlanes } from './cull-planes';
 import { HandPick } from './hand-pick';
@@ -1114,7 +1114,7 @@ export class Tab2VR {
       return worldUp.z;
     };
     this.orbit.forget();
-    const above = this.above = new FromAbove(() => v.selector.main, () => !!this.controls?.channel && !this.controls.mouse && !this.controls.flies && !this.controls.rolls, () => !!this.controls?.table);
+    const above = this.above = new FromAbove(() => v.selector.main, () => !!this.controls?.channel && !this.controls.mouse && !this.controls.flies && !this.controls.rolls, () => !!this.controls?.table, (mesh) => !v.gpu && liftedBy(v.renderer, mesh));
     this.rig.above = (pos, down, ahead, meter, view) => {
       const was = above.found;
       above.place(pos, down, ahead, meter, view, this.win.performance.now());

@@ -1,6 +1,6 @@
-import { Bone, BoxGeometry, BufferAttribute, Float32BufferAttribute, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, PerspectiveCamera, PlaneGeometry, Raycaster, Scene, Skeleton, SkinnedMesh, TorusKnotGeometry, Uint16BufferAttribute, Vector3 } from 'three';
+import { Bone, BoxGeometry, BufferAttribute, Float32BufferAttribute, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, PerspectiveCamera, PlaneGeometry, Raycaster, Scene, ShaderChunk, ShaderLib, Skeleton, SkinnedMesh, TorusKnotGeometry, Uint16BufferAttribute, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
-import { FromAbove, meets } from '../../src/core/from-above';
+import { FromAbove, liftsGround, meets } from '../../src/core/from-above';
 import { Rig } from '../../src/core/rig';
 
 const SETTINGS = { levelHorizon: true, up: 0, chase: false, chaseUp: 0, chaseBack: 0, forward: 0, drawDistance: 0 };
@@ -128,6 +128,24 @@ describe('a page that looks from above', () => {
 
   it('stays where the page put it when nothing is clear', () => {
     expect(stage(60, 23, box(200, 12.5, 1, 0, 6.25, 8)).run().down).toBeCloseTo(60, 1);
+  });
+
+  it('leaves the player where the page is when the card alone knows where the ground is', () => {
+    const s = stage(36, 72), lifted = new FromAbove(() => s.scene as never, () => true, () => false, (m) => (m as never) === s.ground);
+    s.rig.above = (() => { let now = 0; return (pos: never, d: number, ahead: never, meter: number, view: never) => lifted.place(pos, d, ahead, meter, view, now += 14); })() as never;
+    const { at } = s.run();
+    expect(lifted.found).toBeNull();
+    expect(at.y).toBeCloseTo(72, 3);
+  });
+
+  it('tells a ground that is lifted by a height map of the page from what three moves itself', () => {
+    const whole = (text: string): string => text.replace(/^[ \t]*#include +<([\w./]+)>/gm, (_, name) => whole((ShaderChunk as Record<string, string>)[name]!));
+    const own = whole(ShaderLib.standard.vertexShader);
+    expect(own).toMatch(/displacementMap/);
+    expect(liftsGround(own)).toBe(false);
+    expect(liftsGround(own + '\nvShade = texture2D( noise, uv ).r;')).toBe(false); // only its color
+    expect(liftsGround(own + '\n// texture2D( heights, uv )')).toBe(false);
+    expect(liftsGround(own + '\ntransformed.y += textureLod( heights, uv, 0.0 ).r * 80.0;')).toBe(true);
   });
 
   it('leaves alone a usual view, somebody who looks at the floor, and a page whose view the mouse turns', () => {
