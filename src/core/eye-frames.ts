@@ -243,6 +243,8 @@ export class EyeFrames {
   private screen: WebGLRenderTarget | null = null;
   /** The page has drawn its picture for this eye. */
   drawn = false;
+  /** The page has left out this frame of the headset: `last` is drawn for both eyes. */
+  leftOut = false;
   /** In this frame the page has drawn a picture of its own, and not `last` for it. */
   fresh = false;
   /** Show where the page's camera aims, when the head looks elsewhere, or the middle of what the head sees. */
@@ -429,7 +431,7 @@ export class EyeFrames {
     this.firstLens = eyes[0]!.projectionMatrix;
     this.wideLens = this.once || this.last?.ready ? aroundBoth(eyes.map((e) => e.projectionMatrix)) : null;
     this.world = [0, 0];
-    this.fresh = false;
+    this.fresh = this.leftOut = false;
     this.levels.begin();
     this.edges.turn(!!this.detail?.smooth);
     this.target = this.screen = target;
@@ -479,6 +481,7 @@ export class EyeFrames {
             if (!this.drawn) this.last?.missed(this.win.performance.now());
             if (!this.drawn && this.last?.ready) {
               if (!skipped) this.numbers?.skipped();
+              if (!i && !this.applied) { this.leftOut = true; this.placed = false; } // the rig follows the camera to where that would be by now
               skipped = true;
               this.drawAgain(this.last);
             }
@@ -931,6 +934,9 @@ export class EyeFrames {
       Object.assign(c, this.lenses.eye);
     }
   }
+
+  /** Where the page has its camera in this frame. */
+  get pageAt(): Matrix4 { return this.at; }
 
   /** Lets the rig follow the page's camera to where that would be by now. */
   onward: ((camera: PerspectiveCamera, follow: () => void) => void) | null = null;

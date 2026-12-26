@@ -879,7 +879,7 @@ const shadows = params.has('shadows') ? (() => {
 
 const rest = Number(params.get('every') ?? 0), copy = params.get('copy');
 const flash = params.get('flash') === 'on';
-let drawnAt = -Infinity, asked = 0;
+let drawnAt = -Infinity, asked = 0, askedAt = NaN;
 const leaves = Number(params.get('leaves') ?? 0);
 const goal = new THREE.Vector3(0, 1.6, 3);
 Object.assign(state, { goal });
@@ -908,7 +908,7 @@ if (params.has('loads')) {
   if (!mountTitle(params, () => { scene.add(...all); })) addEventListener('fixture:loaded', () => { scene.add(...all); }, { once: true });
 }
 function frame(time = 0): void {
-  if (state.loading || time - drawnAt < rest || (leaves && ++asked % leaves === 0)) return;
+  if (state.loading || time - drawnAt < rest || (leaves && (time === askedAt ? asked : (askedAt = time, ++asked)) % leaves === 0)) return;
   drawnAt = time;
   if (shooter && !document.pointerLockElement && (still ? --redraws < 0 : ++look.skipped % 3)) return;
   if (mode === 'game' || shooter) play(time);

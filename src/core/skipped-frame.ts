@@ -77,18 +77,18 @@ export class SkippedFrame {
   /** Does the page leave out single frames, again and again? One that has stopped (a pause, a menu) leaves out all of them. */
   get active(): boolean { return this.skips.length > 2; }
 
-  /** After a frame that the page has drawn. */
-  drawn(scene: Scene, camera: PerspectiveCamera, time: number): void {
+  /** After a frame that the page has drawn. `place`: where the page has its camera, if that is the eye of the player by now. */
+  drawn(scene: Scene, camera: PerspectiveCamera, time: number, place: Matrix4 = camera.matrixWorld): void {
     this.frame++; this.row++;
     this.times = [this.times[1], time];
     while (this.skips.length && this.frame - this.skips[0]! > 60) this.skips.shift();
     if (!this.active) return;
-    scene.traverseVisible((o) => { this.note(o); });
-    this.note(camera);
+    scene.traverseVisible((o) => { if (o !== camera) this.note(o); });
+    this.note(camera, place);
   }
 
-  private note(o: Object3D): void {
-    const s = this.seen.get(o), m = o.matrixWorld.elements;
+  private note(o: Object3D, place = o.matrixWorld): void {
+    const s = this.seen.get(o), m = place.elements;
     if (!s) return void this.seen.set(o, { at: Float64Array.from(m), before: new Float64Array(16), frame: this.frame, count: 1 });
     if (s.frame === this.frame) return;
     s.count = s.frame === this.frame - 1 ? s.count + 1 : 1;
@@ -99,11 +99,19 @@ export class SkippedFrame {
 
   /** The page has drawn nothing in this frame: `draw` its world where it would be by now. True: it was moved on. */
   skipped(scene: Scene, camera: PerspectiveCamera, time: number, draw: () => void): boolean {
+    const moved = this.ahead(scene, camera, time);
+    if (!moved) { draw(); return false; }
+    drawMoved(scene, camera, moved, draw);
+    return moved.length > 0;
+  }
+
+  /** The page has drawn nothing in this frame: what has moved on by now, the camera last. Null: better leave everything where it was. */
+  ahead(scene: Scene, camera: PerspectiveCamera, time: number): Moved[] | null {
     const { row } = this, was = this.active, [before, last] = this.times;
     this.row = 0;
     if (row) this.skips.push(this.frame); else this.skips.length = 0;
     const k = (time - last) / (last - before);
-    if (!was || row < KNOWN || !(k > 0 && k < 1.6) || !this.steady(camera)) { draw(); return false; }
+    if (!was || row < KNOWN || !(k > 0 && k < 1.6) || !this.steady(camera)) return null;
     const moved: Moved[] = [], known = new Set<Object3D>();
     const move = (o: Object3D) => {
       const s = this.seen.get(o);
@@ -111,10 +119,9 @@ export class SkippedFrame {
       const to = [...o.matrixWorld.elements] as Matrix4['elements'], own = [...to] as Matrix4['elements'];
       if (moveOn(s.at, s.before, k, to)) { known.add(o); moved.push({ o, own, to }); }
     };
-    scene.traverseVisible(move);
+    scene.traverseVisible((o) => { if (o !== camera) move(o); });
     move(camera);
-    drawMoved(scene, camera, moved, draw);
-    return moved.length > 0;
+    return moved;
   }
 
   private lastStep = 0;

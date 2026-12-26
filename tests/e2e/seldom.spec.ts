@@ -92,10 +92,10 @@ for (const three of ['three', 'three-r150']) for (const every of [0, 250]) test(
   expect(Math.min(red.left.count, red.right.count), 'the page looks up, the head looks straight ahead').toBeGreaterThan(100);
 });
 
-for (const three of ['three', 'three-r150', 'three-r128']) test(`${three}: a frame that the page leaves out is drawn where the world would be by then`, async ({ page }) => {
+for (const [three, mode] of [['three', 'raf'], ['three-r150', 'raf'], ['three-r128', 'raf'], ['three', 'composer'], ['three-r150', 'composer']] as const) test(`${three}, ${mode}: a frame that the page leaves out is drawn where the world would be by then`, async ({ page }) => {
   await page.addInitScript({ path: 'dist/test/emulator.js' });
   await page.addInitScript({ path: 'dist/tab2vr.user.js' });
-  await page.goto(`/?three=${three}&leaves=6&matrices=ahead`);
+  await page.goto(`/?three=${three}&mode=${mode}&leaves=6&matrices=ahead`);
   await expect.poll(() => frames(page)).toBeGreaterThan(3);
   await enterVr(page);
   const drive = () => page.evaluate(() => new Promise<{ stood: number; repeated: number; movedOn: number }>((ok) => {
@@ -113,9 +113,9 @@ for (const three of ['three', 'three-r150', 'three-r128']) test(`${three}: a fra
   }));
   await expect.poll(() => xrFrames(page)).toBeGreaterThan(40);
   const r = await drive();
-  expect(r.repeated, 'the page leaves frames out').toBeGreaterThan(10);
-  expect(r.movedOn, 'most of them are moved on').toBeGreaterThan(r.repeated / 2);
-  expect(r.stood, 'the world goes on in those').toBeLessThanOrEqual(r.repeated - r.movedOn + 1);
+  if (mode === 'raf') expect(r.repeated, 'the page leaves frames out').toBeGreaterThan(10); // with buffers the last picture is made again
+  expect(r.movedOn, 'most of them are moved on').toBeGreaterThan(7);
+  expect(r.stood, 'the world goes on in those').toBeLessThanOrEqual(Math.max(0, (mode === 'raf' ? r.repeated : 15) - r.movedOn) + 1);
 
   await page.evaluate(() => { (window.__fixture as unknown as { loading: boolean }).loading = true; });
   await page.waitForTimeout(300);

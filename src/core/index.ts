@@ -77,7 +77,7 @@ import { PauseKey, PauseWays, type Shown, type Way } from './pause';
 import type { Profile } from './profile';
 import { findProfile } from './profile';
 import { Rig } from './rig';
-import { holdMoved, SkippedFrame, withCameraAt } from './skipped-frame';
+import { holdMoved, type Moved, SkippedFrame, withCameraAt } from './skipped-frame';
 import { EvenSteps, updateWorld } from './even-steps';
 import { OwnLimit, STEP } from './own-limit';
 import { bindSession, EndListeners, Entry, ENTRY_LIMITS, keepSize, sessionOptions, stopLateStart, takeXrLoop, type XrInfo } from './session';
@@ -1517,6 +1517,17 @@ export class Tab2VR {
     try { safeLocalStorage()?.setItem(CONTROLS_KEY, JSON.stringify({ person: controls.person, turn: +controls.turn.toFixed(6), rolls: controls.rolls || !!this.savedControls.rolls })); } catch { /* no room */ }
   }
 
+  /** The page has left out this frame, and its last picture is drawn again for both eyes: its world goes on meanwhile, or it would stand still in every sixth frame. */
+  private goesOn(v: View, camera: PerspectiveCamera): Moved | null {
+    const scene = v.selector.main;
+    if (!this.eyeFrames?.leftOut || !scene || camera !== v.camera || this.evenBack) return null;
+    const moved = this.skippedFrame.ahead(scene, camera, this.frameTime), at = moved?.at(-1);
+    if (!moved || at?.o !== camera) return null; // without the camera all the rest would jerk against it
+    this.evenBack = holdMoved(scene, moved.slice(0, -1));
+    this.stats.movedOn++;
+    return at;
+  }
+
   private readonly screenCopy = new ScreenCopy();
   private useEyeFrames(v: View, p: Profile): void {
     this.maps?.dispose(); // the last to change the renderer is the first to give it back
@@ -1525,7 +1536,7 @@ export class Tab2VR {
     this.eyeFrames = new EyeFrames(this.win, v.renderer, v.camera!, this.rig!, this.settings, p.marks ?? [], p.drawsEvery, p.redraws, p.eyeLens, p.eyeTurn, p.eyeDensity);
     this.eyeFrames.whole = v.copied && !v.buffered;
     this.eyeFrames.onward = (camera, follow) => {
-      withCameraAt(camera, this.evenSteps.see(camera, this.frameTime), follow);
+      withCameraAt(camera, this.evenSteps.see(camera, this.frameTime) ?? this.goesOn(v, camera), follow); // one of the two: both would leave things where only the headset has them
     };
     if (v.selector.main) this.eyeFrames.watchViews(v.selector.main);
     this.eyeFrames.last = new LastPicture(v.renderer, v.camera!, () => v.depth > 0);
@@ -2200,7 +2211,7 @@ export class Tab2VR {
       }
       if (this.mainDrawn && this.stats.repeated === repeated && (!this.eyeFrames || this.eyeFrames.fresh)) {
         this.frameStats.fresh();
-        if (!this.eyeFrames && !this.eyePipeline && !this.frameSteps && v.selector.main && v.camera) this.skippedFrame.drawn(v.selector.main, v.camera, this.toldTime ?? time);
+        if (!this.eyePipeline && !this.frameSteps && !this.evenBack && v.selector.main && v.camera) this.skippedFrame.drawn(v.selector.main, v.camera, this.toldTime ?? time, this.eyeFrames?.pageAt);
       }
       this.tune(v, this.frameStats.began);
       const drawn = now();
