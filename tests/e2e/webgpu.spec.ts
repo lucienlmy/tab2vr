@@ -802,7 +802,7 @@ for (const mode of ['pipeline', 'closed']) test(`a page that draws the world abo
   expect(errors).toEqual([]);
 });
 
-test('a page that has its shaders built aside, and leaves out what waits for its own: its picture is there at once in VR, not when the last of a long row is done', async ({ page }) => {
+test('a page that has its shaders built aside, and leaves out what waits for its own: its picture is there at once in VR, not when the last of a long row is done', async ({ page }, info) => {
   const errors = await open(page, 'mode=pipeline&aside');
   await expect.poll(async () => (await eyes(page, 'red')).left.count, 'the page without VR').toBeGreaterThan(100);
   await page.evaluate(() => {
@@ -810,11 +810,33 @@ test('a page that has its shaders built aside, and leaves out what waits for its
     p.createRenderPipelineAsync = async function (d) { const made = await build.call(this, d); await new Promise((r) => setTimeout(r, 20_000)); return made; };
   });
   await enterVr(page);
-  const seen = async () => { const red = await eyes(page, 'red'); return Math.min(red.left.count, red.right.count); };
-  await expect.poll(seen, { message: 'the whole picture', timeout: 8000 }).toBeGreaterThan(100);
-  await page.evaluate(() => { (window.__tab2vr as unknown as { detail: { told: { scale: number } } }).detail.told.scale = 0.6; });
-  await page.waitForTimeout(300);
-  expect(await seen(), 'a smaller one').toBeGreaterThan(40);
+  // The glow of the page lies over the red, more of it in a smaller picture: any red will do here, it need not be a pure one.
+  const seen = async () => {
+    await putCardsAway(page);
+    const png = (await page.screenshot()).toString('base64');
+    return page.evaluate(async (data) => {
+      const img = new Image(), c = document.createElement('canvas'), count = [0, 0];
+      img.src = 'data:image/png;base64,' + data;
+      await img.decode();
+      c.width = img.width; c.height = img.height;
+      const ctx = c.getContext('2d')!;
+      ctx.drawImage(img, 0, 0);
+      const { data: px } = ctx.getImageData(0, 0, c.width, c.height);
+      for (let i = 80 * c.width * 4; i < px.length; i += 4) if (px[i]! > 110 && px[i]! > 1.4 * Math.max(px[i + 1]!, px[i + 2]!)) count[(i / 4) % c.width < c.width / 2 ? 0 : 1]!++;
+      return Math.min(...count);
+    }, png);
+  };
+  const counts: string[] = [];
+  for (const scale of [1, 0.8, 0.65, 0.5]) {
+    await page.evaluate((k) => {
+      const { detail } = window.__tab2vr as unknown as { detail: { frame(): boolean; told: { scale: number; free: boolean } } };
+      detail.frame = () => false; detail.told = { scale: k, free: false };
+    }, scale);
+    await page.waitForTimeout(300);
+    await expect.poll(seen, { message: `the whole picture, ${scale} of its size`, timeout: 8000 }).toBeGreaterThan(100);
+    counts.push(`${scale}: ${await seen()}`);
+  }
+  info.annotations.push({ type: 'red', description: counts.join(', ') });
   expect(errors).toEqual([]);
 });
 
