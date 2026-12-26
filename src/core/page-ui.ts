@@ -259,21 +259,38 @@ export function* readingPageUi(win: Window & typeof globalThis, cover?: string, 
   };
 
   /** A page may lay a gradient over the whole window, dense at the side where its menu stands. That side is the pane the menu is read on; the rest is only a shadow. */
-  const underMenu = (el: HTMLElement, cs: CSSStyleDeclaration): boolean => {
-    if (!cs.backgroundImage.includes('linear-gradient(') || cs.visibility !== 'visible' || el.offsetWidth * el.offsetHeight <= width * height * 0.35 || alphaOf(cs.backgroundColor) > 0.1) return false;
-    const b = el.getBoundingClientRect(), side = denseSide(cs.backgroundImage, b.width, b.height), { opacity } = inherited(el);
-    if (!side || opacity < MIN_OPACITY) return false;
+  const paneOf = (cs: CSSStyleDeclaration, b: Pick<DOMRect, 'left' | 'top' | 'width' | 'height'>, opacity: number): { box: Box; dark: number } | null => {
+    if (!cs.backgroundImage.includes('linear-gradient(') || cs.visibility !== 'visible' || alphaOf(cs.backgroundColor) > 0.1 || opacity < MIN_OPACITY) return null;
+    const side = denseSide(cs.backgroundImage, b.width, b.height);
+    if (!side) return null;
     const x = Math.max(0, b.left + side.x), y = Math.max(0, b.top + side.y), r = Math.min(width, b.left + side.x + side.w), d = Math.min(height, b.top + side.y + side.h);
     let on = 0;
     for (const e of doc.querySelectorAll('button,a[href],[role=button],input,select')) {
       const q = e.getBoundingClientRect(), cx = q.x + q.width / 2, cy = q.y + q.height / 2;
       if (q.width && cx > x && cx < r && cy > y && cy < d && e.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && ++on >= CHOICES) break;
     }
-    if (on < CHOICES) return false;
-    const box: Box = { x: Math.round(x), y: Math.round(y), w: Math.round(r - x), h: Math.round(d - y), kind: 'plate', own: false, color: opacity < 0.95 ? withAlpha(side.color, Math.round(opacity * 10) / 10) : side.color };
-    out.boxes.push(box);
-    if (alphaOf(side.color) * opacity >= FAINT) panels.push({ el, box, dark: alphaOf(side.color) * opacity });
+    if (on < CHOICES) return null;
+    return { dark: alphaOf(side.color) * opacity, box: { x: Math.round(x), y: Math.round(y), w: Math.round(r - x), h: Math.round(d - y), kind: 'plate', own: false, color: opacity < 0.95 ? withAlpha(side.color, Math.round(opacity * 10) / 10) : side.color } };
+  };
+  const underMenu = (el: HTMLElement, cs: CSSStyleDeclaration): boolean => {
+    if (!cs.backgroundImage.includes('linear-gradient(') || el.offsetWidth * el.offsetHeight <= width * height * 0.35) return false;
+    const pane = paneOf(cs, el.getBoundingClientRect(), inherited(el).opacity);
+    if (!pane) return false;
+    out.boxes.push(pane.box);
+    if (pane.dark >= FAINT) panels.push({ el, ...pane });
     return true;
+  };
+
+  /** What the browser lays under a modal dialog, over the rest of the page: many menus have their dark there and none of their own. */
+  const readBackdrop = (dialog: HTMLElement) => {
+    const cs = win.getComputedStyle(dialog, '::backdrop'), opacity = +cs.opacity, smears = blurOf(cs) >= UNREADABLE;
+    if (cs.display === 'none' || cs.visibility !== 'visible' || !(opacity >= MIN_OPACITY)) return;
+    const pane = smears ? null : paneOf(cs, { left: 0, top: 0, width, height }, opacity);
+    if (pane) { out.boxes.push(pane.box); return; }
+    if (!game || !isWhole(cs, smears)) return;
+    const box: Box = { x: 0, y: 0, w: width, h: height, kind: 'plate', own: false, round: 0 }, color = colorOf(cs);
+    if (smears) wide.push([dialog, { ...box, color: withAlpha(GLASS, FROST * opacity), thick: FROST * opacity }, box]);
+    if (color) wide.push([dialog, { ...box, color: withAlpha(color, opacity), thick: alphaOf(color) * opacity }, box]);
   };
 
   /** What it has of its own: a colour, an edge. Over most of the window it would only darken the game, but it hides what is under it all the same, and a menu is read on it. */
@@ -382,6 +399,7 @@ export function* readingPageUi(win: Window & typeof globalThis, cover?: string, 
   const modal = modalOf(doc);
   const covers = modal || !cover ? [] : [...doc.querySelectorAll(cover)].filter((el) => el.checkVisibility());
   yield;
+  if (modal) readBackdrop(modal);
   for (const el of covers.length ? [...covers, ...doc.getElementsByTagName(PANEL_TAG)] : [modal ?? doc.body]) yield* walk(el, false);
   if (panels.length) {
     out.panels = panels;

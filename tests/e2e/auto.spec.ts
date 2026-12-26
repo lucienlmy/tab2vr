@@ -597,6 +597,29 @@ test('a menu lies on its own panel in VR, however large: filled, thin or of fros
   await expect.poll(bare).toBe(0);
 });
 
+test('what the browser lays under a modal dialog is under it in VR too: the dense side of a gradient, a colour, frosted glass; the thin default is not', async ({ page }) => {
+  await open(page, 'mode=composer');
+  await page.evaluate(() => {
+    document.head.insertAdjacentHTML('beforeend', '<style id="back"></style>');
+    document.body.insertAdjacentHTML('beforeend', `<dialog id="menu" style="position:fixed;inset:0 0 0 auto;margin:auto 0;width:400px;border:0;background:none;color:#fff">${['Resume', 'Restart', 'Settings', 'Quit'].map((t) => `<button style="display:block;width:300px;height:50px;border:0;background:none;color:#fff">${t}</button>`).join('')}</dialog>`);
+    document.querySelector<HTMLDialogElement>('#menu')!.showModal();
+  });
+  await enterVr(page);
+  const seen = () => page.evaluate(() => {
+    const l = (window.__tab2vr as unknown as { ui: { last: { boxes: Array<{ x: number; w: number; h: number; own: boolean }>; wide?: Array<{ w: number; h: number; thick: number }> } | null } }).ui.last;
+    return { panes: l?.boxes.filter((b) => !b.own && b.h === innerHeight).map((b) => [innerWidth - b.x - b.w, b.w > 400 && b.w < innerWidth * 0.6]) ?? [], wide: l?.wide?.map((b) => [b.w === innerWidth && b.h === innerHeight, b.thick]) ?? [] };
+  });
+  for (const [css, panes, wide] of [['background:linear-gradient(270deg, #000, #000 min(24vw, 22rem), #000d min(41vw, 31rem), #0000 min(81vw, 55rem))', [[0, true]], []], ['background:rgba(0,0,0,.6)', [], [[true, 0.6]]],
+    ['background:rgba(0,0,0,.2);backdrop-filter:blur(8px)', [], [[true, 0.85], [true, 0.2]]], ['', [], []], ['background:#000;display:none', [], []]] as const) {
+    await page.evaluate((css) => { document.getElementById('back')!.textContent = `#menu::backdrop{${css}}`; }, css);
+    await expect.poll(seen, { message: css, timeout: 10_000 }).toEqual({ panes, wide });
+  }
+  await page.evaluate(() => { document.getElementById('back')!.textContent = '#menu::backdrop{background:rgba(0,0,0,.6)}'; });
+  await expect.poll(async () => (await seen()).wide.length).toBe(1);
+  await page.evaluate(() => document.querySelector<HTMLDialogElement>('#menu')!.close());
+  await expect.poll(seen, 'gone with the dialog').toEqual({ panes: [], wide: [] });
+});
+
 test('a shadow that fades away in a corner and a corner that is turned over are no filled rectangles', async ({ page }) => {
   await open(page, 'mode=composer');
   await page.evaluate(() => document.body.insertAdjacentHTML('beforeend', '<div style="position:fixed;left:0;bottom:0;width:600px;height:280px;background:radial-gradient(at 0 100%, rgba(0,0,0,.55), rgba(0,0,0,0) 65%)"></div>'
