@@ -16,6 +16,8 @@ type Win = Window & typeof globalThis;
 
 /** What a button is called: what is read out for it, or what is written on it. */
 const nameOf = (b: Element): string => b.getAttribute('aria-label') || b.textContent?.trim() || b.getAttribute('title') || '';
+/** What a button for the pause says once it has paused. */
+const GOES_ON = /^\s*(?:(?:play|resume|continue|unpause|go on|продолжить|играть|пуск)(?!\p{L})|[▶⏵⏯])/iu;
 /** 2: a pause, 1: a menu, 0: something else. "Main menu" and "Quit" leave the game: not those. */
 export const rank = (name: string): number => (PAUSE.test(name) || /^\s*⏸/u.test(name) && SIGN.test(name) ? 2 : MENU.test(name) || SIGN.test(name) ? 1 : 0);
 
@@ -45,7 +47,7 @@ const press = (win: Win, el: HTMLElement): void => {
 export class MenuButton {
   /** It has brought a menu: Y presses it from now on. */
   known: HTMLElement | null = null;
-  private asked: { at: number; shown: Shown; stood: boolean; el: HTMLElement | null } | null = null;
+  private asked: { at: number; shown: Shown; stood: boolean; el: HTMLElement | null; /** it was called a pause as it was pressed */ pause?: boolean } | null = null;
   private readonly vain = new WeakSet<HTMLElement>();
   private place: readonly number[] = [];
   private movedAt = -Infinity;
@@ -75,7 +77,7 @@ export class MenuButton {
     if (!asked) return null;
     const came = shown.menu || Math.abs(shown.texts - asked.shown.texts) > FEW || !!asked.shown.caught && !shown.caught;
     if (asked.el) {
-      if (came || asked.el.getAttribute('aria-expanded') === 'true') { this.known = asked.el; this.asked = null; return 'known'; }
+      if (came || asked.el.getAttribute('aria-expanded') === 'true' || (asked.pause && GOES_ON.test(nameOf(asked.el)))) { this.known = asked.el; this.asked = null; return 'known'; }
       if (now - asked.at > 2 * WAIT && (shown.looks ?? LOOKS) - (asked.shown.looks ?? 0) >= LOOKS) { this.vain.add(asked.el); this.asked = null; }
       return null;
     }
@@ -85,7 +87,7 @@ export class MenuButton {
     if (!asked.stood && now - this.movedAt > STILL) return null; // it has stopped without a word: that was the pause
     const el = this.find();
     if (!el || this.vain.has(el)) return null;
-    this.asked = { ...asked, at: now, shown, el };
+    this.asked = { ...asked, at: now, shown, el, pause: rank(nameOf(el)) === 2 };
     press(this.win, el);
     return 'pressed';
   }

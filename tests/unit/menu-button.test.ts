@@ -10,7 +10,7 @@ it('a button for the menu by its name, and none that leaves the game', () => {
 const game = () => {
   class Event { constructor(readonly type: string) {} }
   const heard: string[] = [], win = { PointerEvent: Event, MouseEvent: Event } as never;
-  const el = { isConnected: true, expanded: 'false', getBoundingClientRect: () => ({ x: 0, y: 0, width: 9, height: 9 }), dispatchEvent: (e: Event) => { heard.push(e.type); }, getAttribute: (n: string) => (n === 'aria-expanded' ? el.expanded : null) };
+  const el = { isConnected: true, expanded: 'false', label: null as string | null, getBoundingClientRect: () => ({ x: 0, y: 0, width: 9, height: 9 }), dispatchEvent: (e: Event) => { heard.push(e.type); }, getAttribute: (n: string) => (n === 'aria-expanded' ? el.expanded : n === 'aria-label' ? el.label : null) };
   const clicks = () => heard.filter((t) => t === 'click').length;
   return { el, clicks, button: new MenuButton(win, () => el as never, () => true) };
 };
@@ -29,6 +29,19 @@ it('nothing comes of the key: the button is pressed, and by the next Y right awa
   expect(run(button, 2000, 3000, () => ({ menu: true, texts: 12 }))).toEqual(['known']);
   expect(button.press()).toBe(true);
   expect(clicks()).toBe(2);
+});
+it('a button that is called a pause, and then says how to go on: the next Y presses it again', () => {
+  for (const [was, now, known] of [['Pause', 'Play', true], ['⏸', '▶', true], ['Pause game', 'Resume', true], ['Пауза', 'Продолжить', true], ['Pause', 'Pause', false], ['Pause', 'Player list', false], ['Menu', 'Play', false]] as const) {
+    const { button, clicks, el } = game();
+    el.label = was;
+    run(button, 0, 1000, () => play, (t) => t);
+    button.sent(1000, play);
+    expect(run(button, 1000, 2000, () => play, (t) => t)).toEqual(['pressed']);
+    el.label = now;
+    expect(run(button, 2000, 6000), was + ' ' + now).toEqual(known ? ['known'] : []);
+    expect(button.press()).toBe(known);
+    expect(clicks()).toBe(known ? 2 : 1);
+  }
 });
 it('a menu that says it is open counts, however small it is', () => {
   const { button, el } = game();
