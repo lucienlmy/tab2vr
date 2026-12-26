@@ -72,8 +72,9 @@ export class CanvasCopies {
   private picture(): HTMLCanvasElement | null {
     if (this.failed || this.busy || !this.draws.length) return null;
     try {
-      const own = this.fit();
-      if (!this.done) this.draw(own.target);
+      const [w, h] = this.size.map((n) => Math.max(1, Math.floor(n))) as [number, number], size = w + 'x' + h, own = this.own ??= this.make();
+      if (!this.done || own.size !== size) this.draw(own.target, own.size === size ? null : [w, h]);
+      own.size = size;
       this.done = true;
       return own.canvas;
     } catch (e) {
@@ -83,27 +84,19 @@ export class CanvasCopies {
     }
   }
 
-  private fit(): NonNullable<CanvasCopies['own']> {
-    const [w, h] = this.size.map((n) => Math.max(1, Math.floor(n))) as [number, number], size = w + 'x' + h;
-    if (!this.own) {
-      const canvas = this.win.document.createElement('canvas'), now = (this.gpu as Targets).getCanvasTarget!();
-      this.own = { canvas, target: new (now.constructor as new (canvas: HTMLCanvasElement) => CanvasTarget)(canvas), size: '' };
-    }
-    if (this.own.size !== size) {
-      this.own.target.setSize(w, h, false);
-      this.own.size = size;
-      this.done = false;
-    }
-    return this.own;
+  private make(): NonNullable<CanvasCopies['own']> {
+    const canvas = this.win.document.createElement('canvas'), now = (this.gpu as Targets).getCanvasTarget!();
+    return { canvas, target: new (now.constructor as new (canvas: HTMLCanvasElement) => CanvasTarget)(canvas), size: '' };
   }
 
-  private draw(target: CanvasTarget): void {
+  private draw(target: CanvasTarget, size: [number, number] | null): void {
     const { renderer: r, gpu, draws } = this, targets = gpu as unknown as Required<Targets>, page = targets.getCanvasTarget();
     const { enabled } = r.xr, { autoClear } = r, output = gpu.getOutputRenderTarget(), previous = r.getRenderTarget(), face = r.getActiveCubeFace(), mip = r.getActiveMipmapLevel();
     this.busy = true;
     r.xr.enabled = false;
     try {
       targets.setCanvasTarget(target);
+      if (size) target.setSize(...size, false); // three.js makes new buffers only for the one that it draws to
       gpu.setOutputRenderTarget(null);
       r.setRenderTarget(null);
       draws.forEach((args, i) => {

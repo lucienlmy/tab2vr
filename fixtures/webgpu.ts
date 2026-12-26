@@ -35,7 +35,7 @@
 //                                       world behind, `false` puts back what was there and goes on
 //   ?loads=stars | nothing              no mesh in its world, only points or nothing at all, until START in its title is pressed
 //   ?icon                               before the world, the page draws a cyan square on a green ground in a corner of its canvas, made small for it, and copies it into
-//                                       a flat canvas (icon); and the canvas as a whole, once drawn, into one as large as the window (whole)
+//                                       a flat canvas (icon), then once more with another size; and the canvas as a whole, once drawn, into one as large as the window (whole)
 //   ?webgl                              WebGPURenderer without WebGPU
 import * as THREE from 'three/webgpu';
 import { Fn, cameraPosition, float, getViewPosition, ivec2, length, mix, modelWorldMatrix, mrt, normalize, output, velocity, pass, positionView, reflector, rtt, screenCoordinate, screenSize, screenUV, texture, uniform, uv, vec2, vec4 } from 'three/tsl';
@@ -325,7 +325,7 @@ const flatCanvas = (id: string, width: number, height: number, style: string): H
   document.body.append(c);
   return c;
 };
-const icon = params.has('icon') ? { scene: new THREE.Scene(), camera: new THREE.OrthographicCamera(-3, 3, 2, -2, 0.1, 10), to: flatCanvas('icon', 48, 32, ''), whole: flatCanvas('whole', innerWidth, innerHeight, 'width:100vw;height:100vh;opacity:0') } : null;
+const icon = params.has('icon') ? { scene: new THREE.Scene(), camera: new THREE.OrthographicCamera(-3, 3, 2, -2, 0.1, 10), to: flatCanvas('icon', 96, 32, ''), whole: flatCanvas('whole', innerWidth, innerHeight, 'width:100vw;height:100vh;opacity:0') } : null;
 if (icon) {
   icon.scene.background = new THREE.Color(0x00ff00);
   const square = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.MeshBasicNodeMaterial({ color: 0x00ffff }));
@@ -373,6 +373,9 @@ function frame(time?: number): void {
     renderer.setSize(96, 64, false);
     renderer.render(small, straight);
     to.getContext('2d')!.drawImage(c, 0, 0, 48, 32, 0, 0, 48, 32); // the left upper quarter
+    renderer.setSize(48, 32, false);
+    renderer.render(small, straight);
+    to.getContext('2d')!.drawImage(c, 48, 0); // and all of it, half as large
     renderer.setSize(innerWidth, innerHeight, false);
     renderer.toneMapping = toneMapping;
     whole.getContext('2d')!.clearRect(0, 0, whole.width, whole.height);

@@ -1024,19 +1024,19 @@ for (const mode of ['raf', 'closed', 'steps', 'window']) {
     const pixels = () => page.evaluate(() => {
       const c = document.querySelector<HTMLCanvasElement>('#icon')!, x = c.getContext('2d')!;
       const kind = (px: number, py: number) => { const [r, g, b, a] = x.getImageData(px, py, 1, 1).data; return !a ? 'empty' : r! < 60 && g! > 180 ? (b! > 180 ? 'cyan' : b! < 60 ? 'green' : 'else') : 'else'; };
-      return [kind(3, 3), kind(28, 28), kind(40, 4), kind(4, 28)].join(' '); // the square is 32 x 32
+      return [kind(3, 3), kind(28, 28), kind(40, 4), kind(4, 28), kind(51, 3), kind(78, 28)].join(' '); // the square is 32 x 32, and then 16 x 16
     });
-    await expect.poll(pixels, 'on the flat page').toBe('cyan cyan green cyan');
+    await expect.poll(pixels, 'on the flat page').toBe('cyan cyan green cyan cyan green');
     await enterVr(page);
-    await page.evaluate(() => { const c = document.querySelector<HTMLCanvasElement>('#icon')!; c.getContext('2d')!.clearRect(0, 0, 48, 32); });
-    await expect.poll(pixels, 'in VR').toBe('cyan cyan green cyan');
+    await page.evaluate(() => { const c = document.querySelector<HTMLCanvasElement>('#icon')!; c.getContext('2d')!.clearRect(0, 0, 96, 32); });
+    await expect.poll(pixels, 'in VR').toBe('cyan cyan green cyan cyan green');
     const whole = () => page.evaluate(() => document.querySelector<HTMLCanvasElement>('#whole')!.getContext('2d')!.getImageData(5, 5, 1, 1).data[3]);
     expect(await whole(), 'the whole picture would hide the world').toBe(0);
     if (mode !== 'window') await expect.poll(async () => { const e = await eyes(page, 'red'); return Math.min(e.left.count, e.right.count); }, 'the world is still there').toBeGreaterThan(100);
     expect((await report(page)).log.filter((l) => /error/i.test(l))).toEqual([]);
     await page.evaluate(() => { window.__tab2vr.exit(); });
     await page.waitForTimeout(800);
-    await expect.poll(pixels, 'and after VR').toBe('cyan cyan green cyan');
+    await expect.poll(pixels, 'and after VR').toBe('cyan cyan green cyan cyan green');
     expect(errors).toEqual([]);
   });
 }
