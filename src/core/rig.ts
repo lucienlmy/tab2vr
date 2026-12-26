@@ -8,6 +8,7 @@ import { cloneCamera, type PerspectiveCamera } from './three';
 const OVER = 0.98;
 /** How long the way back to the page's camera takes at least, ms, and how fast he turns on it at most on average, radians a second. */
 const BACK = 1200, BACK_TURN = 0.9;
+const EASE_MS = 1500; // from a level horizon to one that goes along: over the top of a loop that is most of half a turn
 
 export class Rig {
   /** Camera to render with: three.js replaces it with the stereo pair, relative to its parent (the rig). */
@@ -50,6 +51,10 @@ export class Rig {
   private readonly turned: Quaternion;
   /** Where the body stood when the page drew its world last. */
   private kept: Matrix4 | null = null;
+  /** The horizon has just begun to go along with the page's camera, or no longer does: how the player still stands to where he will. */
+  private easing: { from: Quaternion; at: number } | null = null;
+  private level: boolean | null = null;
+  private readonly faced: Quaternion;
   /** From a world with y up to one with z up. */
   private readonly lying: Quaternion;
 
@@ -64,7 +69,7 @@ export class Rig {
     this.pos = new V(); this.scl = new V(); this.one = new V(1, 1, 1);
     this.center = new V(); this.gone = new V(); this.stood = new V();
     this.quat = new (cam.quaternion.constructor as new () => Quaternion)();
-    this.centerQuat = this.quat.clone(); this.turned = this.quat.clone(); this.lying = this.quat.clone().set(Math.SQRT1_2, 0, 0, Math.SQRT1_2);
+    this.centerQuat = this.quat.clone(); this.turned = this.quat.clone(); this.faced = this.quat.clone(); this.lying = this.quat.clone().set(Math.SQRT1_2, 0, 0, Math.SQRT1_2);
     this.eul = new (cam.rotation.constructor as new () => Euler)();
     this.mat = new M(); this.tmp = new M(); this.recenterInv = new M(); this.head = new M();
   }
@@ -88,6 +93,7 @@ export class Rig {
       this.keepYaw(this.pitch);
       if (!this.pitch && !s.chase && !this.zUp) this.above?.(this.pos, down, { x: -Math.sin(this.eul.y), z: -Math.cos(this.eul.y) }, this.meter, { far: cam.far, layers: cam.layers.mask, ...(cam.fov > 0 && { lens: Math.tan((cam.fov * Math.PI) / 360) / (cam.zoom || 1) }) });
     }
+    this.ease(s.levelHorizon && this.heading === null, performance.now());
     const rest = this.rest(), yaw = this.goneYaw + (this.left?.yaw ?? 0) * rest;
     if (yaw) this.quat.premultiply(this.turned.setFromEuler(this.eul.set(0, yaw, 0, 'YXZ')));
     if (this.left) this.pos.addScaledVector(this.left.by, rest);
@@ -101,6 +107,20 @@ export class Rig {
     this.eye.near = cam.near * Math.min(1, this.meter); // in a bigger world the same things come closer to the eyes
     this.eye.far = s.drawDistance ? Math.min(cam.far, s.drawDistance) : cam.far;
     this.eye.layers.mask = cam.layers.mask;
+  }
+
+  /** The view must not turn over from one frame to the next. It goes along with the page's camera at once, and only the difference is taken away bit by bit. */
+  private ease(level: boolean, now: number): void {
+    const { quat, turned } = this;
+    if (this.heading !== null) { this.level = this.easing = null; return; }
+    if (this.level !== null && level !== this.level) this.easing = { from: quat.clone().invert().multiply(this.faced), at: now };
+    this.level = level;
+    if (this.easing) {
+      const k = (now - this.easing.at) / EASE_MS;
+      if (k >= 1) this.easing = null;
+      else quat.multiply(turned.identity().slerp(this.easing.from, 1 - k * k * (3 - 2 * k)));
+    }
+    this.faced.copy(quat);
   }
 
   /** The player goes his own way from the page's camera: `move` in meters, along the axes of the world; he turns where he stands, not round that camera, or round `about`. */
@@ -196,7 +216,7 @@ export class Rig {
     this.center.copy(this.pos).divideScalar(this.meter);
     this.centerQuat.copy(this.quat);
     this.goBack();
-    this.kept = null;
+    this.kept = this.easing = null;
   }
 
   private keepYaw(pitch = 0): void {

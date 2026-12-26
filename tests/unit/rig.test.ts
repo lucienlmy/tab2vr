@@ -1,5 +1,5 @@
-import { PerspectiveCamera } from 'three';
-import { expect, it } from 'vitest';
+import { PerspectiveCamera, Vector3 } from 'three';
+import { expect, it, vi } from 'vitest';
 import { Rig } from '../../src/core/rig';
 
 const SETTINGS = { levelHorizon: true, up: 0, chase: false, chaseUp: 0, chaseBack: 0, forward: 0, drawDistance: 0 };
@@ -24,4 +24,25 @@ it('just past the top of a loop the front is where it was, and does not turn rou
     rig.follow(cam as never, SETTINGS as never);
     expect(ahead()[1], `at ${a}`).toBeCloseTo(-1, 3);
   }
+});
+
+it('when the horizon begins to go along in a loop, the view turns over smoothly and then is that of the page', () => {
+  const now = vi.spyOn(performance, 'now');
+  try {
+    const cam = new PerspectiveCamera(), rig = new Rig(cam as never), front = new Vector3(), up = new Vector3(), was = [new Vector3(), new Vector3()] as const;
+    const turn = 1.2, step = 1 / 72; // radians and seconds
+    let most = 0, a = 1.2, level = true;
+    for (let k = 0; k < 260; k++, a += turn * step) {
+      now.mockReturnValue(k * step * 1000);
+      if (a > Math.PI / 2 + 0.2) level = false;
+      cam.rotation.set(a, 0, 0); cam.updateMatrixWorld(true);
+      rig.follow(cam as never, { ...SETTINGS, levelHorizon: level } as never);
+      front.setFromMatrixColumn(rig.world, 2); up.setFromMatrixColumn(rig.world, 1);
+      if (k) most = Math.max(most, front.angleTo(was[0]), up.angleTo(was[1]));
+      was[0].copy(front); was[1].copy(up);
+    }
+    expect(most * 180 / Math.PI, 'degrees in a frame').toBeLessThan(4);
+    expect(level).toBe(false);
+    expect(front.angleTo(new Vector3().setFromMatrixColumn(cam.matrixWorld, 2)), 'as the page has it').toBeLessThan(1e-3);
+  } finally { now.mockRestore(); }
 });
