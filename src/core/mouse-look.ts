@@ -95,6 +95,7 @@ function share(hz: number, dt: number): number { return 1 - Math.exp(-2 * Math.P
 const BACK = 1200; // ms
 type Vec3 = readonly [number, number, number];
 const PROBE = 4000; // ms at most, of frames that the page has really drawn
+const PROBE_MORE = 6000; // the same for a page whose camera does turn with the mouse: it may first have to come round to where the player looks
 const PROBE_TURN = 0.15; // radians to each side
 const PROBE_STEP = 70; // ms at least to each side
 const PROBE_SLOW = 600; // at most: cameras may follow the mouse late
@@ -111,6 +112,8 @@ export class Probe {
   private held = 0;
   private side = 1;
   private done = false;
+  /** The page's camera has turned since it is asked to. */
+  private follows = false;
   private start: { yaw: number; pos: Vec3 } | null = null;
   private before: Vec3 | null = null;
   /** the fastest the camera has gone to this side, units a ms */
@@ -125,7 +128,7 @@ export class Probe {
     const dt = Math.min(PROBE_FRAME, now - (this.last ?? now));
     this.last = now;
     if (this.done) return null;
-    if (sure || (this.t += dt) > PROBE) { this.done = true; this.rests = null; this.onDone?.(sure, Math.round(this.t)); return null; }
+    if (sure || (this.t += dt) > (this.follows ? PROBE_MORE : PROBE)) { this.done = true; this.rests = null; this.onDone?.(sure, Math.round(this.t)); return null; }
     if (this.rests || !this.start) { // it has been looked at: to the other side
       if (this.start) this.side = -this.side;
       this.start = { yaw, pos }; this.before = pos; this.held = this.fastest = 0; this.rests = false;
@@ -143,6 +146,7 @@ export class Probe {
     if (!before || !dt) return false;
     const speed = far(pos, before) / dt, turned = Math.abs(wrap(yaw - start!.yaw));
     this.fastest = Math.max(this.fastest, speed);
+    this.follows ||= turned > PROBE_TURN * 0.8;
     return turned > PROBE_TURN * 0.8 && (far(pos, start!.pos) < turned * 0.1 || speed <= this.fastest * 0.25);
   }
 }

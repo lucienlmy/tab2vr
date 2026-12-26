@@ -238,6 +238,13 @@ describe('Probe', () => {
     for (let t = 3900; t < 4100; t += 50) slow.poll(false, 0, t, 0, [0, 0, 0]);
     expect(slow.poll(false, 0, 4100, 0, [0, 0, 0])).toBeNull();
   });
+  it('gives a page whose camera turns more time than one that does not answer the mouse', () => {
+    const p = new Probe();
+    const at = (t: number) => p.poll(false, 0, t, Math.max(0, 1.4 - t / 2000), [0, 0, 0]);
+    for (let t = 0; t < 5900; t += 50) expect(at(t), `${t} ms`).not.toBeNull();
+    for (let t = 5900; t < 6100; t += 50) at(t);
+    expect(at(6100), 'but not for ever').toBeNull();
+  });
 
   /** A page that reads a gamepad and has caught the mouse; its camera hangs `radius` behind what it goes round, and may come after late. */
   const played = ({ fps = 72, radius = 4, halt = 0, late = 0, slow = 0 }) => {
