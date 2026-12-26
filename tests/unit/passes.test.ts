@@ -54,7 +54,17 @@ describe('SceneSelector', () => {
     const s = new SceneSelector<object>();
     s.seen(a, 0, null);
     expect(s.seen(b, 400, null)).toBe(false);
-    expect(s.seen(b, 600, null)).toBe(true);
+    s.seen(b, 600, null);
+    expect(s.seen(b, 660, null)).toBe(true);
+  });
+  it('a page that stops for long between its world and the hands drawn over it has not left the world', () => {
+    const s = new SceneSelector<object>();
+    s.seen(a, 0, 1_600_000);
+    for (let t = 16; t < 9000; t += 900) {
+      expect(s.seen(a, t, null)).toBe(true);
+      expect(s.seen(b, t + 860, null), 'the hands, late').toBe(false);
+      expect(s.main).toBe(a);
+    }
   });
   it('switches to a much heavier scene (first one was a skybox), but not in VR', () => {
     const run = (weight: number | null) => {

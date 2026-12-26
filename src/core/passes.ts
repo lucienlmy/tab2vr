@@ -49,6 +49,7 @@ export function isViewSizedIn(target: PassTarget | null, picture: { width: numbe
 }
 
 const STALE_MS = 500;      // the main scene (or its camera) hasn't been drawn for this long → another one takes over
+const MISSED_MS = 50;      // … and is not there in the frames after that: a page that stops in the middle of a frame has drawn the rest late, not left its world
 const TAKEOVER_FRAMES = 30; // a clearly heavier scene takes over after this many draws in a row
 
 /**
@@ -108,6 +109,8 @@ export class SceneSelector<S extends object> {
   private shown = false;
   private next: S | null = null;
   private nextSince = 0;
+  /** When something else was first drawn after the main scene had been gone for long. */
+  private missedSince: number | null = null;
   private readonly weights = new WeakMap<S, number>();
 
   /**
@@ -121,14 +124,14 @@ export class SceneSelector<S extends object> {
     if (scene === this.main) {
       this.lastSeen = now;
       this.shown ||= shown;
-      this.next = null;
+      this.next = this.missedSince = null;
       if (weight !== null) this.mainWeight = weight;
       return true;
     }
     const known = weight ?? this.weights.get(scene);
     if (!this.main || (shown && !this.shown && (known === undefined || known * 2 >= this.mainWeight))) return this.take(scene, now, known ?? 0, shown);
     if (now - this.lastSeen > STALE_MS) {
-      if (shown || !this.shown) return this.take(scene, now, weight ?? 0, shown);
+      if (shown || !this.shown) return now - (this.missedSince ??= now) > MISSED_MS && this.take(scene, now, weight ?? 0, shown);
       if (this.next !== scene) { this.next = scene; this.nextSince = now; }
       return now - this.nextSince > STALE_MS && this.take(scene, now, weight ?? 0, shown);
     }
@@ -141,10 +144,10 @@ export class SceneSelector<S extends object> {
   }
 
   /** The page has drawn its picture, and does not say from which scene: it is still the same one. */
-  stays(now: number): void { this.lastSeen = now; this.next = null; }
+  stays(now: number): void { this.lastSeen = now; this.next = this.missedSince = null; }
 
   private take(scene: S, now: number, weight: number, shown: boolean): true {
-    this.main = scene; this.lastSeen = now; this.mainWeight = weight; this.shown = shown; this.rival = this.next = null;
+    this.main = scene; this.lastSeen = now; this.mainWeight = weight; this.shown = shown; this.rival = this.next = this.missedSince = null;
     return true;
   }
 }
