@@ -971,14 +971,20 @@ export function guessMenu(win: Window & typeof globalThis, l: Layout): boolean |
 
 /**
  * What the player has picked in the world, not in a list: the page moves the mark to where the thing is seen, in a layer that itself leaves the mouse to
- * the game. It may well be in the middle of the window, while the game goes on.
+ * the game. It may well be in the middle of the window, while the game goes on. What hangs on a small mark belongs to it: "Dock", under a station's name.
  */
 function isMark(el: Element, win: Window & typeof globalThis): boolean {
-  const layer = el.parentElement;
-  if (!layer || !(el instanceof win.HTMLElement) || !movedLabel(el, win)) return false;
-  const { width, height } = layer.getBoundingClientRect();
-  return !width || !height || win.getComputedStyle(layer).pointerEvents === 'none';
+  for (let e: Element | null = el; e?.parentElement; e = e.parentElement) {
+    if (!(e instanceof win.HTMLElement) || !movedLabel(e, win)) continue;
+    const { width, height } = e.parentElement!.getBoundingClientRect();
+    if (width && height && win.getComputedStyle(e.parentElement!).pointerEvents !== 'none') continue;
+    if (e === el) return true;
+    const r = e.getBoundingClientRect(), most = win.innerHeight * MARK;
+    return r.width < most && r.height < most;
+  }
+  return false;
 }
+const MARK = 0.1; // of the window's height: a panel that the page has moved has its list in it
 
 const SIDES = [[0.3, [1, 4, 6]], [0.7, [3, 5, 8]]] as const; // of POINTS
 /**

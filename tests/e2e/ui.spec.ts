@@ -371,6 +371,18 @@ test('a mark on a thing of the world is no menu, also when it is picked and stra
     await page.waitForTimeout(600);
     expect(await screen(page)).toMatchObject({ state: 'hud' });
   }
+  // What hangs on it as well: it says what can be done there, and one of that is picked. A panel that the page has moved has a list in it.
+  const hang = (size: number) => page.evaluate(([size, x, y]) => {
+    document.getElementById('marks')?.remove();
+    document.body.insertAdjacentHTML('beforeend', `<div id="marks" style="position:fixed;inset:0;z-index:1000;color:#fff;pointer-events:none"><div style="position:absolute;left:0;top:0;width:${size}px;height:${size}px;transform:translate(${x}px,${y}px)"><button class="selected" style="position:absolute;left:10px;top:10px;pointer-events:auto;cursor:pointer">Dock</button></div></div>`);
+  }, [size, ...places[0]] as const);
+  await hang(34);
+  await expect.poll(async () => (await screen(page)).texts).toBe(1);
+  await page.waitForTimeout(600);
+  expect(await screen(page)).toMatchObject({ state: 'hud' });
+  await hang(height * 0.3);
+  await expect.poll(() => screen(page)).toMatchObject({ state: 'menu' });
+  await page.evaluate(() => document.getElementById('marks')!.remove());
   await show('right:0;bottom:0', ...places[0]);
   await expect.poll(() => screen(page)).toMatchObject({ state: 'menu' });
   expect(await errors(page)).toEqual([]);
