@@ -2370,10 +2370,10 @@ export class Tab2VR {
     } catch (e) { this.hudFailed = true; this.log.error('the page\'s drawn HUD', e); }
   }
 
-  /** The dot of a hand that picks things out in the world, and where its ray begins. */
+  /** The dot of a hand that picks things out in the world, and where its ray begins: none on a page that has not looked for anything there, a world only to be seen. */
   private handPoint(world: Rig['world'], x: number, y: number): WorldPoint {
     const { rig, rays: { right } } = this, m = rig?.world.elements, o = right?.origin.map((v) => v * rig!.meter);
-    const hand = m && o ? [0, 1, 2].map((i) => m[i]! * o[0]! + m[4 + i]! * o[1]! + m[8 + i]! * o[2]! + m[12 + i]!) as [number, number, number] : null;
+    const hand = m && o && this.pick.known ? [0, 1, 2].map((i) => m[i]! * o[0]! + m[4 + i]! * o[1]! + m[8 + i]! * o[2]! + m[12 + i]!) as [number, number, number] : null;
     return { x, y, hand, far: this.above?.along(world.elements), takes: this.pick.takes, pressed: this.keys.holds('Button0') };
   }
 
