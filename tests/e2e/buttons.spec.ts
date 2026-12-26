@@ -234,3 +234,25 @@ test('a page that draws what the buttons of the gamepad do: the letter of a butt
   await enterVr(page);
   await expect.poll(async () => (await buttons(page)).rows.join().toUpperCase(), { timeout: 15000 }).toContain('RIGHT LOWER HANDBRAKE');
 });
+
+test('hints of a car do not stay on the buttons once the hero has got out of it, and come back with him', async ({ page }) => {
+  await page.route(/\/\?/, async (route) => {
+    const r = await route.fetch(), row = (...h: string[][]) => h.map(([k, does]) => `<span style="margin:0 12px"><b>${k}</b>${does}</span>`).join('');
+    const car = row(['RT', 'GAS'], ['LT', 'BRAKE'], ['RB', 'FIRE'], ['A', 'HANDBRAKE'], ['Y', 'GET OUT']), foot = row(['RT', 'PUNCH'], ['RB', 'FIRE'], ['A', 'JUMP'], ['X', 'RELOAD'], ['Y', 'GET IN']);
+    await route.fulfill({ response: r, body: await r.text() + `<div id="row" style="position:fixed;left:200px;bottom:60px;z-index:1000;color:#fff;font:20px sans-serif">${car}</div><script>window.pad = { gamepad: { jump: 0, melee: 1, reload: 2, swap: 3, aim: 6, fire: 7, crouch: 11 } };
+      window.sit = (yes) => { document.querySelector('#row').innerHTML = yes ? '${car}' : '${foot}'; }; setInterval(() => navigator.getGamepads(), 8)</script>` });
+  });
+  await page.addInitScript({ path: 'dist/test/emulator.js' });
+  await page.addInitScript({ path: 'dist/tab2vr.user.js' });
+  await page.goto('/?mode=raf');
+  await expect.poll(() => frames(page)).toBeGreaterThan(5);
+  await enterVr(page);
+  const rows = async () => (await buttons(page)).rows.join().toUpperCase(), sit = (yes: boolean) => page.evaluate((y) => (window as unknown as { sit(y: boolean): void }).sit(y), yes);
+  await expect.poll(rows, { timeout: 15000 }).toContain('LEFT TRIGGER BRAKE');
+  await sit(false);
+  await expect.poll(rows, { timeout: 15000 }).toContain('LEFT TRIGGER AIM');
+  expect(await rows()).toContain('GET IN');
+  expect(await rows()).not.toContain('BRAKE');
+  await sit(true);
+  await expect.poll(rows, { timeout: 15000 }).toContain('LEFT TRIGGER BRAKE');
+});

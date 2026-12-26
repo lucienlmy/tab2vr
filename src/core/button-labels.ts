@@ -202,6 +202,11 @@ export const besides = (n: Node, sign: string): string => n.nodeType === 3 ? ((n
 export class PadNames {
   private readonly shown = new Map<string, string>();
   private table: Said['pad'] = {};
+  /** Buttons that the hints named during play, and of them those that the hints leave out now: he has left the car, and BRAKE with it. */
+  private readonly hinted = new Set<string>();
+  private readonly gone = new Set<string>();
+  /** What the page has said of a button; what its hints said and say no more gives way to what its scripts have for the button. */
+  private saidOf(id: string): string | undefined { return this.gone.has(id) && this.table[Number(id)] ? undefined : this.shown.get(id); }
   /** The button that stands for a key. */
   buttonOf(code: string): number | null { const b = Object.keys(this.table).find((k) => this.table[Number(k)]!.code === code); return b === undefined ? null : Number(b); }
   get known(): boolean { return this.shown.size > 0 || Object.keys(this.table).length > 0; }
@@ -241,12 +246,12 @@ export class PadNames {
 
   /** What a button is for, whatever the page calls it at this moment. */
   actOf(button: number, words: KeyWords): Act | undefined {
-    const { code, name } = this.table[button] ?? {}, shown = this.shown.get(String(button));
+    const { code, name } = this.table[button] ?? {}, shown = this.saidOf(String(button));
     return (code && words.actOf(code)) || (shown && actIn(shown)) || (name && actIn(name)) || (code === 'Space' ? 'jump' : undefined);
   }
 
   of(button: number, held: boolean, words: KeyWords): { icon: string; text: string; now?: boolean } | null {
-    const shown = this.shown.get(button + (held ? 'h' : '')), { code, name } = (held ? undefined : this.table[button]) ?? {};
+    const shown = this.saidOf(button + (held ? 'h' : '')), { code, name } = (held ? undefined : this.table[button]) ?? {};
     const said = this.now.get(button + (held ? 'h' : ''));
     if (said) { const [icon, text] = named(actIn(said), said); return { icon, text, now: true }; }
     if (code && words.now.has(code)) return nameOf(words, code, undefined);
@@ -331,11 +336,14 @@ export class PadNames {
       if (text !== was) { this.spots.set(el, text); moved = true; }
     }
     if (!moved) return false;
-    const before = [...this.now].join();
+    const before = [...this.now, ...this.gone].join();
     this.now.clear();
     this.live.clear();
     for (const el of this.spots.keys()) if (seen(el)) for (const { id, what, own } of this.find(el)) if (seen(own)) { this.live.set(id, what); if (this.shown.has(id) && this.shown.get(id) !== what) this.now.set(id, what); }
-    return [...this.now].join() !== before;
+    this.gone.clear();
+    // One hint that comes and goes says nothing of the others: only a row of them does.
+    if (this.live.size >= 3) { for (const id of this.hinted) if (!this.live.has(id)) this.gone.add(id); for (const id of this.live.keys()) this.hinted.add(id); }
+    return [...this.now, ...this.gone].join() !== before;
   }
 
   private find(root: Element): Array<{ id: string; what: string; sure: boolean; own: Element }> {

@@ -686,6 +686,8 @@ export function labelFrom(does: string): string {
     // What is cut off must not leave a word that waits for the next one: "Moves manta's", "Sing to invite".
     out = out.replace(/(?<=\S)\s+\S+['’]s$/u, '').replace(/(?<!(?:^|\s)(?:go|back|return|switch|change|jump))\s+to\s+\p{L}+$/iu, '');
   }
+  // "Get in", "Zoom in", "Log on" are whole; "Talk to" and "Look at" wait for a word.
+  if (/^(?:get|hop|step|climb|log|sign|zoom|lean|turn|switch|strap|go|come) (?:in|on)$/i.test(out)) return out[0]!.toUpperCase() + out.slice(1);
   return out && out[0]!.toUpperCase() + out.slice(1).replace(/(?:\s(?:the|an?|to|on|in|of|and|or|your|this|from|with|for|at|by))+$/i, '');
 }
 

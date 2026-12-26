@@ -503,6 +503,7 @@ it('a name that is cut short leaves no word that waits for the next one', () => 
   expect(labelFrom('moves the manta’s shelf')).toBe('Moves manta’s shelf');
   expect(labelFrom('moves the manta’s wide shelf')).toBe('Moves');
   expect(labelFrom('Sing to invite your companions')).toBe('Sing');
+  expect(['GET IN', 'Zoom in', 'Talk to', 'Get in the car that waits outside'].map(labelFrom)).toEqual(['GET IN', 'Zoom in', 'Talk', 'Get in the car']);
   expect(labelFrom('Go to garage and sell the car')).toBe('Go to garage');
   expect(labelFrom('Show or hide this long guide')).toBe('Show or hide');
   expect(labelFrom('Flare and hold still')).toBe('Flare and hold still');
