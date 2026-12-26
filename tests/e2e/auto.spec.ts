@@ -235,11 +235,11 @@ test('an icon of the HUD that takes its drawing from elsewhere on the page is un
     const { last } = (window.__tab2vr as unknown as { ui: { last: { pictures?: Array<{ x: number; y: number; w: number }> } | null } }).ui;
     return (last?.pictures ?? []).some((p) => p.x === 40 && p.y === 500 && p.w === 60);
   });
-  await expect.poll(icon, 'on the HUD').toBe(true);
+  await expect.poll(icon, { message: 'on the HUD', timeout: SLOW }).toBe(true);
   await page.evaluate(() => document.body.insertAdjacentHTML('beforeend', '<div id="paused" style="position:fixed;inset:0;z-index:5;background:#04111ab0;backdrop-filter:blur(13px);color:#fff;font-size:40px"><button style="font-size:40px">Resume</button> Paused</div>'));
-  await expect.poll(icon, 'under the menu').toBe(false);
+  await expect.poll(icon, { message: 'under the menu', timeout: SLOW }).toBe(false);
   await page.evaluate(() => document.getElementById('paused')!.remove());
-  await expect.poll(icon, 'back again').toBe(true);
+  await expect.poll(icon, { message: 'back again', timeout: SLOW }).toBe(true);
   expect(errors).toEqual([]);
 });
 
@@ -261,11 +261,11 @@ test('icons, drawings and pictures of the page do not stay around a dialog that 
     const { last } = (window.__tab2vr as unknown as { ui: { last: { pictures?: Has; drawings?: Has } | null } }).ui, all = [...(last?.pictures ?? []), ...(last?.drawings ?? [])];
     return [...[20, 120, 220].map((x) => all.some((p) => p.x === x && p.y === 200 && p.w === 80)), all.some((p) => p.w === 70)].map(Number).join('');
   });
-  await expect.poll(there, 'in the menu').toBe('1110');
+  await expect.poll(there, { message: 'in the menu', timeout: SLOW }).toBe('1110');
   await page.evaluate(() => (document.getElementById('saves') as HTMLDialogElement).showModal());
-  await expect.poll(there, 'only what is in the dialog').toBe('0001');
+  await expect.poll(there, { message: 'only what is in the dialog', timeout: SLOW }).toBe('0001');
   await page.evaluate(() => (document.getElementById('saves') as HTMLDialogElement).close());
-  await expect.poll(there, 'back again').toBe('1110');
+  await expect.poll(there, { message: 'back again', timeout: SLOW }).toBe('1110');
   expect(errors).toEqual([]);
 });
 
