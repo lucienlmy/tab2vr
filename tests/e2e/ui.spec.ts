@@ -270,7 +270,7 @@ test('buttons far apart at one edge are a HUD, the same ones close together are 
   await enterVrByKey(page);
   const show = (tops: number[]) => page.evaluate((tops) => {
     document.getElementById('news')?.remove();
-    document.body.insertAdjacentHTML('beforeend', `<div id="news">${['A call for help', 'Fly 3 rings', 'Explorer, shield 100%'].map((n, i) => `<button style="position:fixed;left:40px;top:${tops[i]}%;width:20%;height:14%;padding:0">${n}</button>`).join('')}</div>`);
+    document.body.insertAdjacentHTML('beforeend', `<div id="news">${['A call for help', 'Fly 3 rings', 'Explorer, shield 100%'].map((n, i) => `<button style="position:fixed;z-index:1000;left:40px;top:${tops[i]}%;width:20%;height:14%;padding:0">${n}</button>`).join('')}</div>`);
   }, tops);
   await show([12, 28, 78]);
   await page.waitForTimeout(600);
