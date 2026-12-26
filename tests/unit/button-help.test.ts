@@ -7,7 +7,7 @@ import { CardWatch, Ring } from '../../src/core/hand-cards';
 import { VirtualGamepad } from '../../src/core/input';
 import { keysNamed, onlyThese } from '../../src/core/page-source';
 import { KeyWords, padStrip } from '../../src/core/key-words';
-import { codedIn, dottedIn, flipsIn, flyKeyIn, hintedIn, OwnEnglish, hintsIn, linedIn, menuIn, movesIn, padIn, pairsIn, pauseKeyIn, readSources, readsIn, spelledIn, toldIn, unpackedIn, wheelIn, colonsIn } from '../../src/core/page-source';
+import { listedIn, codedIn, dottedIn, flipsIn, flyKeyIn, hintedIn, OwnEnglish, hintsIn, linedIn, menuIn, movesIn, padIn, pairsIn, pauseKeyIn, readSources, readsIn, spelledIn, toldIn, unpackedIn, wheelIn, colonsIn } from '../../src/core/page-source';
 
 const LIST = "x=[['Move','W A S D'],['Sprint','SHIFT'],['Aim / discharge','RMB / LMB'],['Evade','SPACE'],['Recharge','R'],['Interact','E'],['Pulse','Q'],['Seal suit','H'],['Headlamp','F'],['Locate target','TAB'],['Free look','ALT'],['Hide HUD','V'],['Pause','ESC / P']]";
 const PAD = 'a={gamepad:{Space:0,evade:1,reloadOrSwap:2,KeyV:3,KeyQ:4,KeyE:5,aim:6,fire:7,ShiftLeft:10,KeyC:11,KeyG:13}}';
@@ -721,4 +721,21 @@ it('names that are only numbered through are no buttons', () => {
   expect(padIn('X=D(`ZANIM`,{IDLE:0,WALK:1,RUN:2,ATTACK:3,SPECIAL:4,AIRBORNE:5,STAGGER:6,DEAD:7,EAT:8,FROZEN:9,STUMBLE:10,RISE:11,FEED:12,SCRAMBLE:13,CLIMB:14,THROW:15,SIT:16,FLOORED:17})')).toEqual({});
   expect(padIn('Gl={1:`GrabMethod`,2:`GrabJudo`,3:`GrabMute`,4:`GrabStalefish`,5:`GrabIndy`,6:`GrabCrossbone`,7:`GrabNose`,8:`GrabTail`,9:`GrabTuckKnee`,10:`GrabMelon`}')).toEqual({});
   expect(Object.keys(padIn('b={brake:0,boost:1,drift:2,recover:3,item:4,lookBack:5,reverse:6,accelerate:7,camera:8}')).length).toBe(9);
+});
+
+it('a list of buttons that stands apart from where the page reads the gamepad', () => {
+  const far = 'function o(e){return e*2}'.repeat(40);
+  const race = 'r={1:"reset",3:"camera",9:"pause",5:"shiftUp",4:"shiftDown"};' + far + 'let e=[...navigator.getGamepads?.()??[]].find(e=>e);e.buttons.forEach((e,t)=>{let a=r[t];e.pressed&&a&&this.emit(a)});let i=e.buttons[7]?.value??0,o=e.buttons[6]?.value??0,n=e.buttons[0]?.pressed||e.buttons[2]?.pressed?1:0;return{throttle:i,brake:o,handbrake:n}';
+  expect(listedIn(race)).toEqual({ 0: { name: 'handbrake' }, 1: { name: 'reset' }, 3: { name: 'camera' }, 4: { name: 'shift down' }, 5: { name: 'shift up' }, 6: { name: 'brake' }, 7: { name: 'throttle' }, 9: { name: 'pause' } });
+  expect(listedIn('ly=[[2,`KeyE`],[1,`KeyF`],[0,`KeyR`],[9,`Pause`]];' + far + 'for(let[e,t]of ly){let r=!!n.buttons[e]?.pressed}')).toEqual({ 0: { code: 'KeyR' }, 1: { code: 'KeyF' }, 2: { code: 'KeyE' }, 9: { name: 'pause' } });
+  // the first list is for a menu
+  expect(listedIn('i=n.buttons.map((l,d)=>s(d));const u={0:"Enter",1:"Escape",2:"x",3:"c"};for(const[p,m]of Object.entries(u))r(+p)&&k(m);const d={0:"e",2:"h",12:"i"};for(const[h,u]of Object.entries(d))r(+h)&&k(u)')).toEqual({ 0: { code: 'KeyE' }, 2: { code: 'KeyH' }, 12: { code: 'KeyI' } });
+  // nobody asks a gamepad with it
+  expect(listedIn('r={1:"reset",3:"camera",9:"pause"};' + far + 'levels.forEach((e,t)=>go(r[t]))')).toEqual({});
+});
+
+it('a button that calls out the name of what it does', () => {
+  const pad = readsIn("const gp=navigator.getGamepads()[0];const b=i=>gp.buttons[i]?.value||0;if(b(7)>.04){th=Math.max(th,b(7))}if(b(6)>.04){br=Math.max(br,b(6))}edge(14,()=>{this.tap=-1});edge(3,()=>this.acts.push('mode'));edge(11,()=>this.acts.push('view'));edge(9,()=>this.acts.push('pause'));edge(8,()=>this.acts.push('restart'));edge(2,()=>this.acts.push('flash'))");
+  expect(pad).toMatchObject({ 6: { name: 'brake' }, 7: { name: 'gas' }, 8: { name: 'restart' }, 9: { name: 'pause' }, 11: { name: 'view' }, 14: { name: 'd-pad left' } });
+  expect(pad[12]).toBeUndefined();
 });

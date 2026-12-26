@@ -155,7 +155,7 @@ export function choicesOf(s: State): Choice[] {
     for (const b of [12, 15, 13, 14, 8]) {
       if (pad.asked.has(b) || ((b === 14 || b === 15) && pad.sideways)) continue; // on the left stick
       const said = pad.of(b, false, words);
-      if (said || !pad.known) (said ? out : maybe).push({ button: b, icon: said?.icon ?? ({ 12: '⬆️', 13: '⬇️', 14: '⬅️', 15: '➡️', 8: '⏏️' } as Record<number, string>)[b]!, text: said?.text ?? ({ 12: 'D-pad up', 13: 'D-pad down', 14: 'D-pad left', 15: 'D-pad right', 8: 'Select' } as Record<number, string>)[b]! });
+      if (said || !pad.known || pad.stands(b)) (said && !/^(?:d-pad \w+|select)$/i.test(said.text) ? out : maybe).push({ button: b, icon: said?.icon ?? ({ 12: '⬆️', 13: '⬇️', 14: '⬅️', 15: '➡️', 8: '⏏️' } as Record<number, string>)[b]!, text: said?.text ?? ({ 12: 'D-pad up', 13: 'D-pad down', 14: 'D-pad left', 15: 'D-pad right', 8: 'Select' } as Record<number, string>)[b]! });
     }
     for (const c of pad.codes) there.add(c);
   }
@@ -224,6 +224,8 @@ export class PadNames {
   /** The button that stands for a key. */
   buttonOf(code: string): number | null { const b = Object.keys(this.table).find((k) => this.table[Number(k)]!.code === code); return b === undefined ? null : Number(b); }
   get known(): boolean { return this.shown.size > 0 || Object.keys(this.table).length > 0; }
+  /** It stands for a key, and nobody has said what that does. */
+  stands(button: number): boolean { return !!this.table[button]?.code; }
   /** Keys that some button of the gamepad stands for. */
   get codes(): string[] { return Object.values(this.table).flatMap((p) => p.code ?? []); }
 

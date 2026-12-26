@@ -530,7 +530,17 @@ function askedIn(near: string): Array<[button: number, name: string]> {
   for (const [, all, more, name] of near.matchAll(new RegExp(`\\bif\\s*\\(\\s*(${one})((?:\\s*&&[^;{}()&|]{1,40}){0,3})\\)\\s*(?:[\\w$]+\\.)*([A-Za-z]\\w{2,24})\\(`, 'g'))) if (!/[^!]==/.test(more!)) out.push([numbers(all!)[0]!, name!]);
   return out;
 }
-const PEDALS: Record<string, string> = { up: 'gas', thr: 'gas', down: 'brake', brk: 'brake' };
+/** `edge(9, () => this.acts.push("pause"))` and `i === 9 ? this.raise("pause") : …`: what the page calls the thing, said out loud. */
+const SENDS = /(?:\b\w{1,12}\(\s*(\d{1,2})\s*,\s*(?:\(\w{0,8}\)|\w{1,8})\s*=>\s*|(?<![\w$.])\w{1,3}\s*===?\s*(\d{1,2})\s*(?:\?|&&)\s*)\(?(?:[\w$]+\.)*[\w$]+\(\s*(["'`])([A-Za-z]\w{2,24})\3\s*\)/g;
+/** `t = Math.max(t, pad.buttons[7]?.value ?? 0); … { throttle: t }` */
+const MOST_OF = /(?<![\w$.])([\w$]{1,3})\s*=\s*Math\.max\(\s*\1\s*,\s*[\w$.]*\bbuttons(?:\?\.)?\[(\d{1,2})\]/g;
+const PEDALS: Record<string, string> = { th: 'gas', br: 'brake', up: 'gas', thr: 'gas', down: 'brake', brk: 'brake' };
+/** The buttons that a headset has not got, where the page asks for one of them without a word for what it does: they stay within reach under their own names. */
+const LACKED: Record<number, string> = { 8: 'select', 12: 'd-pad up', 13: 'd-pad down', 14: 'd-pad left', 15: 'd-pad right' };
+function lacksIn(near: string, pad: Said['pad']): Said['pad'] {
+  for (const [b, name] of Object.entries(LACKED)) if (!pad[Number(b)] && new RegExp(`(?:\\b\\w{1,12}\\(\\s*|\\bbuttons(?:\\?\\.)?\\[)${b}\\s*[,)\\]]|\\b\\w{1,3}\\s*===?\\s*${b}\\b`).test(near)) pad[Number(b)] = { name };
+  return pad;
+}
 /** `if (press(3)) recover(); gas = b(7)`: what a page that names nothing does with the buttons, right where it reads them. */
 export function readsIn(source: string): Said['pad'] {
   if (!source.includes('getGamepads')) return {};
@@ -556,15 +566,51 @@ export function readsIn(source: string): Said['pad'] {
     for (const [, name, all] of near.matchAll(EITHER)) for (const [, button] of all!.matchAll(/\((\d+)\)/g)) put(Number(button), name!);
     for (const [button, name] of askedIn(near)) { put(button, name); if (name.length > 3 && pad[button]?.name === spoken(name)) listed.add(String(button)); }
     const held = new Map([...near.matchAll(SMALL)].map(([, short, button]) => [short!, Number(button)]));
+    for (const [, short, button] of near.matchAll(MOST_OF)) held.set(short!, Number(button));
     for (const [, name, short] of near.matchAll(WHOLE)) if (held.has(short!)) put(held.get(short!)!, name!);
+    if (near.includes('buttons')) for (const [, a, b, , name] of text.slice(at, at + 3000).matchAll(SENDS)) { listed.add((a ?? b)!); put(Number(a ?? b), name!); }
     const few = FEW.exec(text.slice(Math.max(0, at - 300), at))?.[0] ?? '';
     if (/\b9\s*:\s*["'`]pause/.test(few)) for (const [, button, name] of few.matchAll(/(\d{1,2})\s*:\s*["'`](\w+)/g)) { listed.add(button!); put(Number(button), name!); }
     const all = Object.entries(pad), sure = all.filter(([, p]) => !/^(?:other|none|move)$/.test(actOf(p.name!)));
     // Names that nobody can read are left out: of short ones there are too many.
-    if (sure.length >= 4) return Object.fromEntries(sure.concat(all.filter((p) => !sure.includes(p) && (listed.has(p[0]) || p[1].name!.includes(' ')))));
+    if (sure.length >= 4) return lacksIn(text.slice(at, at + 3000), Object.fromEntries(sure.concat(all.filter((p) => !sure.includes(p) && (listed.has(p[0]) || p[1].name!.includes(' '))))));
+    if (listed.size >= 4 && sure.length >= 2) return lacksIn(text.slice(at, at + 3000), Object.fromEntries(sure.concat(all.filter((p) => !sure.includes(p) && listed.has(p[0])))));
     if (7 in lever) return lever; // enough to go by, also alone
+    if (/^(?:gas|throttle)$/.test(pad[7]?.name ?? '') && pad[6]?.name === 'brake') return lacksIn(near, { 6: pad[6], 7: pad[7]! }); // so are the two pedals
   }
   return lettersIn(text);
+}
+
+/** `k={1:"reset",3:"camera",9:"pause"}; … pad.buttons.forEach((b, i) => { const does = k[i]; … })`, or `k=[[2,"KeyE"],[9,"Pause"]]; for (const [b, key] of k) … pad.buttons[b]`:
+ * the list stands somewhere above, and where the page reads the gamepad it is only looked into. */
+const LIST = /(?<![\w$.])([\w$]{1,24})\s*=\s*(\{(?:\s*\d{1,2}\s*:\s*(["'`])[A-Za-z]\w{0,24}\3\s*,?){3,17}\s*\}|\[(?:\s*\[\s*\d{1,2}\s*,\s*(["'`])[A-Za-z]\w{0,24}\4\s*\]\s*,?){3,17}\s*\])/g;
+const LOOKS = /\.buttons(?:\?\.)?(?:\[|\.(?:forEach|map|flatMap|some|entries|length)\b)/g, FAR = 4000, CLOSE = 900; // letters
+const ON_PEDAL = /(?<![\w$])([A-Za-z]\w{2,24})\s*[:=](?!=)\s*[^,;{}]{0,40}?\bbuttons(?:\?\.)?\[(\d{1,2})\]/g;
+/** `i = pad.buttons[7]?.value ?? 0, n = pad.buttons[0]?.pressed || pad.buttons[2]?.pressed ? 1 : 0; return { throttle: i, handbrake: n }` */
+const SHORTLY = /(?<![\w$.])([\w$]{1,3})\s*=\s*[\w$.]*\bbuttons(?:\?\.)?\[(\d{1,2})\][^,;{}]{0,60}(?=[,;}])/g;
+export function listedIn(text: string): Said['pad'] {
+  for (const { 1: name, 2: list, index } of text.matchAll(LIST)) {
+    const word = name!.replace(/\$/g, '\\$'), from = index + name!.length + list!.length, after = text.slice(from, from + FAR);
+    const use = new RegExp(`(?<![\\w$.])${word}\\[(?!["'\`\\d])|\\bof ${word}(?![\\w$])|\\bentries\\(${word}\\)`).exec(after)?.index;
+    if (use === undefined) continue;
+    const start = Math.max(0, from + use - 2 * CLOSE), near = text.slice(start, from + use + CLOSE);
+    if (![...near.matchAll(LOOKS)].length) continue;
+    const pad: Said['pad'] = {};
+    let twice = false;
+    for (const m of list!.matchAll(/(\d{1,2})\s*[:,]\s*(["'`])(\w+)\2/g)) {
+      const b = Number(m[1]), says = m[3]!;
+      if (b > 17 || pad[b]) { twice = true; break; }
+      pad[b] = CODE.test(says) ? { code: says } : says.length === 1 ? { code: 'Key' + says.toUpperCase() } : { name: SHORT[spoken(says)] ?? spoken(says) };
+    }
+    // Enter on A and Escape on B is how one goes about a menu, not the game.
+    if (twice || (pad[0]?.code === 'Enter' && pad[1]?.code === 'Escape')) continue;
+    const known = Object.values(pad).filter((p) => p.code || !/^(?:other|none|move)$/.test(actOf(p.name!)));
+    if (known.length < 3) continue;
+    const held = new Map([...near.matchAll(SHORTLY)].map(([, short, b]) => [short!, b!])), told = [...near.matchAll(WHOLE)].flatMap(([, does, short]) => (held.has(short!) ? [['', does!, held.get(short!)!]] : []));
+    for (const [, does, b] of [...near.matchAll(ON_PEDAL), ...told]) if (Number(b) < 16 && !/^(?:other|none|move)$/.test(actOf(spoken(does!)))) pad[Number(b)] ??= { name: SHORT[spoken(does!)] ?? spoken(does!) };
+    return lacksIn(near, pad);
+  }
+  return {};
 }
 
 /** Calls `done` once, some time later. */
@@ -589,7 +635,7 @@ export function readSources(win: Window & typeof globalThis, done: (said: Said) 
     known.add(name);
     waits.push(new URL(name));
   }
-  let reads: Said['pad'] = {}, lined: Said['pad'] = {}, told: Said['pad'] | null = null;
+  let reads: Said['pad'] = {}, lined: Said['pad'] = {}, listed: Said['pad'] = {}, told: Said['pad'] | null = null;
   const found = (p: Said['pad']) => (Object.keys(p).length ? p : null);
   let sides: Said['keys'] = [], keyed: Said['keys'] = [];
   let coded: Said['keys'] = [], dotted: Said['keys'] = [], colons: Said['keys'] = [], flips = false, escapes = false;
@@ -618,6 +664,7 @@ export function readSources(win: Window & typeof globalThis, done: (said: Said) 
     if (lines.length < 400) for (const m of piece.matchAll(LINE)) lines.push(m[0]);
     if (!Object.keys(said.pad).length) said.pad = padIn(piece);
     if (!Object.keys(lined).length) lined = linedIn(piece);
+    if (!Object.keys(listed).length) listed = listedIn(piece);
     if (!told && (told = found(toldIn(piece)) ?? found(hintedIn(piece)))) reads = told;
     if (!told && !Object.keys(reads).length) reads = readsIn(piece);
   };
@@ -642,7 +689,7 @@ export function readSources(win: Window & typeof globalThis, done: (said: Said) 
   const next = async (): Promise<void> => {
     while (ahead.length < AHEAD && waits.length) ahead.push(load(waits.shift()!));
     const from = ahead.shift();
-    if (from === undefined || (said.keys.length && Object.keys(said.pad).length)) { if (from || !whole) said.moves ||= undefined; else { said.moves ??= false; Object.assign(said, onlyThese(named)); } if (!said.keys.length) said.spare = english.list(); if (!said.keys.length) said.keys = hintsIn(lines.join('\n'), translated); if (!said.keys.length) said.keys = keyed.length ? keyed : dotted.length ? dotted : colons.length ? colons : coded; said.keys = [...said.keys, ...sides]; if (flips && !escapes) said.pause ??= 'KeyP'; if (!Object.keys(said.pad).length) said.pad = found(reads) ?? found(lined) ?? spelledIn(wordsOf(doc.body)); for (const b in said.pad) if (!said.pad[b]!.name && lined[b]) said.pad[b]!.name = lined[b]!.name; return done(said); }
+    if (from === undefined || (said.keys.length && Object.keys(said.pad).length)) { if (from || !whole) said.moves ||= undefined; else { said.moves ??= false; Object.assign(said, onlyThese(named)); } if (!said.keys.length) said.spare = english.list(); if (!said.keys.length) said.keys = hintsIn(lines.join('\n'), translated); if (!said.keys.length) said.keys = keyed.length ? keyed : dotted.length ? dotted : colons.length ? colons : coded; said.keys = [...said.keys, ...sides]; if (flips && !escapes) said.pause ??= 'KeyP'; if (!Object.keys(said.pad).length) said.pad = found(reads) ?? found(listed) ?? found(lined) ?? spelledIn(wordsOf(doc.body)); for (const b in said.pad) if (!said.pad[b]!.name && lined[b]) said.pad[b]!.name = lined[b]!.name; return done(said); }
     read(await from, 0);
   };
   void next();
