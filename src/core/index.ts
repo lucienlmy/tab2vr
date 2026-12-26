@@ -2315,7 +2315,7 @@ export class Tab2VR {
   private filmFor(v: View, scene: Scene): Film | null {
     if (v.gpu || !this.settings.filmColors || this.filmFailed || !this.xrInfo?.width || !needsFilm(this.pageTarget, v.renderer.toneMapping)) return null;
     try {
-      return (this.film ??= new Film(v.renderer, scene, this.pageTarget, this.xrTarget, this.xrInfo.width, this.xrInfo.height, this.profile?.film));
+      return (this.film ??= new Film(v.renderer, v.render, scene, this.pageTarget, this.xrTarget, this.xrInfo.width, this.xrInfo.height, this.profile?.film));
     } catch (e) {
       this.filmFailed = true;
       this.log.error('no film colours', e);
@@ -2344,7 +2344,7 @@ export class Tab2VR {
     const { rig, laser, win } = this, { main } = v.selector;
     try {
       const host = {
-        owner: r, from: main, make: () => { const s = new VrScreen(win, r, main, target); s.prepare(v.render, rig); return s; },
+        owner: r, from: main, make: () => { const s = new VrScreen(win, r, v.render, main, target); s.prepare(v.render, rig); return s; },
         draw: (screen, cursor, marks, shown) => { screen.draw(v.render, rig, cursor, laser, v.camera && (marks.length || this.ui.pointed) ? this.worldOf(v.camera, marks) : null, shown); },
       } satisfies ScreenHost<VrScreen>;
       this.showHud(r, host, rig);

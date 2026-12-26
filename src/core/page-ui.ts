@@ -896,6 +896,17 @@ function isTitle(win: Window & typeof globalThis, start: Element, others: Array<
 }
 const TITLE = 0.15; // of the window
 
+/** A title right on the game's picture, over all of it: the name of the game in large letters, and under it a single button, the one that starts. While he plays, the mouse gets to the game. */
+function startsUnder(win: Window & typeof globalThis, sheet: Element, start: DOMRect, height: number): boolean {
+  if (start.height < height * LIST.tall) return false;
+  return [...sheet.querySelectorAll('*')].some((e) => {
+    if (![...e.childNodes].some((n) => n.nodeType === 3 && WORD.test(n.nodeValue ?? '')) || parseFloat(win.getComputedStyle(e).fontSize) < height * NAME) return false;
+    const r = e.getBoundingClientRect();
+    return r.top >= 0 && r.bottom <= start.top + 1 && r.left < start.right && r.right > start.left && e.checkVisibility({ opacityProperty: true, visibilityProperty: true });
+  });
+}
+const NAME = 0.05; // of the window's height
+
 const ROWS = 0.04; // of the window: a row of small buttons at the edge of a game takes less
 const GAP = 0.2; // of the window: no list is torn apart that far, but a HUD has its news above and the ship below at the same edge
 const BROAD = 0.2; // of the window: two buttons as large as this leave nothing to play with, wherever they stand
@@ -952,6 +963,7 @@ function hasPanel(win: Window & typeof globalThis, width: number, height: number
   // Without a sheet the mouse still reaches the game between them: only what stands one below the other is a list then, and not what a finger plays with.
   if ((sheet && large(list.filter(({ b }) => sheet.contains(b)))) || list.some(({ r }) => large(columnFrom(r, list, height * GAP)))) return true;
   if (list.some(({ b }) => GO.test(saysOf(b)) && isTitle(win, b, list.filter((x) => x.b !== b), width, height))) return true;
+  if (sheet && list.some(({ b, r }) => sheet.contains(b) && GO.test(saysOf(b)) && startsUnder(win, sheet, r, height))) return true;
   let settings = 0;
   for (const el of doc.querySelectorAll(SETTING)) if (usable(el) && ++settings > 2) return true;
   if (!settings) return false;

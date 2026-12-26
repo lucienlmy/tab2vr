@@ -1,5 +1,6 @@
 // The screen with the page's menus on pages with three.js, drawn over the finished VR picture. Built from the page's own three.js classes.
 import type { BufferAttribute, Matrix4, Mesh, MeshBasicMaterial, Quaternion, Texture, Vector3 } from 'three';
+import { meshesOf } from './any-mesh';
 import { CURSOR, DOT, DOWN, drawArrow, drawDot, drawRay, FlatScreen, onCpu, rayStrip, tileCanvas, TILES, type Tile } from './flat-screen';
 import { placeFar, type FarMark, type Flat, type Sight } from './far-marks';
 import type { CardPicture } from './hand-cards';
@@ -28,9 +29,8 @@ export interface WorldPoint { x: number; y: number; far?: number | null; takes?:
 interface MeshTile extends Tile { mesh: Mesh; texture: Texture }
 
 /** The page's own classes of three.js, and flat pictures made with them. Throws if the page has nothing to take them from yet. */
-export function borrow(renderer: WebGLRenderer, pageScene: Scene, target: WebGLRenderTarget | null) {
-  const meshes: Mesh[] = [];
-  pageScene.traverse((o) => { if ((o as Mesh).isMesh) meshes.push(o as Mesh); });
+export function borrow(renderer: WebGLRenderer, render: WebGLRenderer['render'], pageScene: Scene, target: WebGLRenderTarget | null) {
+  const meshes = meshesOf(renderer, render, pageScene, target);
   const sample = meshes[0];
   const map = target?.texture ?? meshes.map((m) => (m.material as Partial<MeshBasicMaterial>).map).find((t) => t?.isTexture);
   // Mesh → Object3D → EventDispatcher; Texture → EventDispatcher
@@ -92,8 +92,8 @@ export class OverPictures {
   private readonly scene: Scene;
   private readonly quad: ReturnType<typeof borrow>['quad'];
   private rig: Rig | null = null;
-  constructor(readonly renderer: WebGLRenderer, from: Scene, target: WebGLRenderTarget | null) {
-    const { quad, SceneC } = borrow(renderer, from, target);
+  constructor(readonly renderer: WebGLRenderer, render: WebGLRenderer['render'], from: Scene, target: WebGLRenderTarget | null) {
+    const { quad, SceneC } = borrow(renderer, render, from, target);
     this.scene = new SceneC();
     this.quad = quad;
   }
@@ -132,10 +132,10 @@ export class VrScreen extends FlatScreen<MeshTile> {
   private readonly sprite: (n: number) => Sprite;
 
   /** Throws if the page has nothing to take the classes from yet. */
-  constructor(private readonly win: Window & typeof globalThis, private readonly renderer: WebGLRenderer, pageScene: Scene, target: WebGLRenderTarget | null) {
+  constructor(private readonly win: Window & typeof globalThis, private readonly renderer: WebGLRenderer, render: WebGLRenderer['render'], pageScene: Scene, target: WebGLRenderTarget | null) {
     super();
     const doc = win.document;
-    const { quad, SceneC, GroupC } = borrow(renderer, pageScene, target);
+    const { quad, SceneC, GroupC } = borrow(renderer, render, pageScene, target);
     const canvas = () => doc.createElement('canvas');
     const unit = [[-0.5, 0.5], [0.5, 0.5], [-0.5, -0.5], [0.5, -0.5]];
     this.plane = new GroupC();

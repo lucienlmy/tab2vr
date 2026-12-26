@@ -93,6 +93,19 @@ for (const mode of ['raf', 'pipeline', 'steps']) test(`${mode}: with a reversed 
   expect(reversed.left.x - reversed.right.x).toBeGreaterThan(0.01);
 });
 
+for (const loads of ['stars', 'nothing']) test(`a title over a world without one mesh (${loads}) is in VR, and START can be pressed there`, async ({ page }) => {
+  const errors = await open(page, 'loads=' + loads);
+  await enterVr(page);
+  await expect.poll(async () => (await eyes(page, 'cyan')).left.count).toBeGreaterThan(200);
+  expect((await eyes(page, 'cyan')).right.count, 'in both eyes').toBeGreaterThan(200);
+  await page.evaluate(() => { document.getElementById('title')!.style.zIndex = '1000'; }); // above the emulator, whose own layer takes the clicks
+  await aimAt(page, page.locator('#begin'));
+  await pull(page);
+  await expect(page.locator('#title')).toHaveCount(0);
+  await expect.poll(async () => (await eyes(page, 'red')).left.count, 'the world has come').toBeGreaterThan(20);
+  expect(errors).toEqual([]);
+});
+
 test('a page whose renderer we have found late goes on in VR and after it', async ({ page }) => {
   await page.addInitScript(() => { Object.defineProperty(window, '__THREE_DEVTOOLS__', { get: () => new EventTarget(), set: () => {} }); }); // three.js tells someone else of its renderer
   const errors = await open(page, 'mode=animloop');

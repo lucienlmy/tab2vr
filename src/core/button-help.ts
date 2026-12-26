@@ -205,7 +205,7 @@ export class ButtonHelp {
     if (this.over?.renderer !== renderer) {
       const again = this.failed?.main === main;
       if (again && now - this.failed!.at < RETRY_MS) return;
-      try { const over = new OverPictures(renderer, main, target); this.cards = this.cardsOf(over.make); this.over = over; } catch (e) { this.failed = { main, at: now }; if (!again) this.on.error('no pictures of the controllers yet', e); return; }
+      try { const over = new OverPictures(renderer, render, main, target); this.cards = this.cardsOf(over.make); this.over = over; } catch (e) { this.failed = { main, at: now }; if (!again) this.on.error('no pictures of the controllers yet', e); return; }
     }
     this.over!.begin(rig);
     if (this.place({ matrix: rig.eye.matrix.elements, meter: rig.meter, near: rig.eye.near }, plays, rays, now)) this.over!.draw(render);

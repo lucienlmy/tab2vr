@@ -32,6 +32,7 @@
 //                                       `__fixture.pauseLoop()` stops its loop and gives the renderer back the one it had
 //   ?rebuilds                           with pipeline: drawn by setAnimationLoop, `__fixture.rebuild(true)` stops it and leaves a half-built pipeline and
 //                                       world behind, `false` puts back what was there and goes on
+//   ?loads=stars | nothing              no mesh in its world, only points or nothing at all, until START in its title is pressed
 //   ?webgl                              WebGPURenderer without WebGPU
 import * as THREE from 'three/webgpu';
 import { Fn, cameraPosition, float, getViewPosition, ivec2, length, mix, modelWorldMatrix, mrt, normalize, output, velocity, pass, positionView, reflector, rtt, screenCoordinate, screenSize, screenUV, texture, uniform, uv, vec2, vec4 } from 'three/tsl';
@@ -39,7 +40,7 @@ import { afterImage } from 'three/examples/jsm/tsl/display/AfterImageNode.js';
 import { bloom } from 'three/examples/jsm/tsl/display/BloomNode.js';
 import { gaussianBlur } from 'three/examples/jsm/tsl/display/GaussianBlurNode.js';
 import { ClusteredLighting } from 'three/examples/jsm/lighting/ClusteredLighting.js';
-import { mountPage, readPad } from './page';
+import { mountPage, mountTitle, readPad } from './page';
 
 const params = new URLSearchParams(location.search);
 const mode = params.get('mode') ?? 'raf';
@@ -277,6 +278,12 @@ const director = params.get('camera') === 'copied' ? camera.clone() : null;
 const portrait = params.has('portrait') ? { scene: new THREE.Scene().add(new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial())), camera: new THREE.PerspectiveCamera(), target: new THREE.RenderTarget(1280, 720) } : null;
 
 const state = mountPage(params);
+if (params.has('loads')) {
+  const all = [...scene.children];
+  scene.remove(...all);
+  if (params.get('loads') === 'stars') scene.add(new THREE.Points(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute([0, 1.6, 1.8, 1, 2, 0], 3)), new THREE.PointsMaterial()), new THREE.AmbientLight());
+  mountTitle(params, () => { scene.add(...all); });
+}
 // It draws its scene without its pipeline first, to get the shaders ready.
 state.warming = params.has('warm');
 const warm = new THREE.RenderTarget(innerWidth, innerHeight);

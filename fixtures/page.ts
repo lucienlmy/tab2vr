@@ -182,3 +182,13 @@ export function readPad(state: PageState, onlyKeys = false): void {
   state.pressed = pad ? pad.buttons.flatMap((b, i) => (b.pressed ? [i] : [])) : [];
   state.axes = pad ? [...pad.axes] : [];
 }
+
+/** `?loads=stars | nothing`: until START is pressed there is not one mesh in the world, only points or nothing at all, and a menu right over the picture. */
+export function mountTitle(params: URLSearchParams, start: () => void): boolean {
+  if (!params.get('loads')) return false;
+  document.body.insertAdjacentHTML('beforeend', '<div id="title" style="position:fixed;inset:0;z-index:150;display:flex;flex-direction:column;align-items:center;justify-content:center;font:40px monospace;color:#fff">'
+    + '<h1 style="background:linear-gradient(#f80,#fff);-webkit-background-clip:text;background-clip:text;color:transparent">STARS</h1><p>Find the way home</p>'
+    + '<button id="begin" style="font:inherit;padding:24px 120px;border:0;background:#0ff;color:#000">START</button></div>');
+  document.querySelector('#begin')!.addEventListener('click', () => { document.querySelector('#title')!.remove(); start(); });
+  return true;
+}

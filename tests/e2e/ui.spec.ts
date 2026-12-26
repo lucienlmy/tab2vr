@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { enterVr, eyes, frames } from './helpers';
+import { aimAt, enterVr, eyes, frames, pull } from './helpers';
 
 const screen = (page: Page) => page.evaluate(() => (window.__tab2vr.report() as { menuScreen: { state: string; texts: number; updateMs: number } }).menuScreen);
 const cyan = async (page: Page) => (await eyes(page, 'cyan')).left.count;
@@ -86,16 +86,49 @@ test('leaves out hidden, clipped and fading text', async ({ page }) => {
   await expect.poll(() => screen(page)).toMatchObject({ state: 'menu', texts: 1 });
 });
 
-test('a page that loads its scene after the start of VR gets its menu and the pictures of the controllers, too', async ({ page }) => {
+test('a page that loads its scene after the start of VR has its menu and the pictures of the controllers before that, too', async ({ page }) => {
   await open(page, 'ui=menu&loads');
   await page.keyboard.press('Alt+h'); // our own row would count as text of the menu
   await enterVrByKey(page);
-  await expect.poll(() => page.evaluate(() => window.__tab2vr.log.lines.filter((l) => /no menu screen in VR/.test(l)).length)).toBe(1);
-  await page.waitForTimeout(2500);
+  await expect.poll(() => screen(page)).toMatchObject({ state: 'menu', texts: 1 });
   await page.evaluate(() => dispatchEvent(new Event('fixture:loaded')));
+  await page.waitForTimeout(1000);
   await expect.poll(() => screen(page)).toMatchObject({ state: 'menu', texts: 1 });
   const lines = await page.evaluate(() => window.__tab2vr.log.lines.filter((l) => /no menu screen|no pictures of the controllers|menu screen ready/.test(l)).map((l) => l.replace(/^.*?(no|menu) /, '$1 ').slice(0, 24)));
-  expect(lines.sort(), 'each is told once').toEqual(['menu screen ready', 'no menu screen in VR yet', 'no pictures of the contr']);
+  expect(lines).toEqual(['menu screen ready']);
+});
+
+for (const three of ['three', 'three-r150', 'three-r128']) for (const loads of ['stars', 'nothing']) {
+  test(`${three}: a title over a world without one mesh (${loads}) is in VR, and START can be pressed there`, async ({ page }, info) => {
+    await open(page, `three=${three}&hud=off&loads=${loads}`);
+    await enterVrByKey(page);
+    await expect.poll(() => cyan(page)).toBeGreaterThan(200);
+    expect((await eyes(page, 'cyan')).right.count, 'in both eyes').toBeGreaterThan(200);
+    await page.evaluate(() => { document.getElementById('title')!.style.zIndex = '1000'; }); // above the emulator, whose own layer takes the clicks
+    await aimAt(page, page.locator('#begin'));
+    await info.attach('title', { body: await page.screenshot(), contentType: 'image/png' });
+    await pull(page);
+    await expect(page.locator('#title')).toHaveCount(0);
+    await expect.poll(async () => (await eyes(page, 'red')).left.count, 'the world has come').toBeGreaterThan(20);
+    expect((await eyes(page, 'red')).right.count).toBeGreaterThan(20);
+    await expect.poll(() => cyan(page), 'the title is gone').toBe(0);
+    expect(await errors(page)).toEqual([]);
+  });
+}
+
+test('the name of the game over a single START is a menu, a button of the HUD that starts something is not', async ({ page }) => {
+  await open(page, 'three=three&hud=off');
+  const put = (html: string) => page.evaluate((h) => { document.getElementById('over')?.remove(); document.body.insertAdjacentHTML('beforeend', '<div id="over" style="position:fixed;inset:0;z-index:1000;color:#fff;font:20px monospace">' + h + '</div>'); }, html);
+  const start = '<button style="position:absolute;left:500px;top:480px;width:280px;height:60px">START</button>';
+  await enterVrByKey(page);
+  await page.waitForTimeout(3500); // the mouse has just been used
+  await put('<b style="position:absolute;left:520px;top:120px;font-size:20px">Lap 2 of 3</b><b style="position:absolute;left:560px;top:600px;font-size:60px">Boost</b>' + start);
+  await page.waitForTimeout(1500);
+  expect((await screen(page)).state).not.toBe('menu');
+  await put('<b style="position:absolute;left:520px;top:120px;font-size:60px">STARS</b>' + start);
+  await expect.poll(async () => (await screen(page)).state).toBe('menu');
+  await page.evaluate(() => { document.getElementById('over')!.style.pointerEvents = 'none'; }); // the mouse gets to the game
+  await expect.poll(async () => (await screen(page)).state).not.toBe('menu');
 });
 
 test('settings: open from the controller, apply, survive a reload', async ({ page }, info) => {

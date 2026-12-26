@@ -2,6 +2,7 @@
 // which can't run in VR. Drawn straight to the headset, such a world is dark and harsh. Here it goes through
 // an HDR buffer as on the page, and then through a plain film curve.
 import type { Material, Mesh, MeshBasicMaterial, Texture } from 'three';
+import { meshesOf } from './any-mesh';
 import { baseCtor, type Scene, type WebGLRenderer, type WebGLRenderTarget } from './three';
 
 const HALF_FLOAT = 1016, FLOAT = 1015, PACKED_FLOAT = 35899, NO_TONE_MAPPING = 0; // packed: R11F_G11F_B10F
@@ -48,10 +49,8 @@ export class Film {
   private readonly finish: FilmOptions['finish'];
 
   /** Throws if the page has nothing to take the classes from. */
-  constructor(private readonly renderer: WebGLRenderer, pageScene: Scene, pageTarget: WebGLRenderTarget, xrTarget: WebGLRenderTarget | null, readonly width: number, readonly height: number, options: FilmOptions = {}) {
-    const meshes: Mesh[] = [];
-    pageScene.traverse((o) => { if ((o as Mesh).isMesh) meshes.push(o as Mesh); });
-    const sample = meshes[0];
+  constructor(private readonly renderer: WebGLRenderer, render: WebGLRenderer['render'], pageScene: Scene, pageTarget: WebGLRenderTarget, xrTarget: WebGLRenderTarget | null, readonly width: number, readonly height: number, options: FilmOptions = {}) {
+    const sample = meshesOf(renderer, render, pageScene, xrTarget)[0];
     const MeshC = sample && (baseCtor(sample, 3) as (new () => Mesh) | null);
     const SceneC = baseCtor(pageScene, 3) as (new () => Scene) | null;
     if (!MeshC || !SceneC) throw new Error('no mesh on the page to copy the classes from');

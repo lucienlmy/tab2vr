@@ -9,7 +9,7 @@ it('every part of the screen has its turn, however often the page changes them a
   const scene = new THREE.Scene();
   scene.add(new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ map: new THREE.Texture() })));
   const renderer = { render() {}, autoClear: true, clippingPlanes: [], outputColorSpace: 'srgb' };
-  const screen = new VrScreen({ document: doc } as never, renderer as never, scene, null);
+  const screen = new VrScreen({ document: doc } as never, renderer as never, renderer.render, scene, null);
   screen.fit(shapeOf({ width: 2, distance: 1 }, { width: 800, height: 600 }, { x: 0, y: 0, w: 800, h: 600 }));
   const eye = new THREE.PerspectiveCamera();
   const rig = { eye, meter: 1, world: new THREE.Matrix4() };
@@ -27,7 +27,7 @@ it('nothing of ours is drawn on the graphics card: the first frame with the poin
   const doc = { createElement: () => { const c = { width: 1, height: 1, getContext: (_: string, how: unknown) => { asked.push(how); return new Proxy(ctx, { get: (t, k) => (k === 'canvas' ? c : Reflect.get(t, k)) }); } }; return c; } };
   const scene = new THREE.Scene();
   scene.add(new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ map: new THREE.Texture() })));
-  const screen = new VrScreen({ document: doc } as never, { outputColorSpace: 'srgb' } as never, scene, null);
+  const screen = new VrScreen({ document: doc } as never, { outputColorSpace: 'srgb' } as never, () => {}, scene, null);
   (screen as unknown as { sprite: (n: number) => unknown }).sprite(0);
   expect(asked.length).toBeGreaterThan(5);
   expect(asked).toEqual(asked.map(() => ({ willReadFrequently: true })));

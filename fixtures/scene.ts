@@ -53,6 +53,7 @@
 //   ?pace=<m/s>                         with matrices=ahead: how fast it goes
 //   ?every=<ms>                         keeps to that long between its frames, and does nothing when it is asked sooner
 //   ?ui=menu | hud | form | list | column | tools | named | broad | icons | result | map | canvas | eye-hud | picture | dash | beside | closed      HTML interface over the canvas
+//   ?loads                              any: nothing is in its world until the event fixture:loaded; =stars | nothing: a title with START over points, or over nothing at all
 //   ?shadows=switch                    any: a lamp with shadows; the events shadows-off and shadows-on switch them as a page does that finds itself slow, shadows-rest leaves their maps
 import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
@@ -62,7 +63,7 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { CopyShader } from 'three/examples/jsm/shaders/CopyShader.js';
 import { Reflector } from 'three/examples/jsm/objects/Reflector.js';
-import { mountPage, readPad } from './page';
+import { mountPage, mountTitle, readPad } from './page';
 
 const params = new URLSearchParams(location.search);
 const mode = params.get('mode') ?? 'raf';
@@ -816,7 +817,9 @@ if (frustum) scene.add(new THREE.DirectionalLight(0xffffff, 0.1));
 if (params.has('loads')) {
   const all = [...scene.children];
   scene.remove(...all);
-  addEventListener('fixture:loaded', () => { scene.add(...all); }, { once: true });
+  const stars = new THREE.Points(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute([0, 1.6, 1.8, 1, 2, 0, -1, 2, 0], 3)), new THREE.PointsMaterial({ size: 0.1 }));
+  if (params.get('loads') === 'stars') scene.add(stars, new THREE.AmbientLight());
+  if (!mountTitle(params, () => { scene.add(...all); })) addEventListener('fixture:loaded', () => { scene.add(...all); }, { once: true });
 }
 function frame(time = 0): void {
   if (state.loading || time - drawnAt < rest || (leaves && ++asked % leaves === 0)) return;
