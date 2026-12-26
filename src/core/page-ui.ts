@@ -977,12 +977,18 @@ function isMark(el: Element, win: Window & typeof globalThis): boolean {
   for (let e: Element | null = el; e?.parentElement; e = e.parentElement) {
     if (!(e instanceof win.HTMLElement) || !movedLabel(e, win)) continue;
     const { width, height } = e.parentElement!.getBoundingClientRect();
-    if (width && height && win.getComputedStyle(e.parentElement!).pointerEvents !== 'none') continue;
+    // Without a size the layer says nothing: a menu's button at a fixed place of the window has such a parent, too. Then only what is written each time tells.
+    if (width && height ? win.getComputedStyle(e.parentElement!).pointerEvents !== 'none' : !isShifted(e, win)) continue;
     if (e === el) return true;
     const r = e.getBoundingClientRect(), most = win.innerHeight * MARK;
     return r.width < most && r.height < most;
   }
   return false;
+}
+/** Moved by `transform`, along both sides of the window: left and top alone may be where the page has put it for good. */
+function isShifted({ style }: HTMLElement, win: Window & typeof globalThis): boolean {
+  const at = movedLabel({ style: { transform: style.transform, left: '', top: '' } } as HTMLElement, win);
+  return !!at && !!at[4] && !!at[5];
 }
 const MARK = 0.1; // of the window's height: a panel that the page has moved has its list in it
 
