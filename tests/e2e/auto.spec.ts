@@ -166,6 +166,21 @@ test('while the graphics card is busy the words of a HUD do not wait for what th
   expect(errors).toEqual([]);
 });
 
+test('a graphics card that takes most of a second for each canvas: what the page has on it is seen all the same', async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.addInitScript(() => {
+    const g = WebGL2RenderingContext.prototype, { getSyncParameter: ask, fenceSync: fence } = g, at = new WeakMap<WebGLSync, number>();
+    g.fenceSync = function (what, flags) { const sync = fence.call(this, what, flags); if (sync) at.set(sync, performance.now()); return sync; };
+    g.getSyncParameter = function (sync, name) { return this.canvas instanceof OffscreenCanvas && performance.now() - (at.get(sync) ?? 0) < 900 ? this.UNSIGNALED : ask.call(this, sync, name); };
+  });
+  const errors = await open(page, 'mode=composer&ui=canvas');
+  await page.evaluate(() => document.body.insertAdjacentHTML('beforeend', '<div style="position:fixed;left:20px;bottom:20px;font:40px sans-serif;color:#fff">HEALTH 100</div>'));
+  await enterVr(page);
+  await expect.poll(() => page.evaluate(() => !!(window.__tab2vr as unknown as { ui: { last: { pictures?: unknown[] } | null } }).ui.last?.pictures?.length), { message: 'the canvas', timeout: SLOW }).toBe(true);
+  await expect.poll(async () => { const { left, right } = await eyes(page, 'cyan'); return Math.min(left.count, right.count); }, { message: 'both eyes', timeout: SLOW }).toBeGreaterThan(100);
+  expect(errors).toEqual([]);
+});
+
 test('what a second renderer of the page draws on a canvas over the game is on the screen in VR', async ({ page }) => {
   test.setTimeout(60_000);
   const errors = await open(page, 'mode=composer&ui=beside');

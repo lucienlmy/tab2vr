@@ -82,6 +82,8 @@ export class UiMirror {
   private began = 0;
   /** What is on the page's canvases, not here yet: the readings go on without it. One at a time, the card is asked for one thing only. `seen`: the last reading that needed it. */
   private late: { what: Canvases; reading: Generator<boolean | void, unknown>; seen: number } | null = null;
+  /** The page's canvases as the last reading has found them. Null: not known yet. */
+  private found: HTMLCanvasElement[] | null = null;
   /** What has come once since our screen was last empty: from then on it is waited for. */
   private readonly known = new Set<Canvases>();
   /** Nothing has been read since the headset is on. */
@@ -190,6 +192,7 @@ export class UiMirror {
     this.drawn = '';
     this.late = null;
     this.known.clear();
+    this.found = null;
     this.first = true;
     this.resting = { x: this.mouse.x, y: this.mouse.y };
     this.pace.reset();
@@ -258,6 +261,7 @@ export class UiMirror {
     this.drawn = '';
     this.late = null;
     this.known.clear();
+    this.found = null;
     this.screen?.wipe();
   }
 
@@ -388,7 +392,9 @@ export class UiMirror {
     const read = () => readingPageUi(this.win, this.page.menusCover ? this.page.menus : undefined, this.hints, this.page.pinned, this.page.bars, this.page.plates, !!this.game, names.length ? [...world, ...names] : world, this.art, this.gameCanvas?.());
     let layout = yield* read();
     yield;
-    const there = this.game ? yield* this.inTime('finding', () => this.canvases.finding(this.game!)) : [], found = there ?? [], sheet = this.game && there ? this.canvases.sheet : null;
+    // While the card still has to hand over what is on them, they are the ones we have found before: without them nobody would need it, and it would be asked for again and again.
+    if (this.game && (!this.late || this.late.what === 'finding')) this.found = yield* this.inTime('finding', () => this.canvases.finding(this.game!));
+    const there = this.game ? this.found : [], found = there?.filter((c) => c.isConnected) ?? [], sheet = this.game && there ? this.canvases.sheet : null;
     yield;
     const menu = this.page.menus ? anyVisible(this.win.document, this.page.menus) : !!sheet || this.guess?.(layout);
     if (menu && apart && names.some((el) => this.labels!.isPressed(el))) { // now the laser comes, and they have to be there for it
