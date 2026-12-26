@@ -166,6 +166,27 @@ test("the page's own crosshair, two rings of CSS that it moves with the stick, s
   expect(await far()).toMatchObject({ id: 'aim', more: 0 });
 });
 
+test('a frame without a word around a thing, which the page moves by its margin, stands around that thing in the world', async ({ page }) => {
+  await page.route(/\/\?/, async (route) => {
+    const r = await route.fetch();
+    await route.fulfill({ response: r, body: await r.text() + `<style>#lock{position:absolute;box-sizing:border-box;width:36px;height:36px;margin:-18px 0 0 -18px;border:2px solid #f33}</style><script>addEventListener('load', () => {
+      const all = document.querySelector('.tags'), tag = all.firstElementChild, lock = document.createElement('div'); lock.id = 'lock'; all.append(lock);
+      new MutationObserver(() => { const [, x, y] = /translate\\((-?[\\d.]+)px, (-?[\\d.]+)px\\)/.exec(tag.style.transform); window.at = [+x, +y];
+        lock.style.left = '0px'; lock.style.top = '0px'; lock.style.marginLeft = x - 18 + 'px'; lock.style.marginTop = y - 18 + 'px'; }).observe(tag, { attributes: true, attributeFilter: ['style'] }); })</script>` });
+  });
+  await page.addInitScript({ path: 'dist/test/emulator.js' });
+  await page.addInitScript({ path: 'dist/tab2vr.user.js' });
+  await page.goto('/?mode=raf&tags');
+  await expect.poll(() => frames(page)).toBeGreaterThan(5);
+  await enterVr(page);
+  const lock = () => page.evaluate(() => {
+    const { ui } = window.__tab2vr as unknown as { ui: { far: Array<{ el: HTMLElement; root: number[]; shapes: Array<Record<string, unknown>>; box: Record<string, number> }>; last: { boxes: Array<Record<string, unknown>> } | null } };
+    const m = ui.far.find((f) => f.el.id === 'lock'), { style } = document.querySelector<HTMLElement>('#lock')!, at = (window as unknown as { at: number[] }).at;
+    return m ? { line: m.shapes.map((s) => s['line']), middle: [m.box['x']! + m.box['w']! / 2, m.box['y']! + m.box['h']! / 2].map(Math.round), off: [m.root[4]! + parseFloat(style.marginLeft) - at[0]!, m.root[5]! + parseFloat(style.marginTop) - at[1]!].map(Math.round), onHud: (ui.last?.boxes ?? []).filter((b) => b['w'] === 36).length } : null;
+  });
+  await expect.poll(lock, { timeout: 15000 }).toEqual({ line: ['rgb(255, 51, 51)'], middle: [0, 0], off: [0, 0], onHud: 0 });
+});
+
 test('a crosshair in the middle, two lines of CSS on an empty element, is on the HUD of a page that is played with a gamepad', async ({ page }) => {
   await page.route(/\/\?/, async (route) => {
     const r = await route.fetch();

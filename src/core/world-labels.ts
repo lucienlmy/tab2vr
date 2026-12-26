@@ -3,7 +3,7 @@
 // look like a menu. What shows them is not their look, but that they stand exactly where the page has just calculated.
 import { movedLabel, type Size } from './far-marks';
 import { gradientColor } from './page-art';
-import { PANEL_TAG } from './page-ui';
+import { alphaOf, PANEL_TAG } from './page-ui';
 
 const NEAR = 1.5; // px: pages round
 const SURE = 4; // times that something in a container stood at a calculated place
@@ -13,6 +13,7 @@ const LATE = 24; // px: the page may have moved it since it calculated
 const ABOVE = 90; // px, as in far-marks
 const LARGE = 0.35; // of the window
 const SIGHT = 0.12; // of its height
+const SEEN = 0.1; // of a colour: what is fainter isn't drawn out there
 /** What can be pressed has to stay within reach of the laser, where there is one: see `pressed`. */
 const PRESSED = 'button,a[href],[role="button"],[onclick]';
 /** What is typed into, and pictures: they are not drawn out there. */
@@ -32,9 +33,14 @@ export class WorldLabels {
   /** `points`: what the page has turned into px in its last frame, `eye`: the size of the picture it draws in VR. */
   constructor(private readonly win: Window & typeof globalThis, private readonly points: () => ReadonlyArray<readonly [number, number, number]>, private readonly eye: () => Size | null) {}
 
-  /** Words and colours, also those that run into each other. What has a picture behind it, or nothing to show, is left to those who can. */
+  /** Words, or a frame or a bar without any, and colours, also those that run into each other. What has a picture behind it, or nothing to show, is left to those who can. */
   private isPlain(el: HTMLElement): boolean {
-    return !!(el.textContent ?? '').trim() && [el, ...el.querySelectorAll('*')].slice(0, 20).every((e) => { const { backgroundImage: b } = this.win.getComputedStyle(e); return b === 'none' || (!b.includes('url(') && !!gradientColor(b)); });
+    const all = [el, ...el.querySelectorAll('*')].slice(0, 20).map((e) => [e, this.win.getComputedStyle(e)] as const);
+    if (!all.every(([, { backgroundImage: b }]) => b === 'none' || (!b.includes('url(') && !!gradientColor(b)))) return false;
+    return !!(el.textContent ?? '').trim() || all.some(([e, cs]) => {
+      const { width, height } = e.getBoundingClientRect();
+      return width >= 2 && height >= 2 && (alphaOf(cs.backgroundColor) >= SEEN || (parseFloat(cs.borderTopWidth) > 0 && cs.borderTopStyle !== 'none' && alphaOf(cs.borderTopColor) >= SEEN));
+    });
   }
 
   /**

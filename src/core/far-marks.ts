@@ -41,11 +41,15 @@ export function moved(el: SVGGraphicsElement | HTMLElement, win: Window & typeof
 const px = (v: string): number => (v.endsWith('px') ? parseFloat(v) : 0);
 /**
  * The same for HTML: `translate(-50%, -50%) translate(12px, 34px)`, or left and top. What is in % only shifts it by its own size, and the place is
- * what is in px. Null: the page has not moved it, or not in a way that is known here.
+ * what is in px. Some leave it at 0, 0 and move it by its margin. Null: the page has not moved it, or not in a way that is known here.
  */
 export function movedLabel({ style }: HTMLElement, win: Window & typeof globalThis): Flat | null {
   const { transform } = style, at: Flat = [1, 0, 0, 1, px(style.left), px(style.top)];
-  if (!transform || transform === 'none') return at[4] || at[5] ? at : null;
+  if (!transform || transform === 'none') {
+    if (at[4] || at[5]) return at;
+    const x = px(style.marginLeft), y = px(style.marginTop);
+    return x || y ? [1, 0, 0, 1, x, y] : null;
+  }
   try {
     const m = flat(new win.DOMMatrixReadOnly(transform.replace(/-?[\d.]+(?:e-?\d+)?%/g, '0px')));
     return m[1] || m[2] || !(m[0] > 0 && m[3] > 0) ? null : over(at, m);
