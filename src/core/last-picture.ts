@@ -474,6 +474,8 @@ export class LastPicture {
   /** One of the page's own buffers for its picture. */
   someTarget(): WebGLRenderTarget | null { return this.calls.find((c) => c.args && c.target && !(c.target as { isWebGLCubeRenderTarget?: boolean }).isWebGLCubeRenderTarget)?.target ?? null; }
   get isPlaying(): boolean { return this.playing; }
+  /** The worlds that the page has drawn with this camera of its own. */
+  scenesWith(camera: PerspectiveCamera): Scene[] { return this.calls.flatMap(({ args }) => (args?.[1] === camera && (args[0] as Scene).isScene ? [args[0] as Scene] : [])); }
   /** The page draws its world into a buffer, and steps bring that to the screen. */
   hasSteps(screen: WebGLRenderTarget): boolean { return this.calls.some((c) => c.args?.[1] === this.camera && !!c.target && c.target !== screen); }
   /** What the page hands to the shaders of its steps. */

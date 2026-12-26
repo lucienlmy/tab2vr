@@ -365,7 +365,7 @@ export class Tab2VR {
   private lastTold = 0;
   private toldTime: number | null = 0; // what the page is told instead, if it keeps to a limit of its own; null: it gets no frame
   private evenBack: (() => void) | null = null; // the world is moved on in this frame of the headset
-  private evenDone = false;
+  private evenDone = new Set<Scene>();
   private frameTime = 0; // what the page gets as the time of this frame
   private idleFrames = 0;
   private holds: HoldButton[];
@@ -768,7 +768,7 @@ export class Tab2VR {
         }
       }
       const apart = this.profile?.handCamera === 'apart' && (candidate || held) && scene !== v.selector.main;
-      if (info.isMainScene && v.depth === 1 && !this.evenDone && this.eyeFrames.isFirst && scene === v.selector.main) this.evenWorld(scene, camera);
+      if (v.depth === 1 && this.eyeFrames.isFirst && !this.evenDone.has(scene) && (scene === v.selector.main ? info.isMainScene : camera === v.camera && (scene as { isScene?: boolean }).isScene)) this.evenWorld(scene, camera);
       this.drawEyeFrame(v, args, target, info.isMainScene, apart);
       return;
     }
@@ -825,13 +825,16 @@ export class Tab2VR {
   /** Everything the page draws for one eye. Its canvas is that eye's part of the headset's picture. */
   /** The world of a page that moves it in steps goes on to where it would be by now, for both eyes. The rig has done so by itself. */
   private evenWorld(scene: Scene, camera: PerspectiveCamera): void {
-    this.evenDone = true;
+    this.evenDone.add(scene);
     if (!this.evenSteps.active) return;
     updateWorld(scene);
     if (!camera.parent) camera.updateMatrixWorld();
     const moved = this.evenSteps.things(scene, camera);
-    if (moved.length) this.evenBack = holdMoved(scene, moved);
-    if (this.evenSteps.moves) this.stats.evened++;
+    if (moved.length) {
+      const undo = holdMoved([scene], moved), before = this.evenBack;
+      this.evenBack = () => { undo(); before?.(); };
+    }
+    if (this.evenSteps.moves && scene === this.active?.selector.main) this.stats.evened++;
   }
 
   private drawEyeFrame(v: View, args: Parameters<RenderFn>, target: WebGLRenderTarget | null, main: boolean, apart: boolean): void {
@@ -1517,13 +1520,18 @@ export class Tab2VR {
     try { safeLocalStorage()?.setItem(CONTROLS_KEY, JSON.stringify({ person: controls.person, turn: +controls.turn.toFixed(6), rolls: controls.rolls || !!this.savedControls.rolls })); } catch { /* no room */ }
   }
 
+  /** The page's world, and what else it draws with that camera: a plane or a car in a scene of its own goes with it, or it would jerk against the camera. */
+  private worlds(main: Scene, camera: PerspectiveCamera): Scene[] {
+    return [...new Set([main, ...(this.eyeFrames?.last?.scenesWith(camera) ?? [])])];
+  }
+
   /** The page has left out this frame, and its last picture is drawn again for both eyes: its world goes on meanwhile, or it would stand still in every sixth frame. */
   private goesOn(v: View, camera: PerspectiveCamera): Moved | null {
     const scene = v.selector.main;
     if (!this.eyeFrames?.leftOut || !scene || camera !== v.camera || this.evenBack) return null;
-    const moved = this.skippedFrame.ahead(scene, camera, this.frameTime), at = moved?.at(-1);
+    const scenes = this.worlds(scene, camera), moved = this.skippedFrame.ahead(scenes, camera, this.frameTime), at = moved?.at(-1);
     if (!moved || at?.o !== camera) return null; // without the camera all the rest would jerk against it
-    this.evenBack = holdMoved(scene, moved.slice(0, -1));
+    this.evenBack = holdMoved(scenes, moved.slice(0, -1));
     this.stats.movedOn++;
     return at;
   }
@@ -2147,7 +2155,7 @@ export class Tab2VR {
     this.between?.frame();
     this.inXrFrame = true;
     this.frameTime = time;
-    this.evenDone = false;
+    this.evenDone.clear();
     this.mainDrawn = false;
     this.pipelineLayers = 0;
     const { repeated } = this.stats;
@@ -2211,7 +2219,7 @@ export class Tab2VR {
       }
       if (this.mainDrawn && this.stats.repeated === repeated && (!this.eyeFrames || this.eyeFrames.fresh)) {
         this.frameStats.fresh();
-        if (!this.eyePipeline && !this.frameSteps && !this.evenBack && v.selector.main && v.camera) this.skippedFrame.drawn(v.selector.main, v.camera, this.toldTime ?? time, this.eyeFrames?.pageAt);
+        if (!this.eyePipeline && !this.frameSteps && !this.evenBack && v.selector.main && v.camera) this.skippedFrame.drawn(this.worlds(v.selector.main, v.camera), v.camera, this.toldTime ?? time, this.eyeFrames?.pageAt);
       }
       this.tune(v, this.frameStats.began);
       const drawn = now();

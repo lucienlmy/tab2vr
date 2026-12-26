@@ -15,7 +15,7 @@ function drive(skips: (n: number) => boolean, frames: number, at: (t: number) =>
     const t = n * HZ, look = (moved: boolean) => { scene.updateMatrixWorld(); camera.updateWorldMatrix(true, false); shown.push({ n, car: wheel.matrixWorld.elements[14]!, cam: camera.matrixWorld.elements[14]!, moved }); };
     if (skips(n)) { let k = shown.length; const m = s.skipped(scene, camera, t, () => { look(false); }); shown[k]!.moved = m; continue; }
     car.position.z = at(t); wheel.rotation.x = n * 1.3; camera.position.z = at(t) + 4;
-    look(false); s.drawn(scene, camera, t);
+    look(false); s.drawn([scene], camera, t);
   }
   return { shown, scene, car, wheel, house, camera };
 }
@@ -46,7 +46,7 @@ describe('a frame that the page leaves out', () => {
     let seen = 0;
     for (let n = 0; n < 60; n++) {
       const t = n * HZ, draw = () => { scene.updateMatrixWorld(); };
-      if (n % 6 !== 5) { box.position.x = body.position.x = t; draw(); camera.updateMatrixWorld(); s.drawn(scene as never, camera as never, t); continue; }
+      if (n % 6 !== 5) { box.position.x = body.position.x = t; draw(); camera.updateMatrixWorld(); s.drawn([scene] as never, camera as never, t); continue; }
       if (s.skipped(scene as never, camera as never, t, () => {
         draw(); if (n < 30) return; seen++;
         for (const o of [box, body, bone]) expect(o.matrixWorld.elements[12]).toBeCloseTo(t, 5);

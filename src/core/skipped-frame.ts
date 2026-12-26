@@ -41,20 +41,20 @@ function instead<T extends object, K extends keyof T>(o: T, name: K, make: (thei
 }
 
 /** These are where they are moved on to, whenever three.js draws, until what this returns is called: then everything is where the page has put it. */
-export function holdMoved(scene: Scene, moved: readonly Moved[]): () => void {
+export function holdMoved(scenes: readonly Scene[], moved: readonly Moved[]): () => void {
   // three.js places everything anew before it draws (before r152 whatever `matrixWorldAutoUpdate` says): moved on right after that
   const place = () => { for (const { o, to } of moved) { o.matrixWorld.fromArray(to); bind(o); } };
-  const back = instead(scene, 'updateMatrixWorld', (theirs) => (force?: boolean) => { theirs.call(scene, force); place(); });
+  const backs = scenes.map((scene) => instead(scene, 'updateMatrixWorld', (theirs) => (force?: boolean) => { theirs.call(scene, force); place(); }));
   place();
   return () => {
-    back();
+    for (const back of backs) back();
     for (const { o, own } of moved) { o.matrixWorld.fromArray(own); bind(o); o.matrixWorldNeedsUpdate = true; }
   };
 }
 
 /** `draw` with these where they are moved on to, the camera too. */
 export function drawMoved(scene: Scene, camera: PerspectiveCamera, moved: readonly Moved[], draw: () => void): void {
-  const undo = holdMoved(scene, moved);
+  const undo = holdMoved([scene], moved);
   const back = instead(camera, 'updateWorldMatrix', () => () => { /* it is where it has to be */ });
   try { draw(); } finally { back(); undo(); }
 }
@@ -78,12 +78,12 @@ export class SkippedFrame {
   get active(): boolean { return this.skips.length > 2; }
 
   /** After a frame that the page has drawn. `place`: where the page has its camera, if that is the eye of the player by now. */
-  drawn(scene: Scene, camera: PerspectiveCamera, time: number, place: Matrix4 = camera.matrixWorld): void {
+  drawn(scenes: readonly Scene[], camera: PerspectiveCamera, time: number, place: Matrix4 = camera.matrixWorld): void {
     this.frame++; this.row++;
     this.times = [this.times[1], time];
     while (this.skips.length && this.frame - this.skips[0]! > 60) this.skips.shift();
     if (!this.active) return;
-    scene.traverseVisible((o) => { if (o !== camera) this.note(o); });
+    for (const scene of scenes) scene.traverseVisible((o) => { if (o !== camera) this.note(o); });
     this.note(camera, place);
   }
 
@@ -99,14 +99,14 @@ export class SkippedFrame {
 
   /** The page has drawn nothing in this frame: `draw` its world where it would be by now. True: it was moved on. */
   skipped(scene: Scene, camera: PerspectiveCamera, time: number, draw: () => void): boolean {
-    const moved = this.ahead(scene, camera, time);
+    const moved = this.ahead([scene], camera, time);
     if (!moved) { draw(); return false; }
     drawMoved(scene, camera, moved, draw);
     return moved.length > 0;
   }
 
   /** The page has drawn nothing in this frame: what has moved on by now, the camera last. Null: better leave everything where it was. */
-  ahead(scene: Scene, camera: PerspectiveCamera, time: number): Moved[] | null {
+  ahead(scenes: readonly Scene[], camera: PerspectiveCamera, time: number): Moved[] | null {
     const { row } = this, was = this.active, [before, last] = this.times;
     this.row = 0;
     if (row) this.skips.push(this.frame); else this.skips.length = 0;
@@ -119,7 +119,7 @@ export class SkippedFrame {
       const to = [...o.matrixWorld.elements] as Matrix4['elements'], own = [...to] as Matrix4['elements'];
       if (moveOn(s.at, s.before, k, to)) { known.add(o); moved.push({ o, own, to }); }
     };
-    scene.traverseVisible((o) => { if (o !== camera) move(o); });
+    for (const scene of scenes) scene.traverseVisible((o) => { if (o !== camera) move(o); });
     move(camera);
     return moved;
   }
