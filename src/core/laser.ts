@@ -61,7 +61,7 @@ export class LaserPointer {
   private controlAt = 0;
   private firedAt = -Infinity;
 
-  constructor(private readonly win: Window & typeof globalThis, private readonly gate: InputGate, private readonly on: { close(): void; changed(): void; barShift(): number; onBar(x: number, y: number): boolean; sheet?(el: Element): boolean; shown?(x: number, y: number): boolean }) {
+  constructor(private readonly win: Window & typeof globalThis, private readonly gate: InputGate, private readonly on: { close(): void; changed(): void; barShift(): number; onBar(x: number, y: number): boolean; miss?(el: Element): void; sheet?(el: Element): boolean; shown?(x: number, y: number): boolean }) {
     this.page = new PagePointer(win, (el) => !!on.sheet?.(el));
   }
 
@@ -143,7 +143,7 @@ export class LaserPointer {
         this.gate.capture(hand, TRIGGER);
         this.page.down(this.under, x, y);
         this.on.changed();
-      }
+      } else if (edges[hand] && mode === 'menu' && this.under) this.on.miss?.(this.under);
     }
     if (mode === 'hud') return this.control || this.page.pressed ? { hit, pressed: this.page.pressed } : null;
     if (full || mode === 'menu') this.stick(pads, x, y, now, dt, full);

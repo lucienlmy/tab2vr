@@ -11,6 +11,7 @@ import { movedLabel } from './far-marks';
 import { overlap } from './hud-pieces';
 import { hasNumber, liveNumber, tidy, type LiveNumber } from './live-numbers';
 import { isLikelyKey, keyCapOf, makeRoom, type Edit, type Hints } from './hints';
+import { startAsk } from './start-ask';
 
 export const PANEL_TAG = 'tab2vr-panel';
 /** The attribute of what is under the mouse or the ray on our panel. */
@@ -996,6 +997,7 @@ export function guessMenu(win: Window & typeof globalThis, l: Layout): boolean |
   });
   const n = covered.filter(Boolean).length;
   if (covered[0] || n >= 4) return true;
+  if (startAsk(l.items.filter((i) => !i.own).map((i) => i.text).join(' '))) return true;
   if (hasPanel(win, width, height)) return true;
   if (hasChoice(win) || hasList(win, width, height) || hasTitledButton(win, width, height)) return true;
   if (SIDES.some(([x, points]) => points.every((i) => covered[i]) && hasRows(win, x * width, height, width))) return true;

@@ -57,6 +57,7 @@ import { applyPageSettings } from './page-settings';
 import { PagePointer, isOwn } from './page-pointer';
 import { PANEL_TAG, guessMenu, sightOf } from './page-ui';
 import { FreedMouse, Walk } from './freed-mouse';
+import { startAsk } from './start-ask';
 import { stayAwake } from './stay-awake';
 import { TouchScreen } from './touch-screen';
 import { anglesOf, anglesOfRay, MouseAim, PointerLock, Probe, StickLook, type MouseLook } from './mouse-look';
@@ -117,6 +118,7 @@ const WORDS_MS = 5000;
 const MANY_ELEMENTS = 2500; // no game: a page to read, where a press must not wait
 const PADDED_MS = 500; // a page lets go of the mouse in the next frame, but that may be a slow one
 const USED_MS = 2500; // the door of a car takes its time
+const ASK_MS = 250; // a start screen that has heard the click is gone by then
 const LOOK = 1.8; // radians a second: the stick, where it turns the page's view
 const ADVICE = 'advice: '; // marks our own words in the log
 const RECENT = 1000; // ms: a page that has drawn its scene this lately is still showing it
@@ -448,7 +450,7 @@ export class Tab2VR {
       this.ui.solid = (c) => { const v = by(c); return !!v && (!seesThrough(v) || v.renderer.getContext?.()?.getContextAttributes?.()?.alpha === false); };
       this.ui.game = (c) => { const v = by(c); return !!v && (!this.active || v === this.active); };
     }
-    this.pointer = new LaserPointer(win, this.gamepad.gate, { close: () => this.closeScreen(), changed: () => { if (this.ui.state === 'menu') this.ui.hurry(); else this.ui.refreshSoon(); }, barShift: () => this.ui.barShift, onBar: (x, y) => this.ui.onBar(x, y), sheet: (el) => this.ui.isSheet(el), shown: (x, y) => this.ui.shows(x, y) });
+    this.pointer = new LaserPointer(win, this.gamepad.gate, { close: () => this.closeScreen(), changed: () => { if (this.ui.state === 'menu') this.ui.hurry(); else this.ui.refreshSoon(); }, barShift: () => this.ui.barShift, onBar: (x, y) => this.ui.onBar(x, y), sheet: (el) => this.ui.isSheet(el), shown: (x, y) => this.ui.shows(x, y), miss: (el) => this.pressAnywhere(el) });
     this.log.onLine((line) => {
       if (!line.startsWith(ADVICE) && isOutOfMemory(line)) this.setTrouble(OUT_OF_MEMORY);
       this.panel.refresh();
@@ -1821,6 +1823,18 @@ export class Tab2VR {
   }
 
   private get pressesHud(): boolean { return !!this.controls?.hasCursor && !this.lock?.element; }
+
+  /**
+   * The trigger in a menu, and nothing to press under the ray: "Click anywhere to start". A page that reads a gamepad hears no mouse from us, and often begins
+   * by the mouse or a key only. The game keeps the trigger as well.
+   */
+  private pressAnywhere(el: Element): void {
+    const { win, keys } = this, asks = () => startAsk(win.document.body?.innerText ?? ''), ask = asks();
+    if (el.localName === 'canvas' && !ask?.click) return; // the picture of the game: a click there may shoot
+    if (this.controls?.channel !== 'keys') keys.tap('Button0');
+    if (ask?.key) win.setTimeout(() => { if (this.ui.state === 'menu' && asks()?.key === ask.key) keys.tap(ask.key!); }, ASK_MS);
+  }
+
   private laserMode(): LaserMode {
     if (this.panel.settingsOpen) return 'settings';
     if (this.ui.pointing) return 'page';
