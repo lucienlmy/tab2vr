@@ -658,7 +658,7 @@ if (params.has('wet')) {
   pane.renderOrder = 9;
   const take = (r: THREE.WebGLRenderer) => {
     r.getDrawingBufferSize(size);
-    if (seen.value?.image.width !== size.x || seen.value.image.height !== size.y) { seen.value?.dispose(); seen.value = new THREE.FramebufferTexture(size.x, size.y); }
+    if (seen.value?.image.width !== size.x || seen.value.image.height !== size.y) { seen.value?.dispose(); seen.value = new THREE.FramebufferTexture(size.x, size.y); if (params.get('wet') === 'buffer') seen.value.type = THREE.HalfFloatType; } // as the buffer that it comes from
     if (Number(THREE.REVISION) < 165) (r.copyFramebufferToTexture as unknown as (p: THREE.Vector2, t: THREE.Texture) => void)(new THREE.Vector2(), seen.value); else r.copyFramebufferToTexture(seen.value);
   };
   if (params.get('wet') === 'buffer') {
