@@ -127,12 +127,18 @@ for (const three of ['three', 'three-r150']) {
     await page.evaluate(() => { (window.__xrDevice as unknown as { ipd: number }).ipd = 0.3; }); // to see it better
     await enterVr(page);
     await page.waitForTimeout(500);
-    const shown = await eyes(page, 'magenta'), there = await eyes(page, 'cyan');
+    const near = 500, shown = await eyes(page, 'yellow', false, near), there = await eyes(page, 'cyan', false, near); // further up is a small and coarse one, far away
     expect(Math.min(shown.left.count, shown.right.count, there.left.count, there.right.count)).toBeGreaterThan(100);
     const apart = there.left.x - there.right.x;
     expect(apart, 'stereo').toBeGreaterThan(0.02);
     expect(Math.abs(shown.left.x - shown.right.x - apart), 'as far away as what is really there').toBeLessThan(0.005);
     expect(Math.abs(shown.left.y - shown.right.y)).toBeLessThan(0.004);
+    // The other eye's reflection is made from that of the first one: the world is not drawn once more for it.
+    const drawn = () => page.evaluate(() => [window.__fixture!.reflected!, window.__tab2vr.frameStats.frames] as const);
+    const [was, at] = await drawn();
+    await page.waitForTimeout(1000);
+    const [now, to] = await drawn();
+    expect((now - was) / (to - at), 'once a frame').toBeLessThan(1.3);
     expect(errors).toEqual([]);
   });
 }

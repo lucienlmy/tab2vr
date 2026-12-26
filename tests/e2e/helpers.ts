@@ -6,7 +6,7 @@ declare global {
   interface Window {
     __tab2vr: Tab2VR;
     __xrDevice: XRDevice;
-    __fixture?: { frames: number; connected: number; pressed: number[]; axes: number[]; events: string[]; loading?: boolean; portrait?: boolean; warming?: boolean; astray?: boolean; waits?: boolean; worlds?: number; prepare?: () => void; trail?: (much: number) => void; close?: () => void };
+    __fixture?: { frames: number; connected: number; pressed: number[]; axes: number[]; events: string[]; loading?: boolean; portrait?: boolean; warming?: boolean; astray?: boolean; waits?: boolean; worlds?: number; reflected?: number; prepare?: () => void; trail?: (much: number) => void; close?: () => void };
   }
 }
 
@@ -35,10 +35,10 @@ export async function putCardsAway(page: Page): Promise<void> {
 }
 
 /** Where a colour is in each half of the screen: x and y are the average position within the half, 0…1; y grows downwards. */
-export async function eyes(page: Page, color: 'red' | 'yellow' | 'magenta' | 'cyan' | 'white', cards = false): Promise<{ left: Blob; right: Blob }> {
+export async function eyes(page: Page, color: 'red' | 'yellow' | 'magenta' | 'cyan' | 'white', cards = false, from = 80): Promise<{ left: Blob; right: Blob }> {
   if (!cards) await putCardsAway(page);
   const png = (await page.screenshot()).toString('base64');
-  return page.evaluate(async ([data, name]) => {
+  return page.evaluate(async ([data, name, from]) => {
     const img = new Image();
     img.src = 'data:image/png;base64,' + data;
     await img.decode();
@@ -49,7 +49,7 @@ export async function eyes(page: Page, color: 'red' | 'yellow' | 'magenta' | 'cy
     const { data: px } = ctx.getImageData(0, 0, c.width, c.height);
     const half = c.width / 2;
     const out = [{ count: 0, x: 0, y: 0 }, { count: 0, x: 0, y: 0 }];
-    for (let y = 80; y < c.height; y++) { // below the panel
+    for (let y = from; y < c.height; y++) { // below the panel
       for (let x = 0; x < c.width; x++) {
         const i = (y * c.width + x) * 4;
         const [r, g, b] = [px[i]! > 110, px[i + 1]! > 110, px[i + 2]! > 110];
@@ -68,7 +68,7 @@ export async function eyes(page: Page, color: 'red' | 'yellow' | 'magenta' | 'cy
     }
     for (const o of out) if (o.count) { o.x /= o.count; o.y /= o.count; }
     return { left: out[0]!, right: out[1]! };
-  }, [png, color] as const);
+  }, [png, color, from] as const);
 }
 
 /** At least so long, and at least so many frames of the headset: on a busy machine a frame may take longer than a press. */

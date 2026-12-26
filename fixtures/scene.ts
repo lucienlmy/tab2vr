@@ -321,7 +321,7 @@ if (mode === 'hdr' || mode === 'water') {
   }
 }
 
-// A river (?mode=hdr&river=on) shows what stands above it: a magenta box that is only in the reflection. A cyan one is as deep below the water, beside it.
+// A river (?mode=hdr&river=on) shows what stands above it: a yellow box that is only in the reflection. A cyan one is as deep below the water, beside it.
 let river: { water: THREE.Mesh; box: THREE.Mesh; twin: THREE.Mesh; mirror: THREE.Matrix4 } | null = null;
 if (hdr && params.get('river') === 'on') {
   const mirror = new THREE.Matrix4(), water = new THREE.Mesh(new THREE.PlaneGeometry(40, 40), new THREE.ShaderMaterial({
@@ -336,9 +336,10 @@ if (hdr && params.get('river') === 'on') {
     scene.add(m);
     return m;
   };
-  river = { water, box: plain(0xff00ff, -0.5, 0.8), twin: plain(0x00ffff, 0.5, -0.8), mirror };
+  river = { water, box: plain(0xffff00, -0.5, 0.8), twin: plain(0x00ffff, 0.5, -0.8), mirror };
   (river.twin.material as THREE.Material).depthTest = false;
   (river.twin.material as THREE.Material).transparent = true; // after the water
+  river.box.onBeforeRender = () => { state.reflected = (state.reflected ?? 0) + 1; }; // it is in the reflection alone
   scene.add(water);
 }
 function reflect(): void {
