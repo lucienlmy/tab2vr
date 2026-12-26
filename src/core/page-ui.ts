@@ -869,6 +869,7 @@ function isTitle(win: Window & typeof globalThis, start: Element, others: Array<
 const TITLE = 0.15; // of the window
 
 const ROWS = 0.04; // of the window: a row of small buttons at the edge of a game takes less
+const GAP = 0.2; // of the window: no list is torn apart that far, but a HUD has its news above and the ship below at the same edge
 const BROAD = 0.2; // of the window: two buttons as large as this leave nothing to play with, wherever they stand
 /** What lies over all of the game, seen or not, and keeps the mouse from it. */
 function sheetOf(win: Window & typeof globalThis, width: number, height: number): Element | null {
@@ -879,6 +880,13 @@ function sheetOf(win: Window & typeof globalThis, width: number, height: number)
     return el.localName === 'canvas' || el.querySelector('canvas') || el === win.document.body || el === win.document.documentElement ? null : el;
   }
   return null;
+}
+
+/** What stands one below the other from `first` on, up to the first large gap. */
+function columnFrom<T extends { r: DOMRect }>(first: DOMRect, list: T[], gap: number): T[] {
+  let end = first.bottom;
+  return list.filter(({ r }) => Math.abs(r.left - first.left) < 4 && r.top >= first.top).sort((a, b) => a.r.top - b.r.top)
+    .filter(({ r }) => { if (r.top - end > gap) return false; end = Math.max(end, r.bottom); return true; });
 }
 
 /**
@@ -914,7 +922,7 @@ function hasPanel(win: Window & typeof globalThis, width: number, height: number
   // Two are a list if one of them starts the game: "Play", "Watch a demo".
   const large = (some: typeof list) => some.length > (some.some(({ b }) => GO.test(saysOf(b))) ? 1 : 2) && some.reduce((n, { r }) => n + r.width * r.height, 0) > width * height * ROWS;
   // Without a sheet the mouse still reaches the game between them: only what stands one below the other is a list then, and not what a finger plays with.
-  if ((sheet && large(list.filter(({ b }) => sheet.contains(b)))) || list.some(({ r: { left } }) => large(list.filter(({ r }) => Math.abs(r.left - left) < 4)))) return true;
+  if ((sheet && large(list.filter(({ b }) => sheet.contains(b)))) || list.some(({ r }) => large(columnFrom(r, list, height * GAP)))) return true;
   if (list.some(({ b }) => GO.test(saysOf(b)) && isTitle(win, b, list.filter((x) => x.b !== b), width, height))) return true;
   let settings = 0;
   for (const el of doc.querySelectorAll(SETTING)) if (usable(el) && ++settings > 2) return true;
