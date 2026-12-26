@@ -11,7 +11,7 @@ type Gl = WebGL2RenderingContext;
 type Method = (...args: unknown[]) => unknown;
 /** One number, vector or matrix of a program. `value`: what the card has now; null: nobody has set it since we listen. */
 interface Uniform { loc: object; prog: Prog; name: string; value: ArrayLike<number> | null; size: number; op: number; sampler: boolean; kind: number; ways: number; seen: boolean; stamp: number; was: ArrayLike<number> | null; late: boolean }
-interface Prog { id: object; all: Uniform[]; known: boolean; /** changed since the tape began */ told: Uniform[]; tape: number; ready: number }
+interface Prog { id: object; all: Uniform[]; known: boolean; /** changed since the tape began */ told: Uniform[]; tape: number; ready: number; /** three.js knows nothing of it, and it asks for nothing */ plain: boolean }
 /** One switch of the card. */
 interface Switch { key: number; op: number; args: unknown[]; stamp: number; was: unknown[] | null }
 /** One draw, or something else that changes a picture. */
@@ -328,7 +328,7 @@ export class GlTape {
   private use(p: object | null): void {
     if (!p) { this.prog = null; return; }
     let prog = this.progs.get(p);
-    if (!prog) this.progs.set(p, prog = { id: p, all: [], known: false, told: [], tape: 0, ready: 0 });
+    if (!prog) this.progs.set(p, prog = { id: p, all: [], known: false, told: [], tape: 0, ready: 0, plain: false });
     this.prog = prog;
     if (this.tape && prog.tape !== this.stamp) { prog.tape = this.stamp; this.tape.progs.push(prog); if (!prog.known) this.meet(prog); }
   }
@@ -336,6 +336,8 @@ export class GlTape {
   /** The names of a program's numbers, and which of them are pictures. */
   private meet(prog: Prog): void {
     const p = (this.renderer.info.programs as unknown as Array<{ program?: object; getUniforms?(): Leaf }>).find((x) => x.program === prog.id);
+    // One that asks for nothing draws the same for both eyes, like the step of ours that cleans the smoothed picture.
+    if (!p && this.gl.getProgramParameter(prog.id as WebGLProgram, this.gl.ACTIVE_UNIFORMS) === 0) { prog.known = prog.plain = true; return; }
     if (!p?.getUniforms) { if (this.tape) this.tape.bad ||= 'a program of the page\'s own'; return; }
     prog.known = true;
     const walk = (leaf: Leaf): void => {
@@ -376,7 +378,7 @@ export class GlTape {
   private deed(i: number, args: unknown[]): void {
     const tape = this.tape!, { by } = this;
     if (i < DRAWS) this.by = null;
-    if (i < DRAWS) { tape.draws++; if (this.atStart) tape.bad ||= 'a draw before any program'; }
+    if (i < DRAWS) { if (!this.prog?.plain) tape.draws++; if (this.atStart) tape.bad ||= 'a draw before any program'; }
     if (tape.bad) return;
     if (i === MIPMAP && this.sent.has(this.pictureAt(this.unit, Math.max(KINDS.indexOf(args[0] as number), 0)))) return; // of a picture that has just been sent: it is there for both
     this.note(i, args);

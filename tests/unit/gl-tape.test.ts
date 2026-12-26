@@ -42,11 +42,13 @@ class Card {
 }
 
 /** As three.js draws: it sends the numbers that hang on the camera, and leaves out what the card has already. `odd`: a number that each eye has its own of. */
-function world({ things = 3, odd = () => 0, smooth = false, batch = false, live = false, wood, forest, seen }: { forest?: Object3D; seen?: { value: number }; wood?: (draw: number) => number; live?: boolean; batch?: boolean;  things?: number; odd?: (draw: number) => number; smooth?: boolean } = {}) {
+function world({ own = -1, things = 3, odd = () => 0, smooth = false, batch = false, live = false, wood, forest, seen }: { forest?: Object3D; seen?: { value: number }; /** a program that three.js knows nothing of, with so many numbers, draws last */ own?: number; wood?: (draw: number) => number; live?: boolean; batch?: boolean;  things?: number; odd?: (draw: number) => number; smooth?: boolean } = {}) {
   const gl = new Card(), names = ['modelViewMatrix', 'projectionMatrix', 'cameraPosition', 'glow'], locs = names.map(() => ({}));
   const program = { numbers: new Map<object, number[]>(), names: new Map(locs.map((l, i) => [l, names[i]!])) };
   const call = (n: string, ...a: unknown[]): unknown => (gl[n] as (...a: unknown[]) => unknown)(...a);
   const shade = { numbers: new Map<object, number[]>(), names: new Map<object, string>() }, map = {}; // the shadows: drawn once, for both eyes
+  const alien = { numbers: new Map<object, number[]>(), names: new Map<object, string>() };
+  gl.ACTIVE_UNIFORMS = 0x8b86; gl.getProgramParameter = (p: unknown, what: number) => (p === alien && what === 0x8b86 ? own : 1);
   let first = true, home: unknown = null;
   const picture = {}, places = Array.from({ length: things }, (_, i) => new Matrix4().makeTranslation(i, 1, -5 - i));
   const buffers = [{}, {}, {}], smoothed = new Map<object, object>(buffers.map((b) => [b, {}]));
@@ -86,6 +88,7 @@ function world({ things = 3, odd = () => 0, smooth = false, batch = false, live 
       renderer.info.render.calls++; gl.many.multiDrawElementsWEBGL(4, counts, 0, 5123, new Int32Array(8), 0, 2);
       counts.fill(99); // three.js writes the next ones into the same list
     }
+    if (own >= 0) { renderer.state.useProgram(alien); call('drawElements', 4, 3, 5123, 0); }
     if (smooth) {
       call('bindFramebuffer', READ_FB, home); call('bindFramebuffer', DRAW_FB, smoothed.get(home as object)); call('blitFramebuffer', 0, 0, 64, 64, 0, 0, 64, 64, 0x4000, 0x2600);
       call('bindFramebuffer', READ_FB, null); call('bindFramebuffer', DRAW_FB, home);
@@ -147,6 +150,17 @@ describe('the second eye on WebGL', () => {
     expect(w.frame(4.2, undefined, 2).turns, 'said again').toBe(1);
     expect(w.gl.copied).toEqual([[w.buffers[2], w.smoothed.get(w.buffers[2]!)]]);
     expect(w.gl.copied[0]![1]).toBe(w.smoothed.get(w.buffers[2]!));
+  });
+
+  it('a program that three.js knows nothing of is said again if it asks for nothing, like the step that cleans the smoothed picture', () => {
+    const w = world({ smooth: true, own: 0 });
+    for (let t = 0; t < 3; t++) w.frame(t);
+    const { second, turns } = w.frame(3.5);
+    expect(turns, 'said again').toBe(1);
+    expect(second, 'with that step').toHaveLength(4);
+    alike(second, w.truth());
+    const other = world({ smooth: true, own: 1 });
+    for (let t = 0; t < 6; t++) expect(other.frame(t).turns, 'nobody knows its number').toBe(2);
   });
 
   it('many things drawn with one call: both eyes take the same ones, from a list that three.js has written over since', () => {
