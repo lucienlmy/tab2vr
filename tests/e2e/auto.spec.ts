@@ -977,7 +977,7 @@ for (const three of ['three', 'three-r150']) test(`${three}: a HUD that the game
   expect(errors).toEqual([]);
 });
 
-for (const query of ['wet', 'wet=after']) test(`a world that shows a copy of the screen, like a wet road, shows each eye what that eye sees: ${query}`, async ({ page }) => {
+for (const query of ['wet', 'wet=after', 'wet=buffer']) test(`a world that shows a copy of the screen, like a wet road, shows each eye what that eye sees: ${query}`, async ({ page }) => {
   const errors = await open(page, '');
   await enterVr(page);
   await stereo(page);

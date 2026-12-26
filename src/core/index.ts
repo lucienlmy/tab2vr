@@ -628,8 +628,9 @@ export class Tab2VR {
       // A flare copies a few points around itself, and knows where the eye is on the screen: that is right as it is.
       if (!v.copied) v.copied = (!t || t === self.xrTarget) && takesScreen(args, renderer.domElement.width) && habit.seen(performance.now());
       const to = self.active === v && self.eyeFrames?.whole ? self.eyeFrames.target as WebGLRenderTarget | null : null; // null: not between the first and the last draw for an eye
-      if (!to || (t && t !== to && t !== self.xrTarget) || !takesScreen(args, to.viewport.z)) return copy.apply(this, args);
-      const same = args.map((a) => (a && !(a as { isTexture?: boolean }).isTexture && typeof a === 'object' ? { ...a } : a)); // the page may use its vector for something else
+      const own = t && t !== to && t !== self.xrTarget, same = args.map((a) => (a && !(a as { isTexture?: boolean }).isTexture && typeof a === 'object' ? { ...a } : a)); // the page may use its vector for something else
+      if (to && own) self.eyeFrames!.last?.copies(() => { (renderer as { copyFramebufferToTexture: typeof copy }).copyFramebufferToTexture(...same); }, args.find((a) => (a as { isTexture?: boolean } | null)?.isTexture)); // behind glass and water is what this eye sees there
+      if (!to || own || !takesScreen(args, to.viewport.z)) return copy.apply(this, args);
       const run = (): unknown => {
         const eye = self.eyeFrames!.target as WebGLRenderTarget, before = renderer.getRenderTarget();
         if (before === eye) return self.screenCopy.run(renderer, eye, copy, same);

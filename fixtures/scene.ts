@@ -646,8 +646,8 @@ if (shooter) {
     look.pitch -= e.movementY * 0.002;
   });
 }
-let wetAfter: (() => void) | null = null;
-// `wet`: a pane in front of the red box shows, in magenta, what the page has copied from the screen in the middle of drawing its world. As wide as the drawing buffer says. `wet=after`: copied when the world is finished, and drawn over it.
+let wetAfter: (() => void) | null = null, wetRoom: (() => void) | null = null;
+// `wet`: a pane in front of the red box shows, in magenta, what the page has copied from the screen in the middle of drawing its world. As wide as the drawing buffer says. `wet=after`: copied when the world is finished, and drawn over it. `wet=buffer`: the same in a buffer of its own, which a last step brings to the screen.
 if (params.has('wet')) {
   scene.remove(mirror); // it draws the pane into a small picture of its own with several samples, and there is no copying from that
   const size = new THREE.Vector2(), seen = { value: null as THREE.FramebufferTexture | null };
@@ -661,7 +661,26 @@ if (params.has('wet')) {
     if (seen.value?.image.width !== size.x || seen.value.image.height !== size.y) { seen.value?.dispose(); seen.value = new THREE.FramebufferTexture(size.x, size.y); }
     if (Number(THREE.REVISION) < 165) (r.copyFramebufferToTexture as unknown as (p: THREE.Vector2, t: THREE.Texture) => void)(new THREE.Vector2(), seen.value); else r.copyFramebufferToTexture(seen.value);
   };
-  if (params.get('wet') !== 'after') { pane.onBeforeRender = take; scene.add(pane); } else {
+  if (params.get('wet') === 'buffer') {
+    const own = new THREE.Scene().add(pane), room = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType });
+    const last = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({ uniforms: { picture: { value: room.texture } }, depthTest: false, depthWrite: false,
+      vertexShader: 'varying vec2 at; void main() { at = uv; gl_Position = vec4(position.xy, 1.0, 1.0); }', fragmentShader: 'uniform sampler2D picture; varying vec2 at; void main() { gl_FragColor = vec4(texture2D(picture, at).rgb, 1.0); }' }));
+    last.frustumCulled = false;
+    const flat = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+    wetRoom = () => {
+      renderer.getDrawingBufferSize(size);
+      if (room.width !== size.x || room.height !== size.y) room.setSize(size.x, size.y);
+      const { autoClear } = renderer;
+      renderer.setRenderTarget(room);
+      renderer.render(scene, camera);
+      take(renderer);
+      renderer.autoClear = false;
+      renderer.render(own, camera);
+      renderer.autoClear = autoClear;
+      renderer.setRenderTarget(null);
+      renderer.render(last, flat);
+    };
+  } else if (params.get('wet') !== 'after') { pane.onBeforeRender = take; scene.add(pane); } else {
     const own = new THREE.Scene();
     own.add(pane);
     wetAfter = () => { take(renderer); const { autoClear } = renderer; renderer.autoClear = false; renderer.render(own, camera); renderer.autoClear = autoClear; };
@@ -896,7 +915,8 @@ function frame(time = 0): void {
     renderer.setRenderTarget(null);
     return;
   }
-  if (cabin) cabin.render();
+  if (wetRoom) wetRoom();
+  else if (cabin) cabin.render();
   else if (engine) engine.render();
   else if (composer && (state as { race?: boolean }).race) renderer.render(scene, chase);
   else if (composer) {

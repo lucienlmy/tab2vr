@@ -38,7 +38,7 @@ export class SmoothEdges {
     if (!copy) return;
     const { changed } = this, mine = r.copyFramebufferToTexture = function (this: unknown, ...args: unknown[]) {
       const target = renderer.getRenderTarget() as WebGLRenderTarget | null;
-      if (!target || !changed.has(target)) return copy.apply(this, args);
+      if (!target || !(target.samples > 0 || changed.has(target))) return copy.apply(this, args); // the second eye's own buffer is made like the page's
       const { samples } = target, [face, level] = [renderer.getActiveCubeFace(), renderer.getActiveMipmapLevel()];
       target.samples = 0;
       renderer.setRenderTarget(target, face, level);

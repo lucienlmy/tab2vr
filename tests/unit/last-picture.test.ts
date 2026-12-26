@@ -591,6 +591,42 @@ it('a copy of the screen between two draws is made for the other eye too, in its
   expect(done).toEqual(['draw', 'copy', 'draw', 'draw', 'copy', 'draw']);
 });
 
+it('a copy of a buffer of the page is made for the other eye too, unless a step has read it before: then it is the picture of the last frame', () => {
+  const behind = new Texture(), before = new Texture(), done: string[] = [], camera = new PerspectiveCamera(), buffer = new WebGLRenderTarget(64, 64);
+  const { last, on } = noting(() => {});
+  const step = new Mesh(new PlaneGeometry(), new ShaderMaterial({ uniforms: { before: { value: before } } }));
+  for (let frame = 0; frame < 2; frame++) {
+    last.begin(frame, true);
+    on(buffer);
+    last.note([step, new OrthographicCamera()] as never, false);
+    last.note([new Scene(), camera] as never, true);
+    last.copies(() => done.push('what is behind'), behind);
+    last.copies(() => done.push('for the next frame'), before);
+    last.end(true);
+    last.play((_, d) => d(), 1, true);
+  }
+  expect(done).toEqual(['what is behind', 'what is behind']);
+});
+
+it('a world that is drawn twice in a frame shows for the other eye what was there each time, also in a group that is hidden by now', () => {
+  const world = new Scene(), group = new Scene(), thing = new Mesh(new PlaneGeometry(), new MeshBasicMaterial()), other = new Mesh(new PlaneGeometry(), new MeshBasicMaterial()), camera = new PerspectiveCamera(), seen: string[] = [];
+  world.add(group.add(thing, other));
+  const { last, on } = noting(() => { const all: string[] = []; world.traverseVisible((o) => { if (o === thing) all.push('thing'); if (o === other) all.push('other'); }); seen.push(all.join()); });
+  for (let frame = 0; frame < 3; frame++) {
+    last.begin(frame, true);
+    on(new WebGLRenderTarget(64, 64));
+    group.visible = thing.visible = true; other.visible = false;
+    last.note([world, camera] as never, true);
+    on(new WebGLRenderTarget(64, 64));
+    group.visible = thing.visible = false; other.visible = true;
+    last.note([world, camera] as never, true);
+    last.end(true);
+    last.play((_, d) => d(), 1, true);
+    expect([group.visible, thing.visible, other.visible], 'the page keeps its own').toEqual([false, false, true]);
+  }
+  expect(seen).toEqual(['thing', '', 'thing', '', 'thing', '']);
+});
+
 it('a copy from one buffer to another, past three.js, is made for the other eye too', () => {
   const gl = {
     READ_FRAMEBUFFER: 1, DRAW_FRAMEBUFFER: 2, READ_FRAMEBUFFER_BINDING: 1, DRAW_FRAMEBUFFER_BINDING: 2, bound: [null, null, null] as unknown[], copies: [] as unknown[],
