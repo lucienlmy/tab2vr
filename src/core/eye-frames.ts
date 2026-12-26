@@ -525,6 +525,13 @@ export class EyeFrames {
   firstOf(camera: PerspectiveCamera): readonly EyeCamera[] | null { return this.eye && this.applied && !this.index && camera === this.camera ? this.eyes : null; }
   /** The page draws for the first eye. */
   get isFirst(): boolean { return !!this.eye && !this.index; }
+  /** The page draws once, and the second eye gets the same picture from its own place. */
+  get repeats(): boolean { return this.once && !!this.last?.ready; }
+  /** The same as `firstOf`, also when the camera is only put to the eye as three.js updates it, which is about to happen. */
+  firstSoon(camera: PerspectiveCamera): readonly EyeCamera[] | null {
+    const soon = this.poses === 'all' && !camera.parent && camera.matrixWorldAutoUpdate !== false;
+    return this.eye && (this.applied || soon) && !this.index && camera === this.camera ? this.eyes : null;
+  }
   /** The shadows are those of the first eye: not the page's wish. */
   get isSecond(): boolean { return !!this.eye && this.index > 0; }
 

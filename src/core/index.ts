@@ -44,6 +44,7 @@ import { DragSender } from './drag-turn';
 import { isWheel, KeySender } from './keys';
 import { keepOver } from './kept-hooks';
 import { LaserPointer, rayOf, type Laser, type LaserMode, pulse } from './laser';
+import { forBoth, GlTape } from './gl-tape';
 import { LateReads } from './late-reads';
 import { LayerParts, withEyeLayers } from './layers';
 import { LastPicture } from './last-picture';
@@ -291,6 +292,7 @@ export class Tab2VR {
   private patches: ShaderPatches | null = null;
   private glass: SolidGlass | null = null;
   private reads: LateReads | null = null;
+  private tape: GlTape | null = null;
   private timer: GpuTimer | GpuClock | null = null;
   private readonly parts = new LayerParts();
   /** WebGPU, when the bare scene goes to the headset */
@@ -953,8 +955,10 @@ export class Tab2VR {
     if (map && this.maps && v.depth === 1) return this.drawMap(v, args, target!);
     this.maps?.touched(target);
     const draw = () => {
-      const page = () => { v.render.apply(r, args); }, last = v.depth === 1 && !eyeFrames!.isSecond ? eyeFrames!.last : null, own = last ? () => last.first(page) : page, scene = args[0] as Scene;
-      const camera = args[1] as PerspectiveCamera, eyes = main && v.depth === 1 ? eyeFrames!.firstOf(camera) : null;
+      const scene = args[0] as Scene, camera = args[1] as PerspectiveCamera, eyes = main && v.depth === 1 ? eyeFrames!.firstOf(camera) : null;
+      const plain = () => { v.render.apply(r, args); }, tape = main && v.depth === 1 && eyeFrames!.repeats ? this.tape : null, both = tape && eyeFrames!.firstSoon(camera), shown = eyeFrames?.last ?? null;
+      const said = !tape ? plain : both ? () => { tape.record(scene, camera, () => forBoth(camera, both), plain); } : eyeFrames!.isSecond ? () => { tape.second(scene, camera, plain, (eyeFrames!.numbers?.parted ?? 0) + (shown?.swapped ?? 0)); } : plain;
+      const own = shown && v.depth === 1 && !eyeFrames!.isSecond ? () => shown.first(said) : said;
       if (this.lean && !eyes && !eyeFrames!.isSecond) this.unseenShadows?.noteReuse(scene);
       const run = this.lean ? () => { this.lean!.draw(scene, v.depth === 1 ? eyeFrames!.last?.now ?? null : null, own, eyes && { camera, eyes }); } : own;
       if (this.profile?.handCamera && !main) eyeFrames!.asEye(args[1] as PerspectiveCamera, run, apart, !this.picksPicture ? null : args[0] as Scene); else run();
@@ -1320,6 +1324,7 @@ export class Tab2VR {
       this.screenReads = new ScreenReads(v.renderer.getContext() as WebGL2RenderingContext, () => this.shownNow(v), () => this.between?.draw(), (args) => this.smallDraws?.copy(args, this.frameStats.frames) ?? null);
       this.smallDraws = new SmallDraws(v.renderer, v.render, canvas, () => this.xrTarget, (x) => this.log.error('a small picture of the page', x));
     }
+    if (GlTape.fits(v.renderer)) this.attempt('the tape for the second eye', () => { this.tape = new GlTape(v.renderer, (t) => this.log.note(t)); });
     if (this.profile?.lateReads && !v.gpu) this.reads = new LateReads(v.renderer.getContext() as WebGL2RenderingContext);
     if (this.profile?.solidGlass && !v.gpu) this.glass = new SolidGlass(this.profile.solidGlass);
     this.patchShaders(v.selector.main!);
@@ -2254,6 +2259,7 @@ export class Tab2VR {
     this.attempt('film', () => film?.dispose());
     this.attempt('head camera', () => headCamera?.dispose());
     this.attempt('maps', () => maps?.dispose());
+    this.attempt('the tape for the second eye', () => { this.tape?.dispose(); this.tape = null; });
     this.attempt('lean world', () => { this.lean?.dispose(); this.lean = null; });
     this.attempt('clears', () => { this.unwatchClears?.(); this.unwatchClears = null; this.worldSettings.forget(); });
     this.attempt('draws between frames', () => { this.between?.dispose(); this.between = null; }); // before the eye frames: they have wrapped the same calls first

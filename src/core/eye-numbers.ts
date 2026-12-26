@@ -573,6 +573,11 @@ export class EyeNumbers {
     return () => write(t, own);
   }
 
+  /** How often something that was the same for both eyes has become another for each, like the place of a sun that comes into view. */
+  parted = 0;
+  private readonly firsts = new WeakMap<object, readonly number[]>();
+  private readonly apart = new WeakSet<object>();
+
   /** Everything the page has made of its camera's matrices is about eye `i`, until the returned function is called. */
   toEye(i: number, scene: Scene | null): () => void {
     const { watching } = this;
@@ -604,7 +609,15 @@ export class EyeNumbers {
       if (n.eyes) n.eyes[i] = { sight, value };
       return value;
     }); // all of them first: they are made of each other
-    made.forEach(([t], k) => write(t, values[k]!));
+    made.forEach(([t], k) => {
+      const first = this.firsts.get(t), value = values[k]!;
+      write(t, value);
+      if (this.blurs) return;
+      if (!i) this.firsts.set(t, value);
+      else if (!first) return;
+      else if (first.every((n, at) => n === value[at])) this.apart.delete(t);
+      else if (!this.apart.has(t)) { this.apart.add(t); this.parted++; }
+    });
     const { lent } = this;
     this.lent = made;
     return () => {
