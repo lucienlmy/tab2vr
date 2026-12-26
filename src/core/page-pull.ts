@@ -74,7 +74,8 @@ export class PagePull {
         this.until = now + LONGEST;
         return this.meant;
       }
-      if (weak) this.usual = null; // it turns less from now on, that is all
+      // It turns less from now on, that is all; or more: what was taken for usual was learnt while the page pulled.
+      if (weak || (this.even(usual) && this.share(0.5) * WEAK > usual)) this.usual = null;
       this.calm();
     }
     // Not decided yet. Nothing has come of it if the camera is where it was sent.
