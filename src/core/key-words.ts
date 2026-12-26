@@ -286,15 +286,17 @@ export class KeyWords {
     if (!moved) return false;
     const before = [...this.now].join();
     this.now.clear();
+    const all: Array<{ p: Pair; code: string | undefined; label: string }> = [];
     for (const el of this.spots.keys()) {
       if (!seen(el)) continue;
       const found: Array<Pair | Turns> = [];
       this.last(el, found);
-      for (const p of inGame(inOrder(found), el)) {
-        const code = p.keys.find((k) => !/^(?:Key[WASD]|Arrow.*|Mouse|Escape)$/.test(k)), label = labelFrom(p.does);
-        if (code && this.twice.has(code) && !p.pressed && (!p.el || seen(p.el))) this.shown.set(code, label);
-        if (code && !WHEN.test(p.does) && !COUNTS.test(label) && !p.pressed && !p.unsure && !p.many && label.length > 2 && this.labels.has(code) && this.labels.get(code) !== label && (!p.el || seen(p.el))) this.now.set(code, label);
-      }
+      for (const p of inGame(inOrder(found), el)) all.push({ p, code: p.keys.find((k) => !/^(?:Key[WASD]|Arrow.*|Mouse|Escape)$/.test(k)), label: labelFrom(p.does) });
+    }
+    const listed = severalOf(all.filter(({ p, code }) => code && !p.pressed && (!p.el || seen(p.el))).map(({ code, label }) => [code!, label]));
+    for (const { p, code, label } of all) {
+      if (code && this.twice.has(code) && !listed.has(code) && !p.pressed && (!p.el || seen(p.el))) this.shown.set(code, label);
+      if (code && !WHEN.test(p.does) && !COUNTS.test(label) && !p.pressed && !p.unsure && !p.many && label.length > 2 && this.labels.has(code) && this.labels.get(code) !== label && (!p.el || seen(p.el))) this.now.set(code, label);
     }
     for (const [code, label] of this.shown) if (!this.now.has(code) && this.labels.get(code) !== label) this.now.set(code, label);
     return [...this.now].join() !== before;
@@ -337,8 +339,9 @@ export class KeyWords {
     // "Shift: hover and land" in the air, "Shift: sprint" on the ground: only one of the two is shown, and which one changes.
     const { twice } = this, said = new Map<string, string>();
     for (const { keys, does, pressed } of pairs) if (keys.length === 1 && !pressed) { const was = said.get(keys[0]!), label = labelFrom(does); if (was === undefined) said.set(keys[0]!, label); else if (was !== label) twice.add(keys[0]!); }
+    const listed = severalOf(pairs.filter((p) => p.el && !p.pressed && p.keys.length === 1 && seen(p.el)).map((p) => [p.keys[0]!, labelFrom(p.does)]));
     for (const { el, keys, pressed, does } of pairs) {
-      if (el && !pressed && keys.length === 1 && twice.has(keys[0]!) && seen(el)) this.shown.set(keys[0]!, labelFrom(does));
+      if (el && !pressed && keys.length === 1 && twice.has(keys[0]!) && !listed.has(keys[0]!) && seen(el)) this.shown.set(keys[0]!, labelFrom(does));
       // The element around it: pages put new elements in the place of the old ones.
       const all = el?.parentElement, spot = all && all !== root && all.childElementCount < 12 && (all.textContent ?? '').length < SPOT ? all : el;
       if (spot && !pressed && does.length < 40 && this.spots.size < 24 && !this.spots.has(spot) && (seen(spot) || twice.has(keys[0]!))) this.spots.set(spot, '');
@@ -610,6 +613,12 @@ function nextOnes(text: string): [string, string] | null {
 const SIDED = /^\W*(left|right)\s+((?!(?:turn|move|steer|strafe|lean|look|roll|yaw|bank|go|walk|step|side|arrow|key|click|mouse|button|stick|lane|rotate|tilt|pan|drag|shift|ctrl|control|alt|hand|foot)\b)\p{L}{3,12})\W*$/iu;
 const BEGINS = /^\W*(?:start|play|begin|continue|начать|играть|продолжить)(?!\p{L})/iu;
 const SPOT = 160; // letters: more is a list or a whole screen
+/** Keys with more than one name in sight at once: "Click: Strike" and "Click: Break free" in a list of controls. That is all they can do, not what they do now. */
+function severalOf(named: ReadonlyArray<readonly [code: string, label: string]>): Set<string> {
+  const first = new Map<string, string>(), several = new Set<string>();
+  for (const [code, label] of named) if ((first.get(code) ?? (first.set(code, label), label)) !== label) several.add(code);
+  return several;
+}
 export const seen = (el: Element): boolean => el.checkVisibility?.({ opacityProperty: true, visibilityProperty: true }) ?? true;
 
 /** "Load shell (R)" on a button that is only a picture: its tooltip has the key, and what it is for. */

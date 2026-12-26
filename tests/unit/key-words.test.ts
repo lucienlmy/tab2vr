@@ -298,6 +298,17 @@ it('a key that does one thing in the air and another on the ground keeps the nam
   expect([show(false, false), show(false, true), show(false, false), show(true, false), show(false, false)]).toEqual(['Hover and land', 'Sprint', 'Sprint', 'Hover and land', 'Hover and land']);
 });
 
+it('a list that names a key twice at once does not rename it once the list is gone', () => {
+  const root = dom('<p><b>Click</b> strike</p><p><b>Click</b> break free</p>'), [often, once] = root.childNodes as unknown as Array<Record<string, unknown> & { childNodes: object[]; on: boolean }>;
+  for (const line of [often!, once!]) for (const el of [line, ...line.childNodes]) Object.assign(el, { isConnected: true, textContent: 'Click', childElementCount: 1, checkVisibility: () => line.on });
+  const w = new KeyWords(), show = (a: boolean, b: boolean) => { often!.on = a; once!.on = b; w.readNow(); return w.now.get('Button0') ?? w.labelOf('Button0'); };
+  often!.on = once!.on = true;
+  w.read(root);
+  expect(show(false, false)).toBe('Strike');
+  // The second one beside the first is what counts at this moment, and only then.
+  expect([show(true, true), show(true, false), show(false, false)]).toEqual(['Break free', 'Strike', 'Strike']);
+});
+
 it('a letter together with Shift is a key of its own', () => {
   expect(codesOf('⇧T')).toEqual(['Shift:KeyT']);
   expect(codesOf('Shift+T')).toEqual(['Shift:KeyT']);
