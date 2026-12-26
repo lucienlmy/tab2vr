@@ -70,6 +70,7 @@ import { mountPage, mountTitle, readPad } from './page';
 const params = new URLSearchParams(location.search);
 const mode = params.get('mode') ?? 'raf';
 const renderer = new THREE.WebGLRenderer({ antialias: true, reversedDepthBuffer: params.has('reversed') && params.get('reversed') !== 'draw' });
+const { min: kept } = Math;
 renderer.setSize(innerWidth, innerHeight);
 const container = params.get('size') === 'container' ? document.createElement('div') : null;
 if (container) container.style.cssText = 'position:fixed;inset:0';
@@ -508,6 +509,7 @@ const cabin = mode === 'cockpit' ? (() => {
     return { small, take: step(outside.texture, near), add: step(small.texture, 'uniform sampler2D from; varying vec2 st; void main() { gl_FragColor = vec4(texture2D(from, st).rgb * 0.05 - vec3(st.y < 0.1 ? 1.0 : 0.0, 0.0, 0.0), 1.0); }', { transparent: true, blending: THREE.AdditiveBlending }) };
   })() : null;
   // `limit`: as many pixels at most along the longer side, made for a monitor.
+  // `kept`: with the `min` that it has taken out of `Math` when it started.
   // `same=skip`: a window that is as large as before is no reason to do anything.
   let fitted = '';
   if (ray) resolution.copy(renderer.getDrawingBufferSize(resolution));
@@ -523,7 +525,7 @@ const cabin = mode === 'cockpit' ? (() => {
       asked = height;
       return;
     }
-    const long = Math.max(innerWidth, innerHeight), k = (limit ? Math.min(limit, long) : long) / long;
+    const long = Math.max(innerWidth, innerHeight), k = (limit ? (params.has('kept') ? kept : Math.min)(limit, long) : long) / long;
     // `exact`: that limits the canvas, too, and the last step wants to meet each pixel once.
     if (params.has('exact')) renderer.setSize(Math.round(innerWidth * k), Math.round(innerHeight * k), false); else renderer.setSize(innerWidth, innerHeight);
     asked = innerHeight;
@@ -533,8 +535,19 @@ const cabin = mode === 'cockpit' ? (() => {
   };
   // `puts=canvas`: it looks in every frame whether its canvas is as large as its window, and all its buffers are as large as the canvas.
   // `puts=frame`: the new size waits for the next frame, not for the window to come to rest. `puts=note`: the page's own next frame sees to it.
+  // `puts=always`: nobody hears of it, and each frame asks for the window anew. Another function of the page puts a word into the middle of it.
   let noted = false;
-  addEventListener('resize', () => {
+  const always = params.get('puts') === 'always', word = document.createElement('i');
+  if (always) document.body.append(word);
+  const measure = () => {
+    const w = Math.round(innerWidth * Math.min(devicePixelRatio, 1.5)), h = Math.round(innerHeight * Math.min(devicePixelRatio, 1.5)), { width, height } = renderer.domElement;
+    if (width !== w || height !== h) { renderer.setPixelRatio(1); renderer.setSize(w, h, false); }
+    asked = innerHeight;
+    for (const t of [outside, inside]) t.setSize(w, h);
+    for (const c of [camera, driver]) { c.aspect = innerWidth / innerHeight; c.updateProjectionMatrix(); }
+  };
+  const mark = () => { word.dataset['at'] = `${innerWidth / 2} ${innerHeight / 2}`; };
+  if (!always) addEventListener('resize', () => {
     if (params.get('puts') === 'note') { noted = true; return; }
     if (params.get('puts') === 'canvas') return;
     if (params.get('puts') === 'frame') { waits ||= requestAnimationFrame(() => { waits = 0; fit(); }); return; }
@@ -551,6 +564,7 @@ const cabin = mode === 'cockpit' ? (() => {
         for (const t of [outside, inside]) if (t.width !== c.width || t.height !== c.height) t.setSize(c.width, c.height);
         for (const by of [camera, driver]) { by.aspect = innerWidth / innerHeight; by.updateProjectionMatrix(); }
       }
+      if (always) { mark(); measure(); }
       renderer.setClearColor(0, 0);
       for (const [to, world, by] of [[light, crowd, beam], [outside, scene, camera], [inside, inner, driver]] as const) {
         renderer.setRenderTarget(to);

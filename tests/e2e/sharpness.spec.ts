@@ -63,6 +63,19 @@ for (const [puts, what] of [['frame', 'only in the next frame'], ['note', 'in it
   await expect.poll(() => page.evaluate(() => { const { width, height } = (window as unknown as { __fixture: Inside }).__fixture.cabin.outside; return width / height; }), 'the page has its window again').toBeCloseTo(1280 / 720, 1);
 });
 
+test('a page that asks for its window in every frame and never hears of a new one draws as sharp as the eye, and its words stay where they belong', async ({ page }) => {
+  await open(page, 'puts=always');
+  await card(page, 2);
+  await expect.poll(async () => (await sharp(page)).y, { timeout: 12_000 }).toBeGreaterThan(1.1);
+  const { x, y } = await sharp(page);
+  expect(Math.abs(x / y - 1), 'the shape of the eye').toBeLessThan(0.02);
+  const { left, right } = await eyes(page, 'red');
+  expect(Math.min(left.count, right.count)).toBeGreaterThan(100);
+  expect(await page.evaluate(() => document.querySelector<HTMLElement>('i[data-at]')!.dataset['at']), 'the window for all the rest').toBe('640 360');
+  await page.evaluate(() => window.__tab2vr.exit());
+  await expect.poll(() => page.evaluate(() => { const { width, height } = (window as unknown as { __fixture: Inside }).__fixture.cabin.outside; return `${width} ${height} ${innerWidth}`; }), 'the page has its window again').toBe('1280 720 1280');
+});
+
 test('a page that makes its picture as large as its canvas in every frame gets the size of the eye, too', async ({ page }) => {
   test.setTimeout(90_000);
   const complaints: string[] = [];
@@ -95,8 +108,8 @@ test('a page that takes the size of what its canvas is in just now gets that of 
   expect(Math.abs(x / y - 1), 'the shape of the eye').toBeLessThan(0.02);
 });
 
-test('a page with a limit for a monitor draws as sharp as the eye when the card is quick', async ({ page }) => {
-  await open(page, 'limit=500');
+for (const [query, what] of [['', ''], ['&kept', ', also when it has kept a function of Math since its start']] as const) test(`a page with a limit for a monitor draws as sharp as the eye when the card is quick${what}`, async ({ page }) => {
+  await open(page, 'limit=500' + query);
   await page.waitForTimeout(300);
   expect((await sharp(page)).y).toBeLessThan(0.75);
   await card(page, 2);

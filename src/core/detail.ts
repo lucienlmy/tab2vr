@@ -428,6 +428,23 @@ export class Left {
   }
 }
 
+type Min = Math['min'];
+/** What stands in for `Math.min`, with a way to have it answer something else for a moment. */
+const standIns = new WeakMap<Min, { own: Min; answer(other: Min | null): void }>();
+
+/** Before the page starts: many write `const { min } = Math` once and for all, and what is put into `Math` later never reaches them. */
+export function openMin(math: Pick<Math, 'min'>): void {
+  const own = math.min;
+  if (standIns.has(own)) return;
+  let other: Min | null = null;
+  // Pages call it all the time: two numbers, as nearly always, go straight through.
+  function min(a: number, b: number): number {
+    return other === null && arguments.length === 2 ? own(a, b) : (other ?? own).apply(null, arguments as unknown as number[]);
+  }
+  standIns.set(min as Min, { own, answer: (f) => { other = f; } });
+  math.min = min as Min;
+}
+
 /**
  * While `run` runs, a limit for the size of a picture doesn't limit what the page has just been told: `sizes` (of `unround`), at one pixel
  * to a px. The usual ways to write one: `min(1920, width)`, `min(devicePixelRatio, 2200 / width)`, `min(1, sqrt(2e6 / (width * height)))`.
@@ -436,7 +453,7 @@ export class Left {
  * was told instead. Some pages never go back above what they had (`scale = min(scale, limit)`): what they had was that limit, not a wish of their own.
  */
 export function withoutLimits(math: Pick<Math, 'min' | 'sqrt'>, sizes: readonly [number, number], run: () => void, share = 1, known?: Map<number, number>, left?: Left): void {
-  const { min } = math, area = sizes[0] * sizes[1], told = (n: number) => sizes.some((s) => Math.abs(s - n) < 1);
+  const now = math.min, standIn = standIns.get(now), min = standIn?.own ?? now, area = sizes[0] * sizes[1], told = (n: number) => sizes.some((s) => Math.abs(s - n) < 1);
   const limitsSize = (n: number) => n >= 480 && n < Math.max(...sizes) && !told(n);
   // A share that is the same at another size is the page's own idea of how much it can do. At one size in 200 it looks like a limit by chance.
   const itsOwn = (n: number) => {
@@ -446,13 +463,14 @@ export function withoutLimits(math: Pick<Math, 'min' | 'sqrt'>, sizes: readonly 
     return known.get(n) !== area;
   };
   const limitsShare = (n: number) => n > 0.1 && n < 1 && n !== share && !chosen(n) && (left?.shares.has(n) || !itsOwn(n) && (sizes.some((s) => n * s >= 480 && round(n * s, 10)) || round(n * n * area, 100)));
-  math.min = (...n) => {
+  const answer: Min = (...n) => {
     const least = min(...n);
     if (n.length < 2 || !(n.some(told) ? limitsSize(least) : limitsShare(least))) return least;
     const rest = n.some(told) ? n.filter((x) => !limitsSize(x)) : [1, ...n.filter((x) => !limitsShare(x))];
     return min(...rest);
   };
-  try { withAreaLimit(math, area, share, run, left); } finally { math.min = min; }
+  if (standIn) standIn.answer(answer); else math.min = answer;
+  try { withAreaLimit(math, area, share, run, left); } finally { if (standIn) standIn.answer(null); else math.min = now; }
 }
 
 /** Runs `run`. True: the page has worked out in it which share of `area` a limit in pixels leaves. `share`: what it finds instead. */

@@ -25,6 +25,7 @@ import type { Settings } from './settings';
 import { heldBy, moveHeld, type Held } from './held';
 import { lensFor, put, SideView, surrounds } from './side-views';
 import { LateSize } from './late-size';
+import { SizeReads } from './size-reads';
 import { asScreen, type LensCheck } from './lens-check';
 import type { Seen } from './view-chain';
 import type { PerspectiveCamera, Scene, WebGLRenderer, WebGLRenderTarget } from './three';
@@ -132,6 +133,9 @@ export function sightAt(out: Matrix4, page: Matrix4, eye: Matrix4, v: Vector3, q
 
 /** The camera and what follows it, however the page updates it: some set `matrixAutoUpdate` to false and compose the matrix themselves. */
 function recompose(c: PerspectiveCamera): void { if (!c.matrixAutoUpdate) c.updateMatrix(); }
+
+const SAME_SHAPE = 0.02;
+const SETTLED = 8, LATER = 600, SEARCHES = 3; // frames until a page is searched for who asks for its size, the first time and later
 
 /** What a page may read to learn how big its picture has to be. */
 const BOX = { clientWidth: 0, offsetWidth: 0, clientHeight: 1, offsetHeight: 1 } as const;
@@ -839,6 +843,7 @@ export class EyeFrames {
     this.finish?.dispose();
     this.ownSize?.canvas.dispose();
     this.lateSize?.dispose();
+    this.reads?.dispose();
     this.numbers?.dispose();
     this.unturn?.();
     this.unview?.();
@@ -863,6 +868,10 @@ export class EyeFrames {
   frames: FrameQueue | null = null;
   private gone = false;
   private lateSize: LateSize | null = null;
+  private reads: SizeReads | null = null;
+  /** Frames in a row with a world in the shape of the page's window, and how often the page has been searched for who asks for that. */
+  private monitors = 0;
+  private searches = 0;
 
   /** Pages look for visible things with the camera of the last frame: it already looks where the head looks now. */
   private pose(): void {
@@ -1098,6 +1107,7 @@ export class EyeFrames {
   /** After a frame: the page may have to draw larger or smaller from the next one on. */
   tune(period: number, now: number): void {
     const [w, h] = this.world;
+    this.findAsker(w / h);
     if (this.detail) this.detail.canSmooth = this.edges.possible;
     if (this.puts && this.detail && !this.whole && !this.finish && !this.trial && (this.canvasSize ??= new CanvasSize(this.renderer)).see(this.world, this.told, now)) {
       this.detail.anew(this.canvasSize.on ? 'the page draws as large as its canvas, which says the size of the eye now' : 'its canvas is as it was, that was no help');
@@ -1110,6 +1120,20 @@ export class EyeFrames {
 
   /** For pages without a profile: what the page takes from the size of its canvas. */
   private canvasSize: CanvasSize | null = null;
+
+  /** `shape`: of the world. A page that never answers may ask for its window in every frame. */
+  private findAsker(shape: number): void {
+    if (!shape || !this.puts) return;
+    const { innerWidth, innerHeight } = this.win, [width, height] = this.told, like = (k: number) => Math.abs(shape / k - 1) < SAME_SHAPE;
+    const right = like(width / height), wrong = !right && like(innerWidth / innerHeight);
+    if (this.reads?.found === null) return this.reads.frame(right);
+    this.monitors = wrong ? this.monitors + 1 : 0;
+    if (this.searches >= SEARCHES || this.monitors < (this.searches ? LATER : SETTLED)) return;
+    this.searches++;
+    this.monitors = 0;
+    this.reads?.dispose();
+    this.reads = new SizeReads(this.win, this.boxes, () => this.told.map((n) => n / this.density) as [number, number]);
+  }
 
   /** From the next frame on `detail` says how large. */
   retell(detail: Detail): void { this.detail = detail; this.sized = false; }

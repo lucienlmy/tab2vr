@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { FrameStats } from '../../src/core/diag';
-import { Detail, Left, shared, unround, withAreaLimit, withoutLimits } from '../../src/core/detail';
+import { Detail, Left, shared, openMin, unround, withAreaLimit, withoutLimits } from '../../src/core/detail';
 
 const PERIOD = 1000 / 72;
 
@@ -429,4 +429,18 @@ describe('smooth edges', () => {
   });
   it('go where even the smallest picture is too much', () => { expect(heavy(20)[5900]).toMatchObject({ smooth: false }); });
   it('come to a page that always draws the same size', () => { expect(run(3, 1.3, 4000, true).d).toMatchObject({ smooth: true, fixed: true }); });
+});
+
+it('a page that has taken `min` out of `Math` when it started loses its limit as well, and only while it is told', () => {
+  const math = { min: Math.min, sqrt: Math.sqrt };
+  openMin(math);
+  const { min } = math, share = () => min(1.5, 1, 1760 / Math.max(2688, 2880)); // BLACKSITE
+  openMin(math);
+  expect(math.min, 'once is enough').toBe(min);
+  let told = 0;
+  withoutLimits(math, [2688, 2880], () => { told = share(); });
+  expect(told).toBe(1);
+  expect(share()).toBeCloseTo(0.611, 3);
+  expect(() => withoutLimits(math, [2688, 2880], () => { throw new Error('page'); })).toThrow('page');
+  expect([math.min, min.length, min.name, min(), min(3), min(2, 1), min(3, 1, 2), min(1, NaN)]).toEqual([min, 2, 'min', Infinity, 3, 1, 1, NaN]);
 });
