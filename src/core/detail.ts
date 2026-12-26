@@ -16,6 +16,8 @@ const STEP = 0.06; // smaller changes aren't worth the hitch
 const SHARP = 1 / (1 + STEP); // from here on edges are what is missing most
 const REST = 30_000; // ms after more was too much, twice as long each time
 const BRIEF = 12_000; // ms after running late with nothing new: another program, or a heavy place, and that passes
+const SETTLING = 15_000; // ms after the first frame: the page is still starting, and what is too much now may be nothing in a moment
+const EASED = 0.7; // ms for a pixel, against those before a step that was too much then: so much less, and it is worth another one
 const LOOK = 6, WAIT = 500; // frames and ms until the page draws at a new size: many wait for the window to come to rest first
 const SMOOTH = 1.4; // times the work, at most, with several samples on every edge
 const TRY = 1.15; // times the size, when the ms alone don't promise that there is room
@@ -60,6 +62,10 @@ export class Detail {
   private samples: number[] = [];
   private frames = 0;
   private since = 0;
+  /** when the very first frame began */
+  private first = Infinity;
+  /** ms for a pixel before a step in the first moments that was too much, 0: none was. */
+  private busy = 0;
   private tries = 0;
   /** The page has drawn as large as was wanted since it was last told: what it changes from then on is its own doing. */
   private met = false;
@@ -175,6 +181,7 @@ export class Detail {
     const took = now - this.last;
     this.period = period;
     this.last = now;
+    this.first = Math.min(this.first, now);
     if (took >= 1000) this.turns = [];
     this.turns.push(now);
     while (now - this.turns[0]! > LONGER) this.turns.shift();
@@ -218,9 +225,15 @@ export class Detail {
     const last = this.samples.slice(SKIP).sort((a, b) => a - b), ms = last[Math.floor(last.length * 0.8)];
     const hopeless = last.length >= FEW && last[0]! > period * HOPELESS;
     if ((last.length < (this.eager ? EAGER : SAMPLES) && !hopeless) || !ms || !period) return false;
-    const { rise } = this, room = period / ms, rate = ms / size ** 2, awake = now >= this.restUntil;
+    const { rise } = this, room = period / ms, rate = ms / size ** 2;
     const back = this.back(size, ms, period, now);
     if (back) return this.go(back, ms);
+    if (rate < this.busy * EASED && this.calm) { // it was the start of the page that was too much, and that is over
+      this.busy = this.rest = 0;
+      this.restUntil = now;
+      this.top = this.most;
+    }
+    const awake = now >= this.restUntil;
     if (last[Math.floor(last.length / 2)]! > period && this.behind(ms, period, now)) { // a card that is done in time with most frames never gets behind
       this.telling = true;
       this.inTime = null; // whatever has been in time with so many ms, this is not
@@ -314,6 +327,7 @@ export class Detail {
     if (ms) this.fell ??= { size, ms };
     if (rise?.leap) { this.careful = true; return this.go(next, ms); } // a smaller step may do
     // The ms had promised plenty of room, and nothing but late frames speaks against it: once, that may have been anything.
+    this.busy = rise && now - this.first < SETTLING ? rise.rate : 0;
     this.wait(now, !rise || (!ms && !!rise.sure && !this.doubted));
     if (!ms && rise?.sure) this.doubted = true;
     this.top = next;

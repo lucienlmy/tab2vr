@@ -191,6 +191,22 @@ describe('sharpness', () => {
     expect((sizes.findIndex((s, i) => i > low && s > 0.95) - low) / 72, 's').toBeLessThan(18);
   });
 
+  /** A page with a limit of its own that is half as sharp as the eye. */
+  const half = (k: number, free: boolean) => (free ? k : Math.min(0.51, k * 0.51));
+  it('gets sharp as soon as the start of the page is over, where a step was too much for the card just then', () => {
+    for (const clock of [false, true]) {
+      const { sizes } = play(half, (i) => (i < 72 * 6 ? 42 : 4), 72 * 40, () => 1, clock), up = sizes.findIndex((s) => s > 0.55);
+      expect(up / 72, 'a step at the start').toBeLessThan(2);
+      expect(sizes.slice(up, 72 * 5).at(-1), 'too much').toBeCloseTo(0.51, 2);
+      expect(sizes.findIndex((s) => s > 0.95) / 72, 's').toBeLessThan(12);
+    }
+  });
+  it('does not try more often for that on a card that is always too slow, nor with a start that is heavy by turns', () => {
+    const tries = (full: number | ((i: number) => number), frames: number) => { const { sizes } = play(half, full, frames); return sizes.filter((s, i) => i && s > sizes[i - 1]! + 0.01).length; };
+    expect(tries(42, 72 * 85), 'at once, and after half a minute').toBe(2);
+    expect(tries((i) => (i > 72 * 15 || i % 144 < 72 ? 42 : 20), 72 * 28)).toBeLessThan(5);
+  });
+
   it('gets smaller below the limit of a page too, and sharp again later', () => {
     for (const share of [1, 0.95]) {
       const page = (k: number, free: boolean) => (free ? k : Math.min(0.69, k)) * share, busy = (i: number) => i < 300;
