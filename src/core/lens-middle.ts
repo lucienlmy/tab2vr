@@ -62,11 +62,11 @@ function without(calls: RegExp, text: string): string {
 
 /**
  * What the shader works out from the place of its pixel. 'edges': it stops at the edges of the picture by itself, and would do so in the wrong place.
- * 'reads': it only reads pictures there, as a blur does. 'draws': there is something about the place itself, as drops or dark corners.
+ * With `readsNone` also: it reads a picture there at all. 'reads': it only reads pictures there, as a blur does. 'draws': there is something about the place itself, as drops or dark corners.
  */
-function usesPlace(code: string, main: Fn, all: readonly Fn[], name: string): 'edges' | 'reads' | 'draws' {
+function usesPlace(code: string, main: Fn, all: readonly Fn[], place: readonly string[], readsNone = false): 'edges' | 'reads' | 'draws' {
   /** `at`: names of what comes from the place, `held`: of what has been kept from going past a limit since. */
-  const known = new Map(all.map((f) => [f, { at: new Set<string>(f === main ? [name] : []), held: new Set<string>() }]));
+  const known = new Map(all.map((f) => [f, { at: new Set<string>(f === main ? place : []), held: new Set<string>() }]));
   const names = (text: string, set: Set<string>) => (text.match(/(?<!\.)\b[A-Za-z_]\w*/g) ?? []).some((w) => set.has(w));
   const calls = new RegExp(`\\b(?:${all.map((f) => f.name).join('|')})\\s*\\(`); // what they draw is found in them
   let draws = false;
@@ -80,7 +80,8 @@ function usesPlace(code: string, main: Fn, all: readonly Fn[], name: string): 'e
       for (let rest = whole, m = READ.exec(rest); m; m = READ.exec(rest)) {
         rest = rest.slice(m.index + m[0].length - 1);
         const cuts = parts(rest, 0);
-        if (!cuts || holds(without(READ, rest.slice(1, cuts.end)))) return 'edges';
+        const where = cuts && without(READ, rest.slice(1, cuts.end));
+        if (where === null || holds(where) || (readsNone && names(where, at))) return 'edges';
       }
       for (const line of text.split(/[;{}]/)) {
         if (names(line, at) && /[<>]=?\s*(?:vec2\S*?\(\s*)?[01](?:\.0*)?f?\s*(?:[),|&]|$)/.test(line)) return 'edges';
@@ -137,7 +138,10 @@ export function centred(source: string, { x, y, width, height }: Shift): string 
     }
     done = done.slice(0, f.at) + head + body + done.slice(f.end);
   }
-  if (!known || !any || usesPlace(code, main, fns, name) !== 'draws') return null;
+  if (!known || !any || usesPlace(code, main, fns, [name]) !== 'draws') return null;
+  // A place that the corners of the picture hand over is not moved: what is read there would be read beside it, and smeared at the edges.
+  const handed = [...code.slice(main.open, main.body).matchAll(/(\w+)\s*:/g)].map((m) => m[1]!).filter((n) => n !== name);
+  if (handed.length && usesPlace(code, main, fns, handed, true) === 'edges') return null;
   // Only the page's pictures of the world are as long and as wide as the eye's: noise, or a picture that was loaded, belongs to the pixels as the page counts them.
   return `${done}
 fn tab2vrIsWorld(size: vec2<u32>) -> bool { let s = vec2<f32>(size); return s.x > 1.0 && abs(s.x * ${height}.0 - s.y * ${width}.0) <= ${width + height}.0 + s.x + s.y; }

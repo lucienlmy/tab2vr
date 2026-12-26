@@ -53,6 +53,11 @@ fn film( fc : vec2<f32>, src : texture_2d<f32>, s : sampler ) -> vec4<f32> { var
     expect(centred(shader('let uv = fragCoord.xy / 1000.0; return textureSample( picture, smp, uv ) + textureSample( picture, smp, uv + 0.01 );'), shift)).toBeNull();
     expect(centred(shader(`let uv = fragCoord.xy / 1000.0; ${drop} return textureSample( picture, smp, uv ) * textureSample( deep, smp, uv );`), shift)).toBeNull();
   });
+  it('leaves a shader alone that reads its picture at a place from the corners of it, and has only its grain from the pixels', () => {
+    const grain = 'let grain = fract( sin( dot( fragCoord.xy, vec2<f32>( 12.9898, 78.233 ) ) ) * 43758.545 );';
+    expect(centred(shader(`${grain} let at = v; return textureSample( picture, smp, ( at + vec2<f32>( 0.001, 0.0 ) ) ) + vec4<f32>( grain );`), shift)).toBeNull();
+    expect(centred(shader(`${grain} let uv = fragCoord.xy / 1000.0; return textureSample( picture, smp, uv ) * dot( v - 0.5, v - 0.5 ) + vec4<f32>( grain );`), shift)).not.toBeNull();
+  });
   it('does not touch a shader that has no pixels, reads nothing, or reads what is not known', () => {
     expect(centred(shader('return vec4<f32>( fragCoord.xy, 0.0, 1.0 );'), shift)).toBeNull();
     expect(centred(shader('return textureSample( picture, smp, v );').replace(/, @builtin[^)]*\)[^)]*\)/, ' )'), shift)).toBeNull();
