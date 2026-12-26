@@ -373,10 +373,12 @@ export class UiMirror {
     const { late } = this;
     if (late && late.what !== what) return null;
     const reading = (late?.reading ?? begin()) as Generator<boolean | void, T>;
+    // Asked only once in each reading, a slow page would have it seconds after it is there: the readings after the first one stay for a while.
+    const from = late ? this.now() : this.began;
     for (;;) {
       const step = reading.next();
       if (step.done) { this.late = null; this.known.add(what); return step.value; }
-      if (step.value === true && !this.known.has(what) && (late || this.now() - this.began > SOON_MS)) { this.late = { what, reading, seen: this.began }; return null; }
+      if (step.value === true && !this.known.has(what) && this.now() - from > SOON_MS) { this.late = { what, reading, seen: this.began }; return null; }
       yield step.value;
     }
   }
