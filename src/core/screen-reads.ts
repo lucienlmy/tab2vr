@@ -32,8 +32,8 @@ export class ScreenReads {
   private printer: Printer | null = null;
   private broken = false;
 
-  /** `shown`: null outside the page's frame. */
-  constructor(private readonly gl: Gl, private readonly shown: () => Shown | null) {
+  /** `shown`: null outside the page's frame. `between`: puts what the page has drawn since then on its canvas. */
+  constructor(private readonly gl: Gl, private readonly shown: () => Shown | null, private readonly between: () => void = () => {}) {
     if (typeof gl.blitFramebuffer !== 'function') return; // WebGL 1 can't cut it out
     for (const name of READERS) this.wrap(gl, name, (was) => (...args) => {
         const mask = args[8] as number, rest = name === 'blitFramebuffer' ? mask & ~gl.COLOR_BUFFER_BIT : 0;
@@ -66,7 +66,8 @@ export class ScreenReads {
   /** Puts the picture on the canvas itself: the browser takes it from there without the page waiting for the card. Drawn, not copied: a smooth canvas takes no copies. */
   private photo(): void {
     const { gl } = this, { width, height } = gl.canvas, shown = this.busy || this.broken ? null : this.shown();
-    if (!shown?.frame || !width || !height) return; // no buffer of its own: the picture is on the canvas already
+    if (!shown) return this.outside();
+    if (!shown.frame || !width || !height) return; // no buffer of its own: the picture is on the canvas already
     const get = <T>(what: number) => gl.getParameter(what) as T, frames = [get<WebGLFramebuffer | null>(gl.READ_FRAMEBUFFER_BINDING), get<WebGLFramebuffer | null>(gl.DRAW_FRAMEBUFFER_BINDING)] as const;
     const program = get<WebGLProgram | null>(gl.CURRENT_PROGRAM), vao = get<WebGLVertexArrayObject | null>(gl.VERTEX_ARRAY_BINDING), unit = get<number>(gl.ACTIVE_TEXTURE), view = get<Int32Array>(gl.VIEWPORT); // the browser knows these without asking the card, but not the mask of the colours: three.js leaves that open
     const off = [gl.SCISSOR_TEST, gl.DEPTH_TEST, gl.CULL_FACE, gl.STENCIL_TEST, gl.BLEND].filter((what) => gl.isEnabled(what));
@@ -136,9 +137,17 @@ export class ScreenReads {
     for (const s of this.stores.splice(0)) if (s) { this.gl.deleteFramebuffer(s.frame); this.gl.deleteRenderbuffer(s.pixels); }
   }
 
+  private outside(): void {
+    if (this.busy) return;
+    this.busy = true;
+    try { this.between(); } catch { /* as before: an empty canvas */ } finally { this.busy = false; }
+  }
+
   private read(run: () => unknown): unknown {
-    const { gl } = this, shown = this.busy || gl.getParameter(gl.READ_FRAMEBUFFER_BINDING) ? null : this.shown();
-    if (!shown) return run();
+    const { gl } = this;
+    if (this.busy || gl.getParameter(gl.READ_FRAMEBUFFER_BINDING)) return run();
+    const shown = this.shown();
+    if (!shown) { this.outside(); return run(); }
     this.busy = true;
     try {
       gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this.picture(shown));

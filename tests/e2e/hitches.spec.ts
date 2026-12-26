@@ -161,3 +161,51 @@ test('a photo that a page takes of its screen has its picture in VR, the right w
     expect(vr.redY - vr.blueY, 'the right way up').toBeGreaterThan(0.1);
   }
 });
+
+// A card with the result: a button makes the canvas as large as the card, draws the world once more, and copies it. No frame of the page is running then.
+test('a card that a page draws between two of its frames has its picture in VR, in the size of the card', async ({ page }) => {
+  await page.addInitScript({ path: 'dist/test/emulator.js' });
+  await headsetBuffer(page);
+  await page.addInitScript({ path: 'dist/tab2vr.user.js' });
+  await page.goto('/?mode=raf&cap');
+  await expect.poll(() => frames(page)).toBeGreaterThan(3);
+  const card = () => page.evaluate(() => new Promise<{ red: number; blue: number; x: number; up: number; shape: number; size: number[]; after: number[] }>((done) => setTimeout(() => {
+    const { renderer, camera, selector: { main: scene } } = (window.__tab2vr as unknown as { views: Array<{ renderer: import('three').WebGLRenderer; camera: import('three').PerspectiveCamera; selector: { main: import('three').Scene } }> }).views[0]!;
+    const canvas = renderer.domElement, W = 400, H = 200, c = Object.assign(document.createElement('canvas'), { width: W, height: H }), to = c.getContext('2d')!, { aspect } = camera, ratio = renderer.getPixelRatio();
+    renderer.setPixelRatio(1);
+    renderer.setSize(W, H, false);
+    camera.aspect = W / H;
+    camera.updateProjectionMatrix();
+    renderer.render(scene, camera);
+    to.drawImage(canvas, 0, 0);
+    const size = [canvas.width, canvas.height];
+    renderer.setPixelRatio(ratio);
+    renderer.setSize(innerWidth, innerHeight);
+    camera.aspect = aspect;
+    camera.updateProjectionMatrix();
+    renderer.render(scene, camera);
+    const { data } = to.getImageData(0, 0, W, H), xs: number[] = [], ys: number[] = [];
+    let blue = 0, blueY = 0;
+    for (let i = 0; i < W * H; i++) {
+      const [r, g, b] = data.subarray(i * 4, i * 4 + 3) as unknown as [number, number, number], y = (i / W) | 0;
+      if (r > 110 && g < 60 && b < 60) { xs.push(i % W); ys.push(y); }
+      if (b > 110 && r < 60 && g < 60) { blue++; blueY += y; }
+    }
+    const mean = (a: number[]) => a.reduce((s, n) => s + n, 0) / a.length, wide = (a: number[]) => Math.max(...a) - Math.min(...a) + 1;
+    requestAnimationFrame(() => requestAnimationFrame(() => done({ red: xs.length, blue, x: mean(xs) / W, up: (mean(ys) - blueY / blue) / H, shape: wide(xs) / wide(ys), size, after: [canvas.width, canvas.height] })));
+  }, 5)));
+  await expect.poll(async () => (await card()).red, { timeout: 20000 }).toBeGreaterThan(80);
+  const flat = await card();
+  await enterVr(page);
+  const own = await page.evaluate(() => { const c = document.querySelector('canvas')!; return [c.width, c.height]; });
+  for (let i = 0; i < 2; i++) {
+    const vr = await card();
+    expect(vr.size).toEqual([400, 200]);
+    expect(vr.red, 'not a black picture').toBeGreaterThan(80);
+    expect(vr.blue, 'the box on it').toBeGreaterThan(40);
+    expect(Math.abs(vr.x - flat.x), 'the same place').toBeLessThan(0.15);
+    expect(vr.up, 'the right way up').toBeGreaterThan(0.05);
+    expect(Math.abs(vr.shape / flat.shape - 1), 'neither stretched nor squeezed').toBeLessThan(0.25);
+    expect(vr.after, 'the canvas is as before').toEqual(own);
+  }
+});
