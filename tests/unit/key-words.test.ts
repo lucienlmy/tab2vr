@@ -520,3 +520,8 @@ it('two arrows with "rise or dive" beside them are one for each', () => {
   expect(layoutOf('keys', { words: swim('Rise or dive') })).toMatchObject({ 'right-stick-up': 'ArrowUp', 'right-stick-down': 'ArrowDown' });
   expect(swim('Dive or rise').words).toEqual(expect.arrayContaining([expect.objectContaining({ code: 'ArrowUp', act: 'down' }), expect.objectContaining({ code: 'ArrowDown', act: 'up' })]));
 });
+
+it('"X could not open the link" is about somebody of that name, not about a key', () => {
+  expect(read('<b><span>X</span> could not open the link.</b>').labelOf('KeyX')).toBeUndefined();
+  expect(read('<b><span>X</span> Open the map</b>').labelOf('KeyX')).toBe('Open the map');
+});

@@ -254,10 +254,11 @@ export function padIn(text: string): Said['pad'] {
   for (const [table] of text.matchAll(TABLE)) {
     const pad: Said['pad'] = {};
     let known = 0, all = 0, twice = false;
-    for (const m of table.matchAll(/(?:^\{|,)\s*(?:(["']?)([A-Za-z_]\w{1,24})\1\s*:\s*(\d{1,2})|(\d{1,2})\s*:\s*(["'])([A-Za-z_]\w{1,24})\5)\s*(?=[,}])/g)) {
+    for (const m of table.matchAll(/(?:^\{|,)\s*(?:(["']?)([A-Za-z_]\w{1,24})\1\s*:\s*(\d{1,2})|(\d{1,2})\s*:\s*(["'`])([A-Za-z_]\w{1,24})\5)\s*(?=[,}])/g)) {
       const name = (m[2] ?? m[6])!, button = Number(m[3] ?? m[4]);
       all++;
       if (button > 17 || pad[button]) { twice = true; break; }
+      if (/^F\d{1,2}$/.test(name)) continue; // the page knows what it does, nobody else
       const code = CODE.test(name);
       if (code || !/^(?:other|none|move)$/.test(actOf(spoken(name)))) known++;
       pad[button] = code ? { code: name } : { name: spoken(name) };
@@ -453,13 +454,13 @@ function lettersIn(text: string): Said['pad'] {
 }
 
 /** `["Space","KeyX",…,"KeyC","Escape",…]`: for each button in turn the key that does the same. Start is the pause, as everywhere. */
-const IN_TURN = /\[\s*(?:(?:"\w{0,16}"|'\w{0,16}'|null)\s*,\s*){9,16}(?:"\w{0,16}"|'\w{0,16}'|null)\s*,?\s*\]/g;
+const IN_TURN = /\[\s*(?:(?:"\w{0,16}"|'\w{0,16}'|`\w{0,16}`|null)\s*,\s*){9,16}(?:"\w{0,16}"|'\w{0,16}'|`\w{0,16}`|null)\s*,?\s*\]/g;
 /** `s.gas = held("KeyW") ? 1 : pad?.buttons[7]?.value`: the pedals, also where the keys come first */
 const PEDAL = /\b(gas|throttle|accel|accelerate|brake)\s*=(?!=)[^;]{0,160}?\bbuttons\[([67])\]/g;
 function inTurn(near: string): Said['pad'] {
   for (const [list] of near.matchAll(IN_TURN)) {
     const pad: Said['pad'] = {};
-    [...list.matchAll(/["'](\w*)["']|null/g)].forEach(([, code], button) => { if (code && CODE.test(code) && button < 16) pad[button] = { code }; });
+    [...list.matchAll(/["'`](\w*)["'`]|null/g)].forEach(([, code], button) => { if (code && CODE.test(code) && button < 16) pad[button] = { code }; });
     if (!/^(?:Escape|Enter|KeyP)$/.test(pad[9]?.code ?? '') || Object.keys(pad).length < 6) continue;
     for (const [, name, button] of near.matchAll(PEDAL)) pad[Number(button)] ??= { name: SHORT[name!] ?? name! };
     return pad;
@@ -484,6 +485,26 @@ function leverIn(near: string): Said['pad'] {
 const SMALL = /(?<![\w$.])([\w$]{1,3})\s*=\s*(?:[\w$]{1,3}\()?[\w$]{1,12}\((\d{1,2})\)\)?(?:\s*>=?\s*[\d.]+)?\s*(?=[,;}])/g, WHOLE = /[{,]\s*([A-Za-z]\w{2,24})\s*:\s*([\w$]{1,3})\s*(?=[,}])/g;
 /** `{9:"pause",2:"assist"}`: the few that need no more than a press. */
 const FEW = /\{(\s*\d{1,2}\s*:\s*["'`][A-Za-z]\w{2,24}["'`]\s*,?\s*){2,}\}/;
+/** `b = (i) => !!g.buttons[i] && …, hit = (i) => b(i) && !was[i]`: what the page asks with, by its names. */
+const ASKER = /(?<![\w$.])([\w$]{1,12})\s*=\s*(?:\(\s*(\w{1,8})\s*\)|(\w{1,8}))\s*=>\s*(?=([^;{}]{0,60}))/g;
+function askersIn(near: string): string[] {
+  const names: string[] = [], word = (n: string) => n.replace(/\$/g, '\\$');
+  for (const [, name, a, b, body] of near.matchAll(ASKER)) {
+    const by = a ?? b!;
+    if (new RegExp(`\\bbuttons(?:\\?\\.)?\\[${by}\\]${names.length ? `|(?<![\\w$.])(?:${names.map(word).join('|')})\\(${by}\\)` : ''}`).test(body!)) names.push(name!);
+  }
+  return names.map(word);
+}
+/** With these it is certain what is a button, and there may be more around it: `pad.tuck = riding && (b(7) || b(5)); if (hit(8) && ready) restartRun()`.
+ * What happens only in one state of the game (`===`) is not what the button is for. */
+function askedIn(near: string): Array<[button: number, name: string]> {
+  const by = askersIn(near).join('|'), out: Array<[number, string]> = [];
+  if (!by) return out;
+  const one = `(?<![\\w$.])(?:${by})\\(\\d{1,2}\\)`, numbers = (all: string) => [...all.matchAll(/\((\d{1,2})\)/g)].map((m) => Number(m[1]));
+  for (const [, name, all] of near.matchAll(new RegExp(`\\.([A-Za-z]\\w{2,24})\\s*=(?![=>])\\s*(?:[\\w$.]+\\s*&&\\s*)?\\(?((?:${one}\\s*\\|\\|\\s*){0,3}${one})\\)?\\s*(?=[,;}\\n])`, 'g'))) for (const n of numbers(all!)) out.push([n, name!]);
+  for (const [, all, more, name] of near.matchAll(new RegExp(`\\bif\\s*\\(\\s*(${one})((?:\\s*&&[^;{}()&|]{1,40}){0,3})\\)\\s*(?:[\\w$]+\\.)*([A-Za-z]\\w{2,24})\\(`, 'g'))) if (!/[^!]==/.test(more!)) out.push([numbers(all!)[0]!, name!]);
+  return out;
+}
 const PEDALS: Record<string, string> = { up: 'gas', thr: 'gas', down: 'brake', brk: 'brake' };
 /** `if (press(3)) recover(); gas = b(7)`: what a page that names nothing does with the buttons, right where it reads them. */
 export function readsIn(source: string): Said['pad'] {
@@ -508,6 +529,7 @@ export function readsIn(source: string): Said['pad'] {
     for (const [, button, name, way] of near.matchAll(CALLS)) put(Number(button), name!, way);
     for (const give of [GIVES, HOLDS]) for (const [, name, button] of near.matchAll(give)) put(Number(button), name!);
     for (const [, name, all] of near.matchAll(EITHER)) for (const [, button] of all!.matchAll(/\((\d+)\)/g)) put(Number(button), name!);
+    for (const [button, name] of askedIn(near)) { put(button, name); if (name.length > 3 && pad[button]?.name === spoken(name)) listed.add(String(button)); }
     const held = new Map([...near.matchAll(SMALL)].map(([, short, button]) => [short!, Number(button)]));
     for (const [, name, short] of near.matchAll(WHOLE)) if (held.has(short!)) put(held.get(short!)!, name!);
     const few = FEW.exec(text.slice(Math.max(0, at - 300), at))?.[0] ?? '';

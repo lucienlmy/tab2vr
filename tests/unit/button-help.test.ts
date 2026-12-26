@@ -676,3 +676,21 @@ it('choicesOf: what a list in another language names and no button does comes la
   expect(choicesOf(at(more)).slice(0, -1)).toEqual(choicesOf(at(plain)));
   expect(choicesOf(at(more)).at(-1)).toMatchObject({ code: 'KeyJ', text: 'Grab an ankle' });
 });
+
+describe('the buttons of a gamepad, where a script reads them itself', () => {
+  const sled = `const p={on:true,prev:[]};function poll(){const g=navigator.getGamepads()[0];
+    const b=i=>!!g.buttons[i]&&g.buttons[i].pressed,hit=i=>b(i)&&!p.prev[i];
+    const on=run.mode==='running';p.jump=on&&b(0);p.tuck=on&&(b(7)||b(5));p.brake=on&&(b(6)||b(1));
+    if(hit(9))run.mode==='ready'?begin():pause();
+    if(hit(2)&&run.mode==='finished')leave(false);if(hit(8)&&ready&&run.mode!=='ready')restartRun();
+    p.prev=g.buttons.map((_,i)=>b(i));}`;
+  it('behind a condition, two for one thing, and not what only the end of the game has there', () => {
+    expect(readsIn(sled)).toEqual({ 0: { name: 'jump' }, 1: { name: 'brake' }, 5: { name: 'tuck' }, 6: { name: 'brake' }, 7: { name: 'tuck' }, 8: { name: 'restart run' } });
+  });
+  it('but numbers that go to anything else are no buttons', () => {
+    expect(readsIn(sled.replace('b=i=>!!g.buttons[i]&&g.buttons[i].pressed', 'b=i=>table(i)'))).toEqual({});
+  });
+  it('a table of keys in backticks, as the newest tools write them', () => {
+    expect(padIn('for(let[e,t]of Object.entries({0:`Space`,1:`KeyC`,2:`KeyE`,3:`KeyJ`,9:`Escape`,4:`KeyZ`,12:`F1`}))')).toEqual({ 0: { code: 'Space' }, 1: { code: 'KeyC' }, 2: { code: 'KeyE' }, 3: { code: 'KeyJ' }, 4: { code: 'KeyZ' }, 9: { code: 'Escape' } });
+  });
+});

@@ -40,6 +40,8 @@ const [KEYS_FIRST, KEYS_LAST, KEYS_ONLY, KEYS_TOLD] = [
 const EACH_ONE = new RegExp(flags(ONE), 'u');
 /** Goes on after a key that has an element of its own: "[Shift] or the right mouse button to zoom". */
 const KEYS_MORE = new RegExp(flags(`^\\s*(?:or|или)\\s+(?:(?:the|a)\\s+)?(${KEYS})(?:\\s+(?:key|button))?(?![\\p{L}\\d])\\s*(.*)$`), 'su');
+/** "X could not open the link": that is somebody of this name. No key does anything of the kind. */
+const TELLS = /^(?:could|couldn['’]?t|cannot|can['’]t|did|didn['’]t|was|wasn['’]t)(?![\p{L}\w])/iu;
 /** "Tap [Space] when the circle is green": that is when to press it, not what it does. */
 const WHEN = /^\W*(?:when|whenever|while|until|once|if|as soon|then|когда|пока|если)(?!\p{L})/iu;
 /** "111 ms early", "+1": what has just happened, not what a key is called. */
@@ -363,7 +365,7 @@ export class KeyWords {
   private readonly long = new Set<string>();
 
   private add({ keys, does: all, held, unsure, pressed, told, many }: Pair, list: boolean): void {
-    if (WHEN.test(all)) return;
+    if (WHEN.test(all) || TELLS.test(all)) return;
     const side = SIDED.exec(all), code = keys.find((k) => !/^(?:Mouse|Wheel|Escape)/.test(k));
     if (side && code && !pressed) {
       const name = side[2]!.toLowerCase(), at = side[1]!.toLowerCase() as 'left' | 'right';
