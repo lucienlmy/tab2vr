@@ -22,6 +22,14 @@ const ownBuffer = (page: Page, part = 1) => page.addInitScript((part) => {
 async function open(page: Page, query: string, mode = 'cockpit', part = 1): Promise<void> {
   await page.addInitScript({ path: 'dist/test/emulator.js' });
   if (query.includes('copy=')) await ownBuffer(page, part);
+  if (query === 'bend=0') await page.addInitScript(() => { // the lenses of a real headset look outwards and down: even ones for the page have to be wider
+    const own = Object.getOwnPropertyDescriptor(XRView.prototype, 'projectionMatrix')!;
+    Object.defineProperty(XRView.prototype, 'projectionMatrix', { configurable: true, get(this: XRView) {
+      const m = new Float32Array(own.get!.call(this) as Float32Array);
+      m[8] = this.eye === 'left' ? -0.2424 : 0.2424; m[9] = -0.193;
+      return m;
+    } });
+  });
   await page.addInitScript({ path: 'dist/tab2vr.user.js' });
   await page.goto(`/?three=three&mode=${mode}&${query}`);
   await expect.poll(() => frames(page)).toBeGreaterThan(5);
@@ -268,6 +276,7 @@ test('a page that begins to bend its picture gets the size for it once, whatever
     const all: string[] = (window as unknown as { __told: string[] }).__told = [];
     addEventListener('resize', () => all.push(`${innerWidth}x${innerHeight}`));
     (window as unknown as { __fixture: { cabin: { bend: { value: number } } } }).__fixture.cabin.bend.value = 0.17;
+    (window.__tab2vr as unknown as { eyeFrames: { sizes: { frames: number } } }).eyeFrames.sizes.frames = 0; // the player has just come in: later on a wider lens has to last first
     const { width, height } = (window.__tab2vr as unknown as Vr).eyeFrames!;
     return `${width}x${height}`;
   });

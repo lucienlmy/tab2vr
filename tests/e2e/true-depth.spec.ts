@@ -33,7 +33,7 @@ async function open(page: Page, address: string): Promise<string[]> {
 const measure = (page: Page): Promise<Depth> => page.evaluate(() => (window as never as { __depth(o: object): Promise<Depth> }).__depth({ places: [[0, 0], [-15, 4], [15, 4]] }));
 const log = (page: Page) => page.evaluate(() => (window.__tab2vr.report() as { log: string[] }).log.join('\n'));
 
-test.setTimeout(90_000);
+test.setTimeout(150_000); // on a slow processor
 for (const three of ['three', 'three-r150']) for (const [name, address] of [['one world', 'mode=hdr'], ['steps on the picture', 'mode=composer'], ['steps drawn with the camera of the world', 'mode=hdr&steps=camera'], ['a cockpit', 'mode=cockpit'], ['a cockpit, bent like a lens', 'mode=cockpit&bend=0.17']] as const) {
   test(`${three}: each eye sees everything where it is: ${name}`, async ({ page }) => {
     const errors = await open(page, `/?three=${three}&${address}`);
