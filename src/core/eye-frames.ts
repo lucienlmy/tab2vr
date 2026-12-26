@@ -415,7 +415,10 @@ export class EyeFrames {
     const { shadowMap, xr } = this.renderer;
     const { enabled } = xr, { autoUpdate } = shadowMap;
     const [headset, lens] = [real, eyes].map(([e]) => [e!.viewport!.z, e!.viewport!.w] as const) as [Size, Size];
-    if (this.sizes.take(headset, lens)) this.sized = false;
+    if (this.sizes.take(headset, lens)) {
+      this.sized = false;
+      this.detail?.begin(); // what the page draws until it has made its buffers anew is not its answer
+    }
     [this.width, this.height] = this.sizes.size;
     this.firstLens = eyes[0]!.projectionMatrix;
     this.wideLens = this.once || this.last?.ready ? aroundBoth(eyes.map((e) => e.projectionMatrix)) : null;

@@ -20,9 +20,9 @@ async function enterVr(page: Page): Promise<void> {
 
 async function open(page: Page, address: string): Promise<string[]> {
   for (const f of ['emulator', 'depth-probe']) await page.addInitScript({ path: `dist/test/${f}.js` });
+  await sameSharpness(page); // on a slow card a dot would get too small to be found
   await page.addInitScript({ path: 'dist/tab2vr.user.js' });
   await page.addInitScript(unevenLenses);
-  await sameSharpness(page); // on a slow card a dot would get too small to be found
   await page.addInitScript(() => { window.__xrDevice.ipd = 0.0651; });
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));

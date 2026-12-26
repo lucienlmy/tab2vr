@@ -140,8 +140,8 @@ for (const once of [true, false]) test(`both eyes see a thing with the same tria
 // Side by side in one buffer: drawn again for the second eye, a map that lands in the place of another leaves that eye without the shadow.
 for (const three of ['three', 'three-r150', 'three-r128']) for (const way of ['buffer', 'told']) test(`${three}: both eyes see the same shadow, its place in the page's maps set through the ${way === 'told' ? 'renderer' : 'buffer'}`, async ({ page }) => {
   await page.addInitScript({ path: 'dist/test/emulator.js' });
-  await page.addInitScript({ path: 'dist/tab2vr.user.js' });
   await sameSharpness(page);
+  await page.addInitScript({ path: 'dist/tab2vr.user.js' });
   await page.goto(`/?three=${three}&mode=composer&shadows=${way}`);
   await expect.poll(() => frames(page)).toBeGreaterThan(20);
   await enterVr(page);
