@@ -1,5 +1,5 @@
 import { PerspectiveCamera, Raycaster, Vector2 } from 'three';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { ControlChoice, layoutOf, OwnWay } from '../../src/core/controls';
 import { HandPick } from '../../src/core/hand-pick';
 import { movesIn } from '../../src/core/page-source';
@@ -83,6 +83,26 @@ describe('pages in which nothing can walk', () => {
     expect(at().yaw - here.yaw).toBeCloseTo(1.2, 5);
     rig.goBack(); draw();
     expect(at().p).toEqual(from.p.map((v) => expect.closeTo(v, 5)));
+  });
+  it('is taken back without a jump when he has not asked for it, and may walk on the way', () => {
+    vi.useFakeTimers();
+    const cam = new PerspectiveCamera(), rig = new Rig(cam as never), at = () => { const p = cam.position.clone(), q = cam.quaternion.clone(); rig.headInWorld(p, q); return { p, yaw: 2 * Math.atan2(q.y, q.w) }; };
+    cam.position.set(3, 5, 7);
+    const draw = () => rig.follow(cam as never, SETTINGS as never);
+    draw();
+    const home = at();
+    rig.go([14, 0, 6], 0.77); draw();
+    rig.glideBack(); draw();
+    expect(at().p.distanceTo(home.p), 'still where he was').toBeCloseTo(Math.hypot(14, 6), 3);
+    let most = 0, turned = 0, last = at();
+    for (let t = 0; t < 1500; t += 14) { vi.advanceTimersByTime(14); rig.glideBack(); draw(); const now = at(); most = Math.max(most, now.p.distanceTo(last.p)); turned = Math.max(turned, Math.abs(now.yaw - last.yaw)); last = now; }
+    expect(most).toBeLessThan(0.4);
+    expect(turned).toBeLessThan(0.02);
+    expect(last.p.distanceTo(home.p)).toBeCloseTo(0, 5);
+    expect(last.yaw).toBeCloseTo(home.yaw, 5);
+    rig.go([10, 0, 0], 0); rig.glideBack(); vi.advanceTimersByTime(600); rig.go([0, 0, 2], 0); vi.advanceTimersByTime(700); draw();
+    expect(at().p.distanceTo(home.p), 'his own step is kept').toBeCloseTo(2, 5);
+    vi.useRealTimers();
   });
   it('a click means what he sees where his hand points, wherever he has gone; the page has its camera back at once', () => {
     const cam = new PerspectiveCamera(), rig = new Rig(cam as never), pick = new HandPick(), ray = new Raycaster();

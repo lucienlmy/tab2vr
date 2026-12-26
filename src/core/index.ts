@@ -1398,7 +1398,7 @@ export class Tab2VR {
     const { controls, rig, gamepad: { gate } } = this;
     if (!controls || !rig) return;
     controls.canStroll = true;
-    if (!controls.strolls) rig.goBack(); // the page can do it itself after all
+    if (!controls.strolls) rig.glideBack(); // the page can do it itself after all
     if (!controls.strolls || !this.playing) return this.stroll.stop();
     const at = (hand: Hand) => { const pad = pads[hand]; return gate.hides(hand, 'stick') || pad?.buttons[3]?.pressed ? { x: 0, y: 0 } : { x: pad?.axes[2] ?? 0, y: pad?.axes[3] ?? 0 }; };
     const pos = camera.position.clone(), look = camera.quaternion.clone();
@@ -1406,7 +1406,7 @@ export class Tab2VR {
     const middle = this.above?.middle ?? null, to = middle && ([middle[0] - pos.x, middle[1] - pos.y, middle[2] - pos.z].map((v) => v / rig.meter) as [number, number, number]);
     const reach = (this.above?.far ?? 0) / rig.meter;
     // He was carried away before it was known what the page shows, on a flight of its camera for one: he stands before it now.
-    if (to && !this.hadMiddle && Math.hypot(...to) > Math.max(reach * 1.1, 10)) { rig.goBack(); this.hadMiddle = true; return; }
+    if (to && !this.hadMiddle && Math.hypot(...to) > Math.max(reach * 1.1, 10)) { rig.glideBack(); this.hadMiddle = true; return; }
     this.hadMiddle = !!to;
     if (this.help) this.help.board = !!middle;
     const e = pos.set(0, 0, -1).applyQuaternion(look), way = this.stroll.poll(at('left'), at('right'), Math.atan2(-e.x, -e.z), Math.asin(Math.max(-1, Math.min(1, e.y))), this.win.performance.now(), to, reach);

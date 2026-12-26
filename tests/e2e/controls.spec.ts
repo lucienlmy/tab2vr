@@ -620,6 +620,28 @@ for (const drive of ['board', 'walk'] as const) test(`scripts that name no keys 
   expect((await report(page)).log.filter((l) => /error/i.test(l) && !/GL error: 0/.test(l))).toEqual([]);
 });
 
+test('who has gone about while it was not known what the page shows is taken before it, and the world does not jump', async ({ page }) => {
+  await open(page, 'mode=game&pad=off&drive=board');
+  await expect.poll(() => channel(page)).toBe('keys');
+  await page.evaluate(() => { const { controls } = window.__tab2vr as unknown as { controls: { words: { scripted: object }; learn(): void } }; Object.defineProperty(controls.words, 'scripted', { get: () => ({ moves: false }), set() {} }); controls.learn(); });
+  await expect.poll(async () => ((await report(page)).controls as unknown as { strolls: boolean }).strolls).toBe(true);
+  const way = await page.evaluate(async () => {
+    const { rig, above } = window.__tab2vr as unknown as { rig: { world: { elements: number[] }; go(move: number[], turn: number): void }; above: object };
+    const at = () => [rig.world.elements[12]!, rig.world.elements[14]!], frame = () => new Promise(requestAnimationFrame), far = (a: number[], b: number[]) => Math.hypot(a[0]! - b[0]!, a[1]! - b[1]!);
+    const home = at();
+    rig.go([25, 0, 10], 0.8);
+    for (let i = 0; i < 5; i++) await frame();
+    const gone = far(at(), home), steps: number[] = [];
+    Object.defineProperty(above, 'middle', { configurable: true, get: () => [home[0]!, 0, home[1]! - 5], set() {} });
+    let last = at();
+    for (const t = performance.now(); performance.now() - t < 2500;) { await frame(); const now = at(); steps.push(far(now, last)); last = now; }
+    return { gone, most: Math.max(...steps), left: far(last, home) };
+  });
+  expect(way.gone).toBeGreaterThan(20);
+  expect(way.left, 'he is back').toBeLessThan(0.1);
+  expect(way.most, 'and was not thrown there').toBeLessThan(way.gone / 3);
+});
+
 test('where only the sticks take the player about, the pictures of them light both, and say to wait while the page flies its camera', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('tab2vr.settings', '{"buttonHelp":true}'));
   await open(page, 'mode=game&pad=off&drive=board');

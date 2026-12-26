@@ -6,6 +6,8 @@ import { cloneCamera, type PerspectiveCamera } from './three';
 
 /** How much of straight up: a camera a little past it hangs upside down and has not turned round, its front is still where it was. */
 const OVER = 0.98;
+/** How long the way back to the page's camera takes at least, ms, and how fast he turns on it at most on average, radians a second. */
+const BACK = 1200, BACK_TURN = 0.9;
 
 export class Rig {
   /** Camera to render with: three.js replaces it with the stereo pair, relative to its parent (the rig). */
@@ -27,6 +29,8 @@ export class Rig {
   /** How far the player has gone from the page's camera on his own, scene units and radians. */
   private readonly gone: Vector3;
   private goneYaw = 0;
+  /** What is left of his own way while he is taken back, and since when. */
+  private left: { by: Vector3; yaw: number; at: number; ms: number } | null = null;
   /** where the body would be without the point of recentering */
   private readonly stood: Vector3;
   private readonly walk = new SteadyWalk();
@@ -84,7 +88,9 @@ export class Rig {
       this.keepYaw(this.pitch);
       if (!this.pitch && !s.chase && !this.zUp) this.above?.(this.pos, down, { x: -Math.sin(this.eul.y), z: -Math.cos(this.eul.y) }, this.meter, { far: cam.far, layers: cam.layers.mask, ...(cam.fov > 0 && { lens: Math.tan((cam.fov * Math.PI) / 360) / (cam.zoom || 1) }) });
     }
-    if (this.goneYaw) this.quat.premultiply(this.turned.setFromEuler(this.eul.set(0, this.goneYaw, 0, 'YXZ')));
+    const rest = this.rest(), yaw = this.goneYaw + (this.left?.yaw ?? 0) * rest;
+    if (yaw) this.quat.premultiply(this.turned.setFromEuler(this.eul.set(0, yaw, 0, 'YXZ')));
+    if (this.left) this.pos.addScaledVector(this.left.by, rest);
     this.mat.compose(this.stood.copy(this.pos.add(this.gone)), this.quat, this.one);
     const up = s.up + (s.chase ? s.chaseUp : 0);
     const back = (s.chase ? s.chaseBack : 0) - s.forward;
@@ -110,8 +116,23 @@ export class Rig {
     }
     this.gone.x += move[0] * this.meter; this.gone.y += move[1] * this.meter; this.gone.z += move[2] * this.meter;
   }
-  /** Back to the page's camera. */
-  goBack(): void { this.gone.set(0, 0, 0); this.goneYaw = 0; }
+  /** Back to the page's camera at once: he has asked for it. */
+  goBack(): void { this.gone.set(0, 0, 0); this.goneYaw = 0; this.left = null; }
+  /** The same when he has not asked: the world does not jump about him. The more he has turned, the longer it takes. */
+  glideBack(): void {
+    if (!this.goneYaw && !this.gone.lengthSq()) return;
+    const rest = this.rest(), by = this.gone.clone(), turn = this.goneYaw + (this.left?.yaw ?? 0) * rest, yaw = Math.atan2(Math.sin(turn), Math.cos(turn));
+    if (this.left) by.addScaledVector(this.left.by, rest);
+    this.goBack();
+    this.left = { by, yaw, at: performance.now(), ms: Math.max(BACK, (Math.abs(yaw) / BACK_TURN) * 1000) };
+  }
+  /** How much of the way back is still before him, 1..0. */
+  private rest(): number {
+    if (!this.left) return 0;
+    const k = Math.min(1, (performance.now() - this.left.at) / this.left.ms);
+    if (k === 1) this.left = null;
+    return 1 - k * k * (3 - 2 * k);
+  }
 
   /** The page draws its world from here. */
   keep(): void { (this.kept ??= this.mat.clone()).copy(this.mat); }
