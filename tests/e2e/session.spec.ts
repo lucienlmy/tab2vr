@@ -383,22 +383,22 @@ test('the diagnostics tell whether the headset hides the corners of the picture'
 });
 
 test('Enter VR pressed while the page is silent: it is in VR as soon as the page lets it, however long each step has to wait', async ({ page }) => {
-  test.setTimeout(60_000);
+  test.setTimeout(90_000);
   const errors = await open(page);
   await page.evaluate(() => {
-    window.__tab2vr.limits.connect = 2500;
-    // The headset answers from outside of the page: what it says waits until the page is done.
+    window.__tab2vr.limits.connect = 3500;
+    // The headset answers from outside of the page: what it says waits until the page is done. Asked twice, it is late for sure, whatever the browser takes first after a silence.
     const worker = new Worker(URL.createObjectURL(new Blob(['onmessage = (e) => setTimeout(() => postMessage(e.data), 30)'])));
     const outside = () => new Promise((r) => { worker.addEventListener('message', r, { once: true }); worker.postMessage(0); });
     const xr = navigator.xr!, original = xr.requestSession;
     xr.requestSession = async (...args) => {
       await outside();
       const s = await original.apply(xr, args), get = s.requestReferenceSpace.bind(s);
-      s.requestReferenceSpace = async (type: XRReferenceSpaceType) => { await outside(); return get(type) as never; };
+      s.requestReferenceSpace = async (type: XRReferenceSpaceType) => { await outside(); await outside(); return get(type) as never; };
       return s;
     };
     let left = 5;
-    const silence = () => { for (const end = performance.now() + 3000; performance.now() < end;); if (--left) setTimeout(silence); };
+    const silence = () => { for (const end = performance.now() + 4000; performance.now() < end;); if (--left) setTimeout(silence); };
     setTimeout(silence, 100);
   });
   await page.waitForTimeout(500);
