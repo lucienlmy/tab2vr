@@ -66,7 +66,7 @@ function again(step: (last: LastPicture, on: (target: WebGLRenderTarget) => void
 function noting(render: (renderer: WebGLRenderer) => void, more: object = {}) {
   let target: unknown = null;
   const renderer: WebGLRenderer = {
-    clear() {}, render() { render(renderer); }, getRenderTarget: () => target, setRenderTarget(t: unknown) { target = t; },
+    clear() {}, copyTextureToTexture() {}, render() { render(renderer); }, getRenderTarget: () => target, setRenderTarget(t: unknown) { target = t; },
     getClearAlpha: () => 1, getClearColor() {}, setClearColor() {}, getActiveCubeFace: () => 0, getActiveMipmapLevel: () => 0,
     clippingPlanes: [], localClippingEnabled: false, ...more,
   } as unknown as WebGLRenderer;
@@ -191,6 +191,61 @@ describe('maps of the page that are the same for both eyes', () => {
   });
   it('or when the world has read it before it was new: the second eye is to see the same', () => {
     expect(run('mmm', { early: true })[2]).toBe('world with another map its own');
+  });
+});
+
+describe('a map that is made better in each frame out of the one before', () => {
+  /** Clouds all around, in two buffers that change places. Returns what is drawn for the second eye in each frame: 'its own' is a buffer that only this eye has. */
+  function run(frames: number, more: { eye?: (frame: number) => boolean; read?: Texture; copies?: boolean; world?: boolean } = {}) {
+    const [a, b, few, world] = ['clouds', 'clouds', 'few', 'world'].map((name) => Object.assign(new WebGLRenderTarget(64, 64), { name })) as never as WebGLRenderTarget[];
+    let drawn: string[] = [], turn = [a!, b!], now = 0;
+    const { last, renderer, on } = noting((r) => { drawn.push((r.getRenderTarget() as unknown as { name: string })?.name ?? 'its own'); }), { camera } = last as unknown as { camera: PerspectiveCamera };
+    const past = { value: b!.texture as Texture }, ground = { value: null as Texture | null }, where = { value: new Vector3(7, 8, 9) }, flat = new OrthographicCamera(), out: string[] = [];
+    camera.position.set(1, 2, 3); camera.updateMatrixWorld();
+    flat.position.set(0, 0, 1); flat.updateMatrixWorld();
+    last.hangs = (v) => v === where.value && !!more.eye?.(now);
+    const quad = (uniforms: object) => new Mesh(new PlaneGeometry(), new ShaderMaterial({ uniforms: uniforms as never }));
+    const rays = quad({ where, ...(more.read && { noise: { value: more.read } }) }), blend = quad({ few: { value: more.world ? world!.texture : few!.texture }, past }), all = new Scene().add(quad({ ground }));
+    for (; now < frames; now++) {
+      last.begin(now * 14, true);
+      const view = (): void => { on(world!); last.note([all, camera] as never, true); };
+      if (more.world) view();
+      if (more.copies) (renderer as unknown as { copyTextureToTexture: (...args: unknown[]) => void }).copyTextureToTexture(world!.texture, more.read);
+      on(few!); last.note([rays, flat] as never, false);
+      past.value = turn[1]!.texture;
+      on(turn[0]!); last.note([blend, flat] as never, false);
+      ground.value = turn[0]!.texture;
+      turn = [turn[1]!, turn[0]!];
+      if (!more.world) view();
+      last.end(true);
+      drawn = [];
+      last.play((_, draw) => { draw(); }, 1, true);
+      out.push(drawn.join(' '));
+    }
+    return out;
+  }
+  it('is drawn once for both eyes, if nothing in it hangs on the eye', () => {
+    expect(run(8).slice(4)).toEqual(Array(4).fill('world'));
+  });
+  it('also with a picture that was drawn while the page loaded, once that is certain', () => {
+    const seen = run(50, { read: new WebGLRenderTarget(4, 4).texture });
+    expect(seen[7]).toBe('few its own world');
+    expect(seen.slice(40)).toEqual(Array(10).fill('world'));
+  });
+  it('but not with one that the page copies something into', () => {
+    const read = new WebGLRenderTarget(4, 4).texture;
+    expect(run(50, { read, copies: true })[49]).toBe('few its own world');
+  });
+  it('is drawn for each eye, if it has something of the eye', () => {
+    expect(run(8, { eye: () => true })[7]).toBe('few its own world');
+  });
+  it('or as soon as it gets that', () => {
+    const seen = run(12, { eye: (n) => n > 6 });
+    expect(seen[6]).toBe('world');
+    expect(seen.slice(7)).toEqual(Array(5).fill('few its own world'));
+  });
+  it('or if it is made of what the eye sees, like the smoothing of edges', () => {
+    expect(run(8, { world: true })[7]).toBe('world its own');
   });
 });
 

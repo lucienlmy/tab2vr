@@ -187,6 +187,7 @@ const four = ({ x, y, z, w }: Four): Four => ({ x, y, z, w });
 const turn = (to: WebGLRenderTarget, { view, cut, test }: Part['own']): void => { Object.assign(to.viewport, view); Object.assign(to.scissor, cut); to.scissorTest = test; };
 const isSame = (a: Four, b: Four): boolean => a.x === b.x && a.y === b.y && a.z === b.z && a.w === b.w;
 
+const SETTLED = 30; // frames
 const LITTLE = 3; // things in a scene: a page's world has more
 /** A step of the picture: one full-screen mesh, not a world. Its vertices ask for no camera, so some pages hand in the one they have, their player's. */
 function isStep(object: Object3D, camera: PerspectiveCamera): boolean {
@@ -363,8 +364,17 @@ export class LastPicture {
   private twins = new Map<WebGLRenderTarget, { twin: WebGLRenderTarget; drawn: boolean } | null>();
   /** Buffers that had one until the page gave them another size: they need it from their first picture on. Later, the first eye would find the other's there. */
   private readonly resized = new WeakSet<WebGLRenderTarget>();
+  /** Buffers that had one until their picture was the same for both eyes: they need it at once when it no longer is. */
+  private readonly idle = new WeakSet<WebGLRenderTarget>();
   /** Buffers whose picture is the same for both eyes, also while nothing new is drawn there: a map of the ground from above, what steps have made of it, prints in the snow. */
   private readonly common = new WeakSet<WebGLRenderTarget>();
+  /** Buffers that steps have filled with nothing of the eye, when they were drawn last, except for what they have read from earlier frames: from which
+   * buffers that was. The sky of some pages is a map of all directions, made better a little in each frame out of the one before. */
+  private readonly leans = new WeakMap<WebGLRenderTarget, Set<WebGLRenderTarget>>();
+  /** Pictures that the page has changed since, but not by drawing to a flat buffer: it has copied something there, or drawn into a cube or a volume. */
+  private readonly changed = new WeakSet<object>();
+  /** How many frames the page has drawn since. */
+  private frames = 0;
   /** Does something of ours give each eye its own value of this? */
   hangs: ((value: unknown) => boolean) | null = null;
   private apart = false;
@@ -403,10 +413,11 @@ export class LastPicture {
       clear.apply(this, args);
     };
     renderer.clear = mine;
-    const unblit = this.watchBlits(drawing), unrange = this.watchRange();
+    const unblit = this.watchBlits(drawing), unrange = this.watchRange(), uncopy = this.watchCopies();
     this.restore = () => {
       unblit();
       unrange();
+      uncopy();
       if (renderer.clear !== mine) return;
       if (own) Object.defineProperty(renderer, 'clear', own); else delete (renderer as Partial<WebGLRenderer>).clear;
     };
@@ -505,7 +516,7 @@ export class LastPicture {
 
   /** The page's frame is over. `drawn`: with a picture. */
   end(drawn: boolean): void {
-    if (drawn && this.noted) this.calls = this.noted;
+    if (drawn && this.noted) { this.calls = this.noted; this.frames++; }
     for (const c of this.noted ?? []) if (c.mirror) c.uniforms = c.uniforms.filter(({ uniform, value }) => uniform.value !== value);
     const roots = new Set<Object3D>();
     for (const { scene, args } of this.noted ?? []) if (scene) {
@@ -578,18 +589,35 @@ export class LastPicture {
    * there would be the same once more. Or less than that: the page may have taken its things out of that scene again by then.
    */
   private lasting(): Set<Call> {
-    const { calls, common } = this;
-    return lasting(calls, (c) => this.isAlike(c), (target, lasts, first) => {
+    const { calls, common, leans } = this, drawn = new Set(calls.map((c) => c.target)), judged = new Map<WebGLRenderTarget, boolean>();
+    const judge = (target: WebGLRenderTarget): boolean => {
+      const past = new Set<WebGLRenderTarget>(), good = calls.every((c) => c.target !== target || !c.args || this.isAlike(c, drawn, past));
+      if (good) leans.set(target, past); else leans.delete(target);
+      return good && [...past].every((t) => this.isEven(t));
+    };
+    return lasting(calls, ({ target }) => {
+      if (!judged.has(target!)) judged.set(target!, judge(target!));
+      return judged.get(target!)!;
+    }, (target, lasts, first) => {
+      if (!judged.has(target)) leans.delete(target);
       // Read before it was drawn, it was the picture of an earlier frame, and that one is gone.
       if (lasts) for (let i = 0; i < first && lasts; i++) { const { uniforms, shows } = calls[i]!; lasts = ![...uniforms, ...shows].some(({ value }) => this.owners.get(value as object) === target); }
-      if (!lasts) common.delete(target);
-      else if (!common.has(target)) { common.add(target); if (this.twins.has(target)) this.forget(target); }
+      if (!lasts) { common.delete(target); if (this.idle.delete(target)) this.twins.set(target, null); }
+      else if (!common.has(target)) { common.add(target); if (this.twins.has(target)) { this.idle.add(target); this.forget(target); } }
       return lasts;
     });
   }
 
-  /** Does nothing that this draw is given hang on the eye? In doubt it does. */
-  private isAlike({ args, target, follows, side, shift, uniforms, worn, scene }: Call): boolean {
+  /** Has nothing of an eye ever come into this buffer, not by way of the buffers that its steps have read either? */
+  private isEven(target: WebGLRenderTarget, seen = new Set<WebGLRenderTarget>()): boolean {
+    if (this.common.has(target) || seen.has(target)) return true;
+    seen.add(target);
+    const from = this.leans.get(target);
+    return !!from && [...from].every((t) => this.isEven(t, seen));
+  }
+
+  /** Does nothing that this draw is given hang on the eye? In doubt it does. `drawn`: the buffers of this frame. `past`: gets those that it reads from earlier ones. */
+  private isAlike({ args, target, follows, side, shift, uniforms, worn, scene }: Call, drawn: Set<WebGLRenderTarget | null>, past: Set<WebGLRenderTarget>): boolean {
     const [object, camera] = args as [Object3D, PerspectiveCamera];
     if (camera.isPerspectiveCamera || follows || side || shift || !worn.length || target === this.screen?.()) return false; // in the headset's buffer each eye has its place
     const views = new Map<View, ReturnType<View>>(), kept = new Map(uniforms.map((u) => [u.uniform, u])), eyes = (v: unknown): boolean => !!this.hangs?.(v) || !!this.live?.(v) || !!viewIn(v, this.camera, views);
@@ -599,7 +627,12 @@ export class LastPicture {
       const t = v as { isTexture?: boolean; isRenderTargetTexture?: boolean; isFramebufferTexture?: boolean; isDepthTexture?: boolean };
       if (!t.isTexture) return !eyes(v);
       const owner = this.owners.get(v);
-      return owner ? this.common.has(owner) : !t.isRenderTargetTexture && !t.isFramebufferTexture && !t.isDepthTexture;
+      // Drawn while the page loaded, such as how thick the air is or a volume of noise: that stays, and is the same for both eyes. After some frames, what is new in each of them is known.
+      if (!owner) return !t.isFramebufferTexture && !t.isDepthTexture && (!t.isRenderTargetTexture || (this.frames > SETTLED && !this.changed.has(v)));
+      if (this.common.has(owner)) return true;
+      if (drawn.has(owner) || this.changed.has(v)) return false;
+      past.add(owner);
+      return true;
     };
     let good = true;
     this.aside(() => {
@@ -693,6 +726,20 @@ export class LastPicture {
   }
 
   /** Into the buffer that has been set. */
+  /** What the page copies one picture into is not what it was before. */
+  private watchCopies(): () => void {
+    const r = this.renderer as unknown as { copyTextureToTexture?: (...args: unknown[]) => unknown }, own = Object.getOwnPropertyDescriptor(r, 'copyTextureToTexture'), copy = r.copyTextureToTexture, { changed } = this;
+    if (!copy) return () => {};
+    const mine = r.copyTextureToTexture = function (this: unknown, ...args) {
+      for (const a of args) if ((a as Texture | null)?.isTexture) changed.add(a as Texture); // where it stands among them hangs on the version
+      return copy.apply(this, args);
+    };
+    return () => {
+      if (r.copyTextureToTexture !== mine) return;
+      if (own) Object.defineProperty(r, 'copyTextureToTexture', own); else delete r.copyTextureToTexture;
+    };
+  }
+
   private blit({ from, args }: Blit): void {
     const gl = this.renderer.getContext() as WebGL2RenderingContext, to = this.bufferOf(this.renderer.getRenderTarget() as WebGLRenderTarget);
     if (!to) return;
@@ -819,9 +866,9 @@ export class LastPicture {
     const r = this.renderer, target = r.getRenderTarget() as WebGLRenderTarget | null, own = r as unknown as Record<string, unknown>;
     if (target && !this.known.has(target)) { // the page has thrown this picture away, with all that was made for it
       this.known.add(target);
-      if (isFlat(target)) for (const t of [...texturesOf(target), target.depthTexture]) if (t) this.owners.set(t, target);
+      for (const t of [...texturesOf(target), target.depthTexture]) if (t) { if (isFlat(target)) this.owners.set(t, target); else this.changed.add(t); }
       if (this.resized.delete(target)) this.twins.set(target, null);
-      target.addEventListener('dispose', () => { if (this.twins.has(target)) this.resized.add(target); this.known.delete(target); this.common.delete(target); this.forget(target); if (this.calls.some((c) => c.target === target)) this.calls = []; });
+      target.addEventListener('dispose', () => { if (this.twins.has(target)) this.resized.add(target); this.known.delete(target); this.common.delete(target); this.leans.delete(target); this.forget(target); if (this.calls.some((c) => c.target === target)) this.calls = []; });
     }
     const [object, camera] = (args ?? []) as [Object3D?, PerspectiveCamera?], scene = object as Scene | undefined;
     const often = scene?.isScene && (!this.ready || this.shared.has(rootOf(scene)));
