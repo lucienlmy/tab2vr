@@ -17,6 +17,7 @@ const STEADY = 90; // frames: what changes more often is the time, or the speed 
 const USELESS = 3; // looks at the lens
 const CERTAIN = 0.03; // rain on a windscreen bends the picture too: the same lens comes out this much stronger or weaker
 const ENOUGH = 5; // looks for a smaller difference than that: the one in the middle counts
+const DOUBTS = 6; // looks one after another that each show something else: then less often
 const TRIES = 5; // to see spots in a picture that is made straight
 const BENT = 0.012; // less than this can't be told from the pixels
 const CORE = 0.8; // of its middle. A page lets what is bright glow, further to one side than to the other and up to 0.8 of the spot itself: only what is above that tells where the spot is
@@ -46,19 +47,19 @@ export const strengthOf = (lit: ArrayLike<number>, dark: ArrayLike<number>, side
 
 /** The same, and how the picture is bent away from its middle. */
 export function lensIn(lit: ArrayLike<number>, dark: ArrayLike<number>, side = SIDE): Lens | null {
-  const scale: number[] = [];
-  for (const [x, y] of SPOTS) {
-    const far = Math.max(Math.abs(x), Math.abs(y)), p = comesTo(lit, dark, side, x, y, far > 0.3 ? 0.24 : 0.09);
-    if (!p) return null;
-    const out = x ? p.x / x : p.y / y;
-    if (Math.abs(x ? p.y : p.x) > 0.05 || out < 0.5 || out > 2) return null; // it shakes, or this is something else
-    scale.push(out);
-  }
-  const mean = (a: number[]) => a.reduce((s, n) => s + n, 0) / a.length, near = mean(scale.slice(0, 4)), far = mean(scale.slice(4));
-  // Both spots of a pair move by the same if the page only shifts its picture: the mean of them does not.
+  const scale: (number | null)[] = SPOTS.map(([x, y]) => {
+    const far = Math.max(Math.abs(x), Math.abs(y)), p = comesTo(lit, dark, side, x, y, far > 0.3 ? 0.24 : 0.09), out = !p ? 0 : x ? p.x / x : p.y / y;
+    return !p || Math.abs(x ? p.y : p.x) > 0.05 || out < 0.5 || out > 2 ? null : out;
+  });
+  // The hands of the player may be over one of them. More: it shakes, or this is something else.
+  if (scale.filter((s) => s === null).length > 1) return null;
+  const seen = (from: number, to: number) => (scale.slice(from, to) as number[]).filter((s) => s !== null), mean = (a: number[]) => a.reduce((s, n) => s + n, 0) / a.length;
+  // Without the one that has gone furthest out and the one that has furthest in: a drop on a windscreen or the edge of a weapon moves a single spot, a lens
+  // moves all of them. And a page that only shifts its picture moves both spots of a pair by the same, one out and one in.
+  const most = (a: number[]) => mean(a.sort((p, q) => p - q).slice(1, -1)), near = most(seen(0, 4)), far = most(seen(4, 8));
   const bent = Math.max(Math.abs(near - 1) / 3, Math.abs(far - 1), Math.abs(near - far) / 2) > BENT;
   const [x, y] = [0, 2].map((i) => {
-    const [n, f] = [mean(scale.slice(i, i + 2)), mean(scale.slice(i + 4, i + 6))], [pn, pf] = [(n * NEAR) ** 2, (f * FAR) ** 2], by = (1 / f - 1 / n) / (pf - pn);
+    const [n, f] = [mean(seen(i, i + 2)), mean(seen(i + 4, i + 6))], [pn, pf] = [(n * NEAR) ** 2, (f * FAR) ** 2], by = (1 / f - 1 / n) / (pf - pn);
     return { by, a: 1 / n - by * pn };
   }) as [{ by: number; a: number }, { by: number; a: number }];
   return { strength: bent ? 1 / (near - ((far - near) * NEAR ** 2) / (FAR ** 2 - NEAR ** 2)) : 0, bend: { a: (x.a + y.a) / 2, x: x.by, y: y.by } };
@@ -88,10 +89,13 @@ export class LensCheck {
   /** The numbers of the page's steps, and in which frame each of them was seen to change. */
   private readonly numbers = new WeakMap<object, { value: number; at: number; useless: number; lens: boolean; moved: boolean }>();
   /** Those of them that may be about the lens. `lens`: it has been seen to change with this one. */
-  private readonly suspects = new Set<{ useless: number; lens: boolean }>();
+  private readonly suspects = new Set<{ at: number; useless: number; lens: boolean }>();
   private frame = 0;
   /** What the last looks have shown, until there are enough of them to tell a small difference. */
   private readonly close: Lens[] = [];
+  /** What the last look has shown, if that was new: a blow sends a ring through the picture that looks like a lens too, but is gone in the next look. */
+  private doubt: Lens | null = null;
+  private doubts = 0;
   private sent: { sync: WebGLSync; buffers: WebGLBuffer[]; tried: Material[] | null } | null = null;
   private bend: Bend | null = null;
   private readonly grid = new LensGrid();
@@ -226,6 +230,17 @@ export class LensCheck {
     if (!lens) return; // nothing to be seen: another try
     const { strength } = lens;
     const certain = Math.abs(strength - this.strength) >= CERTAIN, near = !certain && Math.abs(strength - this.strength) >= 0.01;
+    // Only the page's own slider is believed at once.
+    const known = [...this.suspects], moving = this.doubts < DOUBTS && known.some((n) => this.frame - n.at < LATER);
+    if (certain && !known.some((n) => n.lens) && (moving || !this.doubt || Math.abs(this.doubt.strength - strength) >= CERTAIN)) {
+      this.doubt = lens;
+      this.close.length = 0;
+      this.wanted = true;
+      if (++this.doubts < DOUBTS) this.waits = LATER;
+      return;
+    }
+    this.doubt = null;
+    this.doubts = 0;
     if (certain) this.close.length = 0;
     // Later on only the page's own slider is a reason to doubt a small difference: water on the glass comes and goes.
     else if (this.close.length || near && [...this.suspects].some((n) => n.lens)) this.close.push(lens);
