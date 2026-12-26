@@ -1,7 +1,7 @@
 // The page's hints name keys of the keyboard ("E", "[LMB]", "Shift to sprint"). In VR they name what the player holds.
 // Only our copy of the page is changed, never the page itself.
 import { DEFAULT_BUTTONS } from './input';
-import { UNIT } from './key-words';
+import { actOf, UNIT, type Act } from './key-words';
 import type { Control } from './keys';
 import type { Profile } from './profile';
 
@@ -27,22 +27,28 @@ const NAMES: Record<string, string> = {
 const OPPOSITE = [['up', 'down'], ['left', 'right']] as const;
 
 // In a sentence only what can't be a usual word there; letters must be capitals.
-const WORDS = '[Ll]eft [Mm]ouse(?: [Bb]utton)?|[Rr]ight [Mm]ouse(?: [Bb]utton)?|[Ll]eft[ -][Cc]lick|[Rr]ight[ -][Cc]lick|(?:[Mm]ouse|[Ss]croll) [Ww]heel|[Ll]eft (?:[Ss]hift|[Cc]trl)|' +
+const WORDS = '[Ll]eft [Mm]ouse(?: [Bb]utton)?|[Rr]ight [Mm]ouse(?: [Bb]utton)?|[Ll]eft[ -][Cc]lick|[Rr]ight[ -][Cc]lick|(?:LEFT|RIGHT) CLICK|(?:[Mm]ouse|[Ss]croll) [Ww]heel|[Ll]eft (?:[Ss]hift|[Cc]trl)|' +
   '[Ss]pace(?:bar)?|SPACE|[Ss]hift|SHIFT|[Cc]trl|CTRL|[Ee]sc(?:ape)?|ESC|[Ee]nter|ENTER|[Tt]ab|TAB|[LR]MB|[Cc]lick|CLICK|[Ww]heel|[Mm]ouse|MOUSE|[Aa]rrow keys|[LR][BT]';
 const KEY = `(?:${WORDS}|[WASD]{4}|[A-Z] ?/ ?[A-Z]|[A-Z]{1,2})(?![\\w'’])`;
 const STICK_KEYS = /\[[A-Z]\](?:\s?\[[A-Z]\]){1,3}/g; // [W][A][S][D]
 const BRACKETS = /\[\s*([^[\]]{1,18}?)\s*\]/g;
-const VERB = new RegExp(`\\b(press|hold|tap|hit|mash|pressing|holding)( down)?( the)? (${KEY})( key| button)?`, 'gi');
+const VERB = new RegExp(`\\b(press|hold|tap|hit|mash|release|pressing|holding|releasing)( down)?( the)? (${KEY})( key| button)?`, 'gi');
 /** "E to use", "Q or right click to zoom", "Shift — boost": at the start of a phrase, with a purpose after it. */
 const NEXT = '(?:\\s*/\\s*|\\s+(?:or|and)\\s+(?:the\\s+)?)';
 const PHRASE = new RegExp(`(^\\s*|[,;.·•|(/]\\s*|:\\s+|\\b(?:or|and)\\s+(?:the\\s+)?)(${KEY})(?=(?:${NEXT}${KEY})*(?:\\s+(?:to|for)\\s|\\s*[—–]\\s))`, 'g');
+/** "W · Accelerate": a sign with a key and what it does. */
+const SIGN = new RegExp(`(^\\s*|[,;•|·]\\s*)(${KEY}|[↑↓])(?=\\s*[·•|]\\s*\\p{L})`, 'gu');
+/** Nothing else is called that. */
+const SURE = /^(?:[lr]mb|(?:left|right)[ -]click|(?:left )?shift|(?:left )?ctrl|esc)$/i;
+const OR_ARROW = /^\s*(?:or|\/)\s*[↑↓]/i;
+const DEED = /^\s*(?:(?:or|\/)\s*[↑↓]\s*)?(?:(?:to|for)\s|[·•|:—–\]](?!\s*(?:and|or|to|for)\s)|\]\s*(?:to|for)\s)\s*(\p{L}[^·•|,;:.!—–]*)/iu;
 const JOINED = /^\s*(?:or|and|\/)\s*(?:the\s+)?$/;
 
 export class Hints {
   private readonly controls = new Map<string, Control>();
   private readonly keyboard: boolean;
 
-  constructor(private readonly page: Pick<Profile, 'keys' | 'buttons' | 'mouse' | 'sameKeys' | 'keyCaps'> & { /** a gamepad's button → what presses it */ padNames?: Record<string, string> } = {}) {
+  constructor(private readonly page: Pick<Profile, 'keys' | 'buttons' | 'mouse' | 'sameKeys' | 'keyCaps'> & { /** a gamepad's button → what presses it */ padNames?: Record<string, string>; /** the button of the gamepad that does this, where the page is played with one */ padDoes?: (act: Act) => number | undefined } = {}) {
     // A key may have several controls: the plainest one is named.
     const rank = (c: string) => (c.endsWith('-hold') ? 2 : c.endsWith('-tap') ? 1 : 0);
     const map = Object.entries(page.keys ?? {}).sort(([a], [b]) => rank(a) - rank(b)) as Array<[Control, string]>;
@@ -65,7 +71,7 @@ export class Hints {
   cap(text: string, mouse = true): string | null {
     const label = this.label(text, true);
     if (!mouse && /^(?:rmb|right.(?:click|mouse)|.*wheel$)/i.test(text.trim())) return null;
-    return label && capital(label.how === 'hold' ? 'hold ' + label.text : label.how === 'press' ? 'press ' + label.text : label.text);
+    return label && capital(spoken(label));
   }
 
   /** Keys side by side that are one stick together. */
@@ -89,23 +95,32 @@ export class Hints {
     }
     for (const m of text.matchAll(BRACKETS)) {
       if (found.some((e) => m.index >= e.start && m.index < e.end)) continue;
-      const label = /^\d$/.test(m[1]!) ? null : this.label(m[1]!, true);
-      if (label) found.push({ start: m.index, end: m.index + m[0].length, text: `[${this.cap(m[1]!)}]`, alone: label.text });
+      const does = this.byDeed(m[1]!, text.slice(m.index + m[0].length - 1)), label = does ?? (/^\d$/.test(m[1]!) ? null : this.label(m[1]!, true));
+      if (label) found.push({ start: m.index, end: m.index + m[0].length, text: `[${does ? capital(spoken(does)) : this.cap(m[1]!)}]`, alone: label.text });
     }
     for (const m of text.matchAll(VERB)) {
       const [all, verb, down = '', , key] = m;
       if (/^(?:[a-z]{1,2}|[a-z] ?\/.*|[wasd]{4}|wheel|mouse)$/.test(key!)) continue; // "press on": VERB ignores the case
-      add(m.index, m.index + all.length, this.label(key!, true), verb!.toLowerCase() + down);
+      const end = m.index + all.length, does = this.byDeed(key!, text.slice(end)), same = does ? OR_ARROW.exec(text.slice(end))?.[0].length ?? 0 : 0;
+      add(m.index, end + same, does ?? this.label(key!, true), verb!.toLowerCase() + down);
     }
     for (const m of text.matchAll(PHRASE)) {
       const key = m[2]!, start = m.index + m[1]!.replace(/the\s+$/, '').length;
-      if (/^[WASD]$/.test(key)) continue; // "A to B"
+      const rest = text.slice(m.index + m[0].length), does = this.byDeed(key, rest);
+      if (!does && /^[WASD]$/.test(key)) continue; // "A to B"
       if (/^arrow keys$/i.test(key)) { // the same as the letters named before them
         const last = found.find((e) => e.end <= start && JOINED.test(text.slice(e.end, start)));
         if (last) last.end = m.index + m[0].length;
         continue;
       }
-      add(start, m.index + m[0].length, this.label(key, /^\s*[—–]/.test(text.slice(m.index + m[0].length))));
+      add(start, m.index + m[0].length, does ?? this.label(key, /^\s*[—–]/.test(rest)));
+    }
+    for (const m of text.matchAll(SIGN)) {
+      const key = m[2]!, end = m.index + m[0].length, act = deedIn(text.slice(end), key);
+      if (!act ? !SURE.test(key) : (/^[WASD]$/.test(key) && !PEDAL.test(act))) continue; // "S · Open world"
+      const n = found.length;
+      add(m.index + m[1]!.length, end, this.byDeed(key, text.slice(end)) ?? this.label(key, true));
+      if (found.length > n) found[n]!.text = capital(found[n]!.text);
     }
     found.sort((a, b) => a.start - b.start);
     // "Q or right click" may be the same trigger twice.
@@ -132,8 +147,16 @@ export class Hints {
     return this.padButton(name);
   }
 
-  private padButton(name: string): Label | null {
-    const index = PAD[name];
+  /** A page played with a gamepad may still name the key: nothing presses that one, but a button of the gamepad does the same. */
+  private byDeed(key: string, after: string): Label | null {
+    const name = key.trim().toLowerCase().replace(/[-\s]+/g, ' '), code = NAMES[name] ?? (/^[a-z]$/.test(name) ? 'Key' + name.toUpperCase() : null);
+    if (!this.page.padDoes || !code || this.controls.has(code)) return null;
+    const act = deedIn(after, key), index = act && !(/^[wasd]$/.test(name) && !PEDAL.test(act)) ? this.page.padDoes(act) : undefined;
+    return index === undefined ? null : this.padButton(index);
+  }
+
+  private padButton(name: string | number): Label | null {
+    const index = typeof name === 'number' ? name : PAD[name];
     if (index === undefined) return null;
     const other = this.page.padNames?.[index];
     if (other) return { text: other };
@@ -163,6 +186,18 @@ function nameOf(control: Control): Label {
   return hold ? { text, how: 'hold' } : m?.[2] === 'press' ? { text, how: 'press' } : { text };
 }
 
+const PEDAL = /^(?:gas|brake|faster|slower)$/;
+// "W · Forward", also in the language that the page has chosen by the browser.
+const ONWARD = /^(?:forwards?|ahead|вперёд|вперед|vorwärts|avan[cçz]\p{L}*|acc?[eé]l[eé]r\p{L}*|beschleunig\p{L}*|前[进進])(?!\p{L})/iu;
+const BACKWARD = /^(?:back(?:wards?)?|reverse|назад|задний ход|rückwärts|recul\p{L}*|retroced\p{L}*|marcha atrás|倒车|后退|後退|バック)(?!\p{L})/iu;
+/** What the words after a key say that it does, if they are known. */
+function deedIn(after: string, key: string): Act | null {
+  const does = DEED.exec(after)?.[1] ?? '', act = actOf(does);
+  if (/^[w↑]$/i.test(key.trim()) && ONWARD.test(does)) return 'gas';
+  if (/^[s↓]$/i.test(key.trim()) && BACKWARD.test(does)) return 'brake';
+  return /^(?:other|none|move)$/.test(act) ? null : act;
+}
+const spoken = (l: Label) => (l.how ? l.how + ' ' : '') + l.text;
 const isCapital = (c: string) => c !== c.toLowerCase();
 const capital = (s: string) => s[0]!.toUpperCase() + s.slice(1);
 

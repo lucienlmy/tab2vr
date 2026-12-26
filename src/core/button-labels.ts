@@ -129,7 +129,7 @@ export function rowsOf(s: State): Row[] {
 const armed = (words: KeyWords) => (words.words.length < 4 && !words.walks && words.scripted.arms !== false) || words.words.some((w) => /^(?:fire|aim|reload|melee|throw|swap|heal|missile|target|shield|items)$/.test(w.act) || /weapon|gun|ammo|grenade|bomb/i.test(words.labelOf(w.code) ?? ''));
 
 /** Cars: the triggers are the gas and the brake in all of them, also where the page does not say so. */
-function drivesPad({ words, pad }: State): boolean {
+export function drivesPad({ words, pad }: Pick<State, 'words' | 'pad'>): boolean {
   if (words.words.some((w) => w.act === 'fire')) return false;
   return words.drives || [...words.words.map((w) => w.act), ...Array.from({ length: 16 }, (_, b) => pad.actOf(b, words))].some((a) => a === 'gas' || a === 'handbrake');
 }
@@ -226,6 +226,14 @@ export class PadNames {
     const gas = at('gas'), brake = at('brake');
     if (gas === null || this.flies || taken(right) || taken(left) || at('fire') !== null || words.words.some((w) => w.act === 'fire')) return {};
     return { 7: gas, [gas]: 7, ...(brake !== null && { 6: brake, [brake]: 6 }) };
+  }
+
+  /** The button that does this, if it is one thing only; the triggers are the pedals of a car also where nobody says so. */
+  doer(act: Act, words: KeyWords): number | undefined {
+    const all = [0, 1, 2, 3, 4, 5, 6, 7, 9, 10, 11].filter((b) => this.actOf(b, words) === act), what = new Set(all.map((b) => this.of(b, false, words)?.text));
+    if (all.length) return what.size === 1 ? all[0] : undefined;
+    const usual = act === 'gas' ? 7 : act === 'brake' ? 6 : undefined;
+    return usual !== undefined && !this.flies && !this.actOf(usual, words) && drivesPad({ words, pad: this }) ? usual : undefined;
   }
 
   /** What a button is for, whatever the page calls it at this moment. */

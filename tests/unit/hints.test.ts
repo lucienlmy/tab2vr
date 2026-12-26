@@ -290,3 +290,20 @@ it('keys that go together, and what a browser sends for a button of the mouse', 
   const h = new Hints({ keys: { 'right-trigger': 'Button0+KeyW', 'left-trigger': 'Button2', 'y-tap': 'Pause', 'right-grip-hold': 'KeyF' } });
   expect([h.cap('LMB'), h.cap('W'), h.cap('RMB'), h.cap('Esc'), h.cap('F')]).toEqual(['Right trigger', 'Right trigger', 'Left trigger', 'Y', 'Hold right grip']);
 });
+
+describe('a game played with a gamepad whose signs name keys', () => {
+  const pad = new Hints({ padNames: CAREFUL_NAMES, padDoes: (act) => ({ gas: 7, brake: 6, handbrake: 0, camera: 3 } as Record<string, number>)[act] });
+  it.each([
+    ['W · Accelerate', 'Right trigger · Accelerate'], ['W · Accelerate  |  S · Brake', 'Right trigger · Accelerate  |  Left trigger · Brake'],
+    ['W · газ', 'Right trigger · газ'], ['W · вперёд', 'Right trigger · вперёд'], ['S · задний ход', 'Left trigger · задний ход'], ['S · Rückwärts', 'Left trigger · Rückwärts'],
+    ['↑ · Accelerate', 'Right trigger · Accelerate'], ['Hold W to accelerate', 'Hold right trigger to accelerate'], ['W to accelerate, S to brake', 'Right trigger to accelerate, left trigger to brake'],
+    ['[Space] Handbrake', '[A] Handbrake'], ['[Space] for the handbrake', '[A] for the handbrake'], ['Press W or ↑ to accelerate', 'Press right trigger to accelerate'], ['Press C to change the camera', 'Press left grip + Y to change the camera'],
+  ])('%s', (a, b) => { expect(says(pad, a)).toBe(b); });
+  it.each(['W · 12 km/h', 'W · West', 'S · Backyard', 'N · 5', 'S · Medium', 'A to B', 'S · Open world', 'H · Horn', 'W / S · Accelerate / brake', 'Rally · Stage 3', 'Press C and brake', '[C] or brake', 'GAS STATION · 2 km'])('stays: %s', (s) => { expect(says(pad, s)).toBe(s); });
+  it('the same sign where the keys are pressed', () => {
+    const keys = new Hints({ keys: { 'right-trigger': 'KeyW', a: 'KeyE' } });
+    expect(says(new Hints({ keys: { 'left-trigger': 'Button2' } }), 'Release right click to throw')).toBe('Release left trigger to throw');
+    expect(says(new Hints({ keys: { 'right-trigger': 'Button0' } }), 'LEFT CLICK · Break free')).toBe('Right trigger · Break free');
+    expect([says(keys, 'W · Accelerate'), says(keys, 'E · Open the door'), says(keys, 'E · Major')]).toEqual(['Right trigger · Accelerate', 'A · Open the door', 'E · Major']);
+  });
+});

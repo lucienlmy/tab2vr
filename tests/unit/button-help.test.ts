@@ -281,6 +281,14 @@ describe('flight and names of the buttons', () => {
     };
     expect([pressed(0), pressed(4), pressed(1)], 'trigger, A, grip').toEqual([[0], [7], [5]]);
   });
+  it('the button that does what a sign says of a key: the pedals are the triggers, two buttons for different things are neither', () => {
+    const w = new KeyWords(), pad = new PadNames();
+    pad.take({ 0: { name: 'handbrake' }, 5: { name: 'handbrake' }, 2: { name: 'open' }, 3: { name: 'take' } });
+    expect((['gas', 'brake', 'handbrake', 'use', 'horn'] as const).map((act) => pad.doer(act, w))).toEqual([7, 6, 0, undefined, undefined]);
+    const walk = new PadNames();
+    walk.take({ 0: { name: 'jump' }, 7: { name: 'fire' } });
+    expect([walk.doer('gas', w), walk.doer('jump', w)]).toEqual([undefined, 0]);
+  });
   it('the triggers stay as they are where the page has something for them that must be there, or a weapon', () => {
     const of = (names: Record<number, string>) => { const pad = new PadNames(); pad.take(Object.fromEntries(Object.entries(names).map(([b, name]) => [b, { name }]))); return pad.pedals(new KeyWords()); };
     expect(of({ 0: 'gas', 2: 'fire', 3: 'boost', 7: 'brake' })).toEqual({});

@@ -169,6 +169,17 @@ test('a page that reads a gamepad: Y is a pause, the page gets its own Y only wi
   expect(await seen(tapY)).toEqual([3, 4]);
 });
 
+test('a race that reads a gamepad and has a sign with a key: the sign names the trigger that does it, the speed and the stage stay', async ({ page }) => {
+  await page.route(/\/\?/, async (route) => {
+    const r = await route.fetch();
+    await route.fulfill({ response: r, body: await r.text() + '<script>window.pad = { gamepad: { handbrake: 0, restart: 3, brake: 6, throttle: 7 } }</script><div style="position:fixed;left:9px;bottom:9px;color:#fff"><p>W · Accelerate</p><p>SPACE · Handbrake</p><p>W · 12 km/h</p><p>S · Stage</p></div>' });
+  });
+  await open(page, 'mode=game&drive=walk');
+  await expect.poll(() => channel(page)).toBe('gamepad');
+  await expect.poll(() => page.evaluate(() => (window.__tab2vr as unknown as { ui: { last: { items: Array<{ text: string }> } | null } }).ui.last?.items.map((i) => i.text) ?? []), { timeout: 15_000 })
+    .toEqual(expect.arrayContaining(['Right trigger · Accelerate', 'A · Handbrake', 'W · 12 km/h', 'S · Stage']));
+});
+
 test('a page that reads a gamepad and has its pause only on the keyboard: Y presses that key', async ({ page }) => {
   await open(page, 'mode=game&drive=walk&pad=keys');
   await expect.poll(() => channel(page)).toBe('gamepad');
