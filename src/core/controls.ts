@@ -343,10 +343,14 @@ export class OwnWay {
   }
 }
 
+/** How much of a way goes to the right of the view: 1 is all of it. */
+const aside = (yaw: number, way: Vec): number => (Math.cos(yaw) * way[0] - Math.sin(yaw) * way[2]) / (Math.hypot(way[0], way[2]) || 1);
+
 const STEP = 400; // ms
 const REST = 150; // ms
 
-/** Sideways: a car turns, and only while it rolls; who walks steps aside. */
+/** Sideways: a car turns, and only while it rolls; who walks steps aside. One that goes ahead without turning is still no walker:
+ *  the camera behind a car follows late, and may look along the road all the time. */
 export class WheelWatch {
   wheel = false;
   private votes = 0;
@@ -359,7 +363,7 @@ export class WheelWatch {
     this.from = { pos, yaw, at: now, side: way };
     const turned = -wrap(yaw - from.yaw) * way, moved = distance(pos, from.pos);
     if (turned > 0.03 && turned < 1.5) this.votes++;
-    else if (moved > 0.2 && Math.abs(turned) < 0.01) this.votes--;
+    else if (moved > 0.2 && Math.abs(turned) < 0.01 && aside(from.yaw, sub(pos, from.pos)) * way > 0.5) this.votes--;
     this.votes = Math.max(-3, Math.min(3, this.votes));
     if (this.votes >= 2) this.wheel = true;
     if (this.votes <= -2) this.wheel = false;
@@ -601,8 +605,10 @@ export class ControlChoice {
   stickTaken = false;
   /** So it has to the left and right: then it does not turn the view either. */
   turnTaken = false;
+  /** The page says so, and nobody gets out of the car: seen on the way it depends on the road and on how lazily the camera follows. */
+  private get toldWheel(): boolean { const { known } = this; return known.drives && known.car && !known.words.some((w) => w.act === 'car') && !this.side.sidles; }
   /** The left stick turns wheels. */
-  get wheel(): boolean { return !this.flies && this.wheels.wheel && (this.channel === 'keys' || (this.channel === 'mouse' && this.person === 'third')); }
+  get wheel(): boolean { return !this.flies && (this.wheels.wheel || this.toldWheel) && (this.channel === 'keys' || (this.channel === 'mouse' && this.person === 'third')); }
   /** Which ways of the left stick may be pressed for a part of the time: half of its way is half of a turn. */
   get smooth(): Smooth { return this.flies && this.keysFly ? 'both' : this.wheel ? 'sides' : 'none'; }
   get keys(): KeyMap { return layoutOf(this.channel, { menu: this.menu, arrows: this.arrows, wheel: this.wheel, flies: this.flies, clicks: this.cares && !this.menu && !this.locked && !this.deafMouse && this.tries < TRIES, cursor: this.channel === 'keys' && this.cursor.steers, points: this.points, words: this.known, ...(this.settled && { late: this.words }), strolls: this.strolls, sidles: this.side.sidles }); }

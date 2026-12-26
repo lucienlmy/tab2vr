@@ -170,6 +170,17 @@ describe('what a page is played with', () => {
     run(400);
     expect(c.keys['left-stick-up'], 'later it is only a wall').toBe('ArrowUp');
   });
+  it('the page names the keys of a car and nobody gets out of it: the stick is a wheel at once, however late the camera turns', () => {
+    const said = [{ keys: 'WASD', does: 'Drive' }, { keys: 'Space', does: 'Handbrake' }, { keys: 'Shift', does: 'Boost' }];
+    const car = game(), gets = game(), walks = game();
+    car.c.words.readList(said);
+    gets.c.words.readList([...said, { keys: 'F', does: 'Enter car' }]);
+    walks.c.words.readList([{ keys: 'WASD', does: 'Move' }, { keys: 'Shift', does: 'Sprint' }, { keys: 'C', does: 'Camera' }]);
+    for (const g of [car, gets, walks]) g.run(120);
+    expect([car, gets, walks].map((g) => g.c.wheel)).toEqual([true, false, false]);
+    for (const g of [car, gets, walks]) g.run(200, { walks: true, side: 1 }, (i) => ({ pos: [i * 0.05, 1.6, -i * 0.4] }));
+    expect([car, gets, walks].map((g) => g.c.wheel), 'the camera has not turned yet').toEqual([true, false, false]);
+  });
   it('a car: the stick to the side turns it while it rolls; who walks steps aside', () => {
     const car = game(), feet = game();
     car.run(100);
@@ -178,6 +189,15 @@ describe('what a page is played with', () => {
     feet.run(100);
     feet.run(200, { walks: true, side: 1 }, (i) => ({ pos: [i * 0.05, 1.6, 0] }));
     expect(feet.c.wheel).toBe(false);
+  });
+  it('a fast car whose camera keeps to the road has not stepped aside: once the view turns, it is a car', () => {
+    const { c, run } = game();
+    run(100);
+    let x = 0, z = 0, yaw = 0;
+    const go = (frames: number, side: number, turn: number) => run(frames, { walks: true, side }, () => ({ pos: [(x += 0.05 * side), 1.6, (z -= 0.6)], yaw: (yaw -= turn * side) }));
+    go(120, 1, 0); // it slides to the side a little on its way ahead
+    go(75, -1, 0.004);
+    expect(c.wheel).toBe(true);
   });
   it('a click in a menu, the gas in play', () => {
     expect(layoutOf('keys', { menu: true })['right-trigger']).toBe('Button0');
