@@ -33,6 +33,9 @@ export class Rig {
   private goneYaw = 0;
   /** What is left of his own way while he is taken back, and since when. */
   private left: { by: Vector3; yaw: number; at: number; ms: number } | null = null;
+  /** Where the page's camera looked last: a menu may leave it with numbers that are none, and one such would stay in the rig for good. */
+  private readonly looked: Quaternion;
+  private readonly was: Vector3;
   /** where the body would be without the point of recentering */
   private readonly stood: Vector3;
   private readonly walk = new SteadyWalk();
@@ -70,7 +73,7 @@ export class Rig {
     this.pos = new V(); this.scl = new V(); this.one = new V(1, 1, 1);
     this.center = new V(); this.gone = new V(); this.stood = new V();
     this.quat = new (cam.quaternion.constructor as new () => Quaternion)();
-    this.centerQuat = this.quat.clone(); this.turned = this.quat.clone(); this.faced = this.quat.clone(); this.lying = this.quat.clone().set(Math.SQRT1_2, 0, 0, Math.SQRT1_2);
+    this.centerQuat = this.quat.clone(); this.turned = this.quat.clone(); this.faced = this.quat.clone(); this.looked = this.quat.clone(); this.was = new V(); this.lying = this.quat.clone().set(Math.SQRT1_2, 0, 0, Math.SQRT1_2);
     this.eul = new (cam.rotation.constructor as new () => Euler)();
     this.mat = new M(); this.tmp = new M(); this.recenterInv = new M(); this.head = new M();
   }
@@ -84,6 +87,8 @@ export class Rig {
     cam.updateWorldMatrix(true, false);
     if (this.up) this.zUp = this.up(cam);
     cam.matrixWorld.decompose(this.pos, this.quat, this.scl);
+    if (Number.isFinite(this.pos.x + this.pos.y + this.pos.z)) this.was.copy(this.pos); else this.pos.copy(this.was);
+    if (Number.isFinite(this.quat.x + this.quat.y + this.quat.z + this.quat.w)) this.looked.copy(this.quat); else this.quat.copy(this.looked);
     if (this.zUp) { this.pos.set(this.pos.x, this.pos.z, -this.pos.y); this.quat.premultiply(this.turned.set(-Math.SQRT1_2, 0, 0, Math.SQRT1_2)); }
     this.high = s.steadyWalk ? this.walk.poll(this.pos.x, this.pos.y, this.pos.z, performance.now(), this.meter) : 0;
     this.pos.y -= this.high;

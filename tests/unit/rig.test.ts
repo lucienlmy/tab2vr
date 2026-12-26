@@ -62,3 +62,15 @@ it('when the horizon begins to go along in a loop, the view turns over smoothly 
     expect(front.angleTo(new Vector3().setFromMatrixColumn(cam.matrixWorld, 2)), 'as the page has it').toBeLessThan(1e-3);
   } finally { now.mockRestore(); }
 });
+
+it('a page camera that looks nowhere leaves the player looking ahead, and the game that follows is seen', () => {
+  const cam = new PerspectiveCamera(), rig = new Rig(cam as never), follow = () => { rig.follow(cam as never, SETTINGS as never); return rig.world.elements; };
+  cam.position.set(1, 2, 3);
+  cam.rotation.set(NaN, 0, NaN);
+  expect(follow().every(Number.isFinite)).toBe(true);
+  expect(follow()[12]).toBe(1);
+  rig.eye.matrix.copy(rig.world); // three.js puts the headset's pose here, worked out from where the rig stands
+  rig.recenter();
+  cam.rotation.set(0, 1, 0);
+  expect(follow().every(Number.isFinite)).toBe(true);
+});
