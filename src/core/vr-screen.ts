@@ -21,6 +21,7 @@ type Vec = [number, number, number];
 const SHARP = 2.5, LARGEST = 1024; // pixels for a px of the page, and of one piece
 
 interface Sprite { mesh: Mesh; texture: Texture; ctx: CanvasRenderingContext2D; key: string; /** whose picture it has */ of?: Element }
+const ORDER = -100; // the first of them, under all of ours
 const PAINTING = 2; // ms of a frame: two dozen screens of a cockpit change at once, and all of them in one frame would make it late
 /** What is shown out in the world. `marks`: at `places`, `far` away (0: nobody knows), seen through `sight`; `point`: where the page's cursor is, px of the window, seen through the page's own lens. */
 export interface World { marks: readonly FarMark[]; places: readonly Flat[]; far: readonly number[]; sight: Sight; point: WorldPoint | null; page: Sight }
@@ -165,7 +166,7 @@ export class VrScreen extends FlatScreen<MeshTile> {
     const square = [[0, 0], [1, 0], [0, 1], [1, 1]];
     const inWorld = (mesh: Mesh) => { mesh.matrixAutoUpdate = false; this.scene.add(mesh); return mesh; };
     this.sprite = (n) => {
-      const image = canvas(), [mesh, texture] = quad(image, -100 + n, square);
+      const image = canvas(), [mesh, texture] = quad(image, ORDER + n, square);
       return { mesh: inWorld(mesh), texture, ctx: onCpu(image), key: '' };
     };
     [this.aimed] = quad(drawDot(canvas()), 0, square);
@@ -231,7 +232,13 @@ export class VrScreen extends FlatScreen<MeshTile> {
     const size = { w: win.innerWidth, h: win.innerHeight }, marks = world?.marks ?? [];
     let spent = 0;
     marks.forEach((mark, i) => {
-      const s = (this.sprites[i] ??= this.sprite(i)), at = world!.places[i]!, { box, mid: [mx, my] = [0, 0] } = mark;
+      // One that comes or goes before it is no reason to paint it again.
+      const { sprites } = this, had = sprites[i]?.of === mark.el ? i : sprites.findIndex((s, j) => j > i && s.of === mark.el);
+      if (had > i) {
+        [sprites[i], sprites[had]] = [sprites[had]!, sprites[i]!];
+        for (const j of [i, had]) sprites[j]!.mesh.renderOrder = ORDER + j;
+      }
+      const s = (sprites[i] ??= this.sprite(i)), at = world!.places[i]!, { box, mid: [mx, my] = [0, 0] } = mark;
       const { style } = mark.el;
       s.mesh.visible = mark.el.isConnected && style.display !== 'none' && style.visibility !== 'hidden' && style.opacity !== '0' && at.every(Number.isFinite) && Math.abs(at[4]) < size.w * 4 && Math.abs(at[5]) < size.h * 4; // -9999px: it is behind the player
       if (!s.mesh.visible) return;
