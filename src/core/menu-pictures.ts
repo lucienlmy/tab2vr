@@ -1,7 +1,7 @@
 // Pages without a profile: the pictures of a menu. A page often covers its game with one of its own, and in VR there was only black
 // behind the texts, or the game that the page had hidden.
 import type { Drawing } from './page-drawings';
-import { alphaOf, isAbove, isGone, PANEL_TAG, type Panels, type Rect } from './page-ui';
+import { alphaOf, isAbove, isGone, modalOf, PANEL_TAG, type Panels, type Rect } from './page-ui';
 
 const AGAIN = 2000; // ms until the page is searched once more
 const STEP = 40; // elements at a time
@@ -98,13 +98,15 @@ export class MenuPictures {
   *finding(): Generator<void, HTMLElement[]> {
     const { win } = this, { document: doc } = win;
     yield* this.all();
-    const seen: Array<{ el: HTMLElement; size: number }> = [];
+    const seen: Array<{ el: HTMLElement; size: number }> = [], modal = modalOf(doc);
     for (const el of this.found) {
       yield;
       if (!el.isConnected || !el.checkVisibility({ visibilityProperty: true, opacityProperty: true })) continue;
       const { left, top, right, bottom } = el.getBoundingClientRect();
       const [l, t, r, b] = [Math.max(0, left), Math.max(0, top), Math.min(win.innerWidth, right), Math.min(win.innerHeight, bottom)];
       if (r - l < SMALL || b - t < SMALL) continue;
+      // Their texts are not read under a dialog. What the menu lies on stays: there may be nothing else around the dialog.
+      if (modal && !modal.contains(el) && !this.isBackground({ x: l, y: t, w: r - l, h: b - t })) continue;
       if (POINTS.some(([x, y]) => isSeen<Element>(el, doc.elementsFromPoint(l + (r - l) * x, t + (b - t) * y), (e) => this.covers(e), (e) => e.localName === 'canvas' && this.covers(e) && this.solid(e as HTMLCanvasElement)))) seen.push({ el, size: (r - l) * (b - t) });
     }
     return seen.sort((a, b) => b.size - a.size).slice(0, MOST).map(({ el }) => el);

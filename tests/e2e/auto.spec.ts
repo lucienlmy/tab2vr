@@ -243,6 +243,31 @@ test('an icon of the HUD that takes its drawing from elsewhere on the page is un
   expect(errors).toEqual([]);
 });
 
+test('icons, drawings and pictures of the page do not stay around a dialog that has it out of reach', async ({ page }) => {
+  const errors = await open(page, 'mode=composer&ui=drawings');
+  await enterVr(page);
+  await page.evaluate(() => {
+    const c = Object.assign(document.createElement('canvas'), { width: 80, height: 80 }), ctx = c.getContext('2d')!;
+    ctx.fillStyle = '#f80'; ctx.fillRect(0, 0, 80, 80);
+    const at = (x: number) => `position:absolute;left:${x}px;top:200px;width:80px;height:80px;fill:#fff`;
+    document.body.insertAdjacentHTML('beforeend', `<svg style="display:none"><symbol id="mark" viewBox="0 0 10 10"><path d="M0 0h10v10H0z"/></symbol></svg>
+      <div style="position:fixed;inset:0;z-index:5;background:#04111a;color:#fff;font-size:40px"><button style="font-size:40px">Resume</button> Paused
+        <svg style="${at(20)}"><use href="#mark"/></svg><svg viewBox="0 0 10 10" style="${at(120)}"><path d="M0 0h10v10H0z"/></svg><img src="${c.toDataURL()}" style="${at(220)}"></div>
+      <dialog id="saves" style="font-size:30px"><button style="font-size:30px">Close</button> Saves <svg width="70" height="70" fill="#000"><use href="#mark"/></svg></dialog>`);
+  });
+  const there = () => page.evaluate(() => {
+    type Has = Array<{ x: number; y: number; w: number }>;
+    const { last } = (window.__tab2vr as unknown as { ui: { last: { pictures?: Has; drawings?: Has } | null } }).ui, all = [...(last?.pictures ?? []), ...(last?.drawings ?? [])];
+    return [...[20, 120, 220].map((x) => all.some((p) => p.x === x && p.y === 200 && p.w === 80)), all.some((p) => p.w === 70)].map(Number).join('');
+  });
+  await expect.poll(there, 'in the menu').toBe('1110');
+  await page.evaluate(() => (document.getElementById('saves') as HTMLDialogElement).showModal());
+  await expect.poll(there, 'only what is in the dialog').toBe('0001');
+  await page.evaluate(() => (document.getElementById('saves') as HTMLDialogElement).close());
+  await expect.poll(there, 'back again').toBe('1110');
+  expect(errors).toEqual([]);
+});
+
 for (const px of ['window', 'eye'] as const) test(`a ring that the page draws around something in its world is around it for each eye, placed by px of the ${px}`, async ({ page }) => {
   const errors = await open(page, `mode=game&ring=${px}`);
   await enterVr(page);

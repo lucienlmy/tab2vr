@@ -2,7 +2,7 @@
 // the shapes are compared from update to update like the texts, nothing has to be loaded, and they are sharp at any size.
 import { flat, isOverWorld, movedLabel, over, piecesOf, undo, type FarMark, type FarText, type Flat, type Shadow } from './far-marks';
 import type { PageArt } from './page-art';
-import { alphaOf, coveredBy, hungOn, isGone, isHidden, PANEL_TAG, type Panels, type Picture, type Rect } from './page-ui';
+import { alphaOf, coveredBy, hungOn, isGone, isHidden, modalOf, PANEL_TAG, type Panels, type Picture, type Rect } from './page-ui';
 
 const SHAPES = 'path,circle,ellipse,rect,line,polyline,polygon';
 /** What isn't there itself, only what it is used for. */
@@ -61,7 +61,7 @@ export class PageDrawings {
 
   private *visible(): Generator<[SVGSVGElement, DOMRect]> {
     const { win } = this;
-    for (const svg of [...win.document.getElementsByTagName('svg')]) {
+    for (const svg of [...(modalOf(win.document) ?? win.document).getElementsByTagName('svg')]) {
       if (svg.parentElement?.closest('svg') || svg.closest(PANEL_TAG) || !svg.checkVisibility({ visibilityProperty: false, opacityProperty: true })) continue;
       const box = svg.getBoundingClientRect();
       if (box.width < SMALL || box.height < SMALL || box.right <= 0 || box.bottom <= 0 || box.left >= win.innerWidth || box.top >= win.innerHeight) continue;

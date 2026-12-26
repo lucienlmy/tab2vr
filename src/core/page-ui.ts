@@ -376,7 +376,7 @@ export function* readingPageUi(win: Window & typeof globalThis, cover?: string, 
   // A modal dialog covers the rest of the page (and holds our panel while it is open).
   const dialogs = [...doc.getElementsByTagName('dialog')].filter((d) => d.open);
   out.dialog = dialogs.length > 0;
-  const modal = dialogs.filter((d) => d.matches(':modal')).at(-1);
+  const modal = modalOf(doc);
   const covers = modal || !cover ? [] : [...doc.querySelectorAll(cover)].filter((el) => el.checkVisibility());
   yield;
   for (const el of covers.length ? [...covers, ...doc.getElementsByTagName(PANEL_TAG)] : [modal ?? doc.body]) yield* walk(el, false);
@@ -458,6 +458,9 @@ export function isWhole(cs: Pick<CSSStyleDeclaration, 'backgroundColor' | 'backg
 const FAINT = 0.3; // a thinner layer counts for nothing
 const LEFT = 0.3; // of the light of what is under several layers: less can hardly be read on a monitor
 const UNREADABLE = 4; // px: letters behind it are only a smear
+
+/** The dialog that has the rest of the page out of reach: only what is in it is read, and the pictures and drawings of the rest go with their texts. */
+export function modalOf(doc: Document): HTMLDialogElement | undefined { return [...doc.getElementsByTagName('dialog')].filter((d) => d.open && d.matches(':modal')).at(-1); }
 
 /** The panels of the page that darken what is behind them. `dark`: how much of it they take, 1 for frosted glass. Menus often lay two or three thin ones over each other. */
 export type Panels = Array<{ el: Element; box: Rect; dark: number }>;
