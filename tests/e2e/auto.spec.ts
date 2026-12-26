@@ -232,8 +232,8 @@ test('an icon of the HUD that takes its drawing from elsewhere on the page is un
   await page.evaluate(() => document.body.insertAdjacentHTML('beforeend', `<svg style="display:none"><symbol id="mark" viewBox="0 0 10 10"><path d="M0 0h10v10H0z"/></symbol></svg>
     <svg id="icon" style="position:fixed;left:40px;top:500px;width:60px;height:60px;fill:#fff;pointer-events:none"><use href="#mark"/></svg>`));
   const icon = () => page.evaluate(() => {
-    const { last } = (window.__tab2vr as unknown as { ui: { last: { pictures?: Array<{ x: number; y: number; w: number }> } } }).ui;
-    return (last.pictures ?? []).some((p) => p.x === 40 && p.y === 500 && p.w === 60);
+    const { last } = (window.__tab2vr as unknown as { ui: { last: { pictures?: Array<{ x: number; y: number; w: number }> } | null } }).ui;
+    return (last?.pictures ?? []).some((p) => p.x === 40 && p.y === 500 && p.w === 60);
   });
   await expect.poll(icon, 'on the HUD').toBe(true);
   await page.evaluate(() => document.body.insertAdjacentHTML('beforeend', '<div id="paused" style="position:fixed;inset:0;z-index:5;background:#04111ab0;backdrop-filter:blur(13px);color:#fff;font-size:40px"><button style="font-size:40px">Resume</button> Paused</div>'));
