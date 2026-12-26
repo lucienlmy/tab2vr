@@ -854,6 +854,21 @@ test('a message at the side and a button with its keys are no menu, the same wor
   await expect.poll(async () => (await screen()).state).toBe('menu');
 });
 
+test('a row of hints on one line, low in the window, is no menu; the same hints one below the other in the middle are one', async ({ page }) => {
+  await open(page, 'mode=composer');
+  await page.evaluate(() => {
+    const hints = [['X', 'RELOAD'], ['LB', 'WEAPON'], ['B', 'PUT AWAY'], ['A', 'JUMP'], ['Y', 'GET IN'], ['D-PAD ↑', 'HOOK']].map(([k, does]) => `<span style="margin:0 9px"><span>${k}</span>${does}</span>`).join('');
+    document.body.insertAdjacentHTML('beforeend', `<div id="hints" style="position:fixed;left:50%;top:72%;transform:translate(-50%);white-space:nowrap;pointer-events:none;color:#fff;font:14px sans-serif">${hints}</div>`);
+  });
+  await enterVr(page);
+  await page.waitForTimeout(4000); // the mouse has just been used
+  const screen = () => page.evaluate(() => (window.__tab2vr.report() as unknown as { menuScreen: { state: string; texts: number } }).menuScreen);
+  expect((await screen()).texts).toBeGreaterThan(10);
+  expect((await screen()).state).toBe('hud');
+  await page.evaluate(() => { const el = document.getElementById('hints')!; el.style.top = '35%'; for (const c of el.children) (c as HTMLElement).style.display = 'block'; });
+  await expect.poll(async () => (await screen()).state).toBe('menu');
+});
+
 for (const query of ['mode=game', 'mode=shooter']) {
   test(`a page that looks itself for what is in view, before it places its camera, does so for both eyes: ${query}`, async ({ page }) => {
     const errors = await open(page, query + '&culls=early');

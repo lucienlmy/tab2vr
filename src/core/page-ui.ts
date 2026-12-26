@@ -1066,6 +1066,21 @@ function hasTitledButton(win: Window & typeof globalThis, width: number, height:
 const CHOICES = 3; // two are a switch, which may stand in the HUD
 const MANY = 5; // texts
 const NOTE = 0.1; // of the window: a message is smaller
+/** The button or the key that a hint begins with: "RT Punch", "D-pad ↑ Hook", "L stick Walk". */
+const SIGN = /^(?:[a-z0-9]|[lr][bt123]|[lr]s|[lr] ?stick|d-?pad.{0,3}|view|menu|select|start|esc|tab|shift|ctrl|alt|space|enter|wasd|[lrm]mb|f\d\d?|[↑↓←→△○□✕ ]+)$/i;
+/** Part of a row of hints, "RT Punch  A Jump  Y Get in" on one line: a game shows it for a while during play, and there are as many words in it as in a menu. */
+function isHint(el: Element, height: number): boolean {
+  for (let row = el.parentElement, up = 0; row && up < 3; row = row.parentElement, up++) {
+    const hints = [...row.children].filter((c) => {
+      let first: Node = c;
+      for (let next: Node | undefined = c; next; next = [...next.childNodes].find((n) => n.textContent?.trim())) first = next;
+      const sign = first.textContent!.trim();
+      return first.nodeType === 3 && SIGN.test(sign) && WORD.test(c.textContent!.trim().slice(sign.length));
+    });
+    if (hints.length > 2 && hints.length > row.childElementCount / 2) return row.getBoundingClientRect().height < height * NOTE;
+  }
+  return false;
+}
 /**
  * A text that reaches the middle, but does not stand between the player and the game: part of a small message at the side, the key on a button that says what it does,
  * or what is written at a thing of the world: a picked station has its name, how far it is and the keys for it, wherever it is seen.
@@ -1075,6 +1090,7 @@ function isAside(win: Window & typeof globalThis, { from, width, height }: Layou
   if (!el) return false;
   if ((item.key ?? item.text).length === 1 && WORD.test(el.closest('button,a[href],[role="button"]')?.textContent ?? '')) return true;
   if (isMark(el, win)) return true;
+  if (isHint(el, height)) return true;
   let card: Element | null = el;
   while (card && !/^(?:fixed|absolute)$/.test(win.getComputedStyle(card).position)) card = card.parentElement;
   if (!card) return false;
