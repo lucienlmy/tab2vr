@@ -94,6 +94,7 @@ import { GRAPHICS_BACK, GRAPHICS_LOST, isOutOfMemory, OUT_OF_MEMORY } from './tr
 import { placeEyesInWorld } from './eye-places';
 import { lightsForLenses } from './gpu-lights';
 import { reverseEyes } from './reversed-depth';
+import { CanvasCopies } from './canvas-copies';
 import { QuietSession } from './quiet-session';
 import { HeadsetTarget, modernXr, targetFor } from './old-three';
 import { NO_WEBXR, OtherEngines, refusal, startAdvice, watchWorkers, type StartState } from './start-advice';
@@ -318,6 +319,7 @@ export class Tab2VR {
     const { x, y, z: w, w: h } = eye.viewport, e = eye.projectionMatrix.elements;
     return { frame: layer.framebuffer ?? null, at: { x, y, w, h }, middle: [-e[8]!, -e[9]!] };
   }
+  private canvasCopies: CanvasCopies | null = null;
   private oldTarget(v: View): WebGLRenderTarget | null {
     const layer = v.gpu ? null : this.session?.renderState.baseLayer;
     if (layer && !v.sample && this.eyeFrames && v.selector.main) { // the simple picture needs none
@@ -694,6 +696,7 @@ export class Tab2VR {
   }
 
   private onRender(v: View, args: Parameters<RenderFn>): void {
+    if (this.canvasCopies?.busy) return void v.render.apply(v.renderer, args);
     if (this.drawingEyes) {
       const plain = (): void => { v.render.apply(v.renderer, args); }, blurs = (this.eyePipeline ?? this.frameSteps)?.blurs;
       const draw = blurs ? (): void => blurs.during(args[0], plain) : plain;
@@ -748,6 +751,7 @@ export class Tab2VR {
     }
 
     if (!v.gpu && !this.inXrFrame && info.toScreen && v.depth === 1) this.between?.note(() => { v.render.apply(r, args); });
+    if (v.depth === 1 && info.toScreen) this.canvasCopies?.drew(args, this.frameStats.frames);
     if (this.eyePipeline && !this.inXrFrame && this.eyeSize) {
       this.eyePipeline.prepare(this.eyeSize, info.toScreen, () => { v.render.apply(r, args); });
       return;
@@ -1138,6 +1142,7 @@ export class Tab2VR {
 
   /** Hands the session to this renderer and prepares everything that depends on it. */
   private async connect(v: View, session: XRSession, entry: Entry): Promise<void> {
+    const canvas = { width: v.renderer.domElement.width, height: v.renderer.domElement.height, ratio: v.renderer.getPixelRatio() }; // three.js gives it the size of the headset's picture
     const { limits } = this;
     const ended = endOf(session);
     if (!v.gpu) await entry.wait(this.adapt(v), limits.connect, `the graphics card was not ready in ${limits.connect / 1000} s`);
@@ -1173,6 +1178,7 @@ export class Tab2VR {
     this.shadersDue = null;
     this.failing = null;
     this.quiet = new QuietSession(v.renderer.xr, () => this.log.info('the page stops drawing for a headset: it is not told of ours'));
+    if (v.gpu && CanvasCopies.supported(v.gpu)) this.canvasCopies = new CanvasCopies(this.win, v.renderer, v.gpu, v.render, canvas, (x) => this.log.error('a copy of the canvas', x));
     this.active = v;
     v.graphics.apply(v.selector.main!, this.settings);
     if (v.gpu && this.profile?.eyePipeline) this.useEyePipeline(v, v.gpu);
@@ -2067,8 +2073,8 @@ export class Tab2VR {
 
   /** Gives the renderer and the page back what was changed for VR. */
   private disconnect(v: View): void {
-    const { film, headCamera, eyeFrames, maps, patches, glass, reads, timer, solid, eyePipeline, frameSteps, copies, restoreXrLoop, restoreOldXr, threeEnd } = this;
-    this.headsetLayer = this.quiet = this.active = this.xrTarget = this.rig = this.above = this.laser = this.film = this.pageTarget = this.solid = this.threeEnd = null;
+    const { film, headCamera, eyeFrames, maps, patches, glass, reads, timer, solid, eyePipeline, frameSteps, copies, canvasCopies, restoreXrLoop, restoreOldXr, threeEnd } = this;
+    this.headsetLayer = this.quiet = this.canvasCopies = this.active = this.xrTarget = this.rig = this.above = this.laser = this.film = this.pageTarget = this.solid = this.threeEnd = null;
     this.headCamera = this.detail = this.eyeFrames = this.maps = this.patches = this.glass = this.reads = this.timer = this.frameSteps = this.eyePipeline = this.copies = this.eyeSize = this.restoreXrLoop = this.restoreOldXr = this.headsetTarget = null;
     this.filmFailed = false;
     if (threeEnd && this.session) this.attempt('three.js', () => threeEnd.tell()); // the session goes on without this renderer
@@ -2081,6 +2087,7 @@ export class Tab2VR {
     this.markPlaces = null;
     this.attempt('mouse', () => this.lock?.stop());
     this.attempt('touch screen', () => this.touch.end());
+    this.attempt('canvas copies', () => canvasCopies?.dispose());
     this.attempt('film', () => film?.dispose());
     this.attempt('head camera', () => headCamera?.dispose());
     this.attempt('maps', () => maps?.dispose());

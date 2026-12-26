@@ -1017,6 +1017,30 @@ test('a portrait drawn beside the world does not take its place: what is new in 
   expect(errors).toEqual([]);
 });
 
+for (const mode of ['raf', 'closed', 'steps', 'window']) {
+  test(`a page that draws small pictures on its canvas and copies them into flat ones has them in VR too (${mode})`, async ({ page }) => {
+    const errors = await open(page, `mode=${mode}&icon`);
+    if (mode === 'closed') await page.evaluate(() => { (window.__tab2vr as { profile: unknown }).profile = { id: 'test', match: [], eyePipeline: true }; });
+    const pixels = () => page.evaluate(() => {
+      const c = document.querySelector<HTMLCanvasElement>('#icon')!, x = c.getContext('2d')!;
+      const kind = (px: number, py: number) => { const [r, g, b, a] = x.getImageData(px, py, 1, 1).data; return !a ? 'empty' : r! < 60 && g! > 180 ? (b! > 180 ? 'cyan' : b! < 60 ? 'green' : 'else') : 'else'; };
+      return [kind(3, 3), kind(28, 28), kind(40, 4), kind(4, 28)].join(' '); // the square is 32 x 32
+    });
+    await expect.poll(pixels, 'on the flat page').toBe('cyan cyan green cyan');
+    await enterVr(page);
+    await page.evaluate(() => { const c = document.querySelector<HTMLCanvasElement>('#icon')!; c.getContext('2d')!.clearRect(0, 0, 48, 32); });
+    await expect.poll(pixels, 'in VR').toBe('cyan cyan green cyan');
+    const whole = () => page.evaluate(() => document.querySelector<HTMLCanvasElement>('#whole')!.getContext('2d')!.getImageData(5, 5, 1, 1).data[3]);
+    expect(await whole(), 'the whole picture would hide the world').toBe(0);
+    if (mode !== 'window') await expect.poll(async () => { const e = await eyes(page, 'red'); return Math.min(e.left.count, e.right.count); }, 'the world is still there').toBeGreaterThan(100);
+    expect((await report(page)).log.filter((l) => /error/i.test(l))).toEqual([]);
+    await page.evaluate(() => { window.__tab2vr.exit(); });
+    await page.waitForTimeout(800);
+    await expect.poll(pixels, 'and after VR').toBe('cyan cyan green cyan');
+    expect(errors).toEqual([]);
+  });
+}
+
 for (const resize of ['setPixelRatio', 'canvas size']) {
   test(`a page that resizes its canvas in VR and then prepares its next scene (${resize})`, async ({ page }) => {
     const errors = await open(page, 'mode=closed');

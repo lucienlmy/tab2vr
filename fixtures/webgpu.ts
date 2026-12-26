@@ -34,6 +34,8 @@
 //   ?rebuilds                           with pipeline: drawn by setAnimationLoop, `__fixture.rebuild(true)` stops it and leaves a half-built pipeline and
 //                                       world behind, `false` puts back what was there and goes on
 //   ?loads=stars | nothing              no mesh in its world, only points or nothing at all, until START in its title is pressed
+//   ?icon                               before the world, the page draws a cyan square on a green ground in a corner of its canvas, made small for it, and copies it into
+//                                       a flat canvas (icon); and the canvas as a whole, once drawn, into one as large as the window (whole)
 //   ?webgl                              WebGPURenderer without WebGPU
 import * as THREE from 'three/webgpu';
 import { Fn, cameraPosition, float, getViewPosition, ivec2, length, mix, modelWorldMatrix, mrt, normalize, output, velocity, pass, positionView, reflector, rtt, screenCoordinate, screenSize, screenUV, texture, uniform, uv, vec2, vec4 } from 'three/tsl';
@@ -317,6 +319,19 @@ if (params.has('loads')) {
   if (params.get('loads') === 'stars') scene.add(new THREE.Points(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute([0, 1.6, 1.8, 1, 2, 0], 3)), new THREE.PointsMaterial()), new THREE.AmbientLight());
   mountTitle(params, () => { scene.add(...all); });
 }
+const flatCanvas = (id: string, width: number, height: number, style: string): HTMLCanvasElement => {
+  const c = Object.assign(document.createElement('canvas'), { id, width, height });
+  c.style.cssText = 'position:fixed;left:0;top:0;pointer-events:none;' + style;
+  document.body.append(c);
+  return c;
+};
+const icon = params.has('icon') ? { scene: new THREE.Scene(), camera: new THREE.OrthographicCamera(-3, 3, 2, -2, 0.1, 10), to: flatCanvas('icon', 48, 32, ''), whole: flatCanvas('whole', innerWidth, innerHeight, 'width:100vw;height:100vh;opacity:0') } : null;
+if (icon) {
+  icon.scene.background = new THREE.Color(0x00ff00);
+  const square = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.MeshBasicNodeMaterial({ color: 0x00ffff }));
+  square.position.set(-2, 1, -5); // the left upper corner
+  icon.scene.add(square);
+}
 // It draws its scene without its pipeline first, to get the shaders ready.
 state.warming = params.has('warm');
 const warm = new THREE.RenderTarget(innerWidth, innerHeight);
@@ -352,6 +367,17 @@ function frame(time?: number): void {
     renderer.setRenderTarget(target); renderer.render(scene, up); renderer.setRenderTarget(null);
   }
   if (wet) { renderer.setRenderTarget(wet.target); renderer.render(wet.scene, camera); renderer.setRenderTarget(null); }
+  if (icon) {
+    const { scene: small, camera: straight, to, whole } = icon, { toneMapping } = renderer, c = renderer.domElement;
+    renderer.toneMapping = THREE.NoToneMapping;
+    renderer.setSize(96, 64, false);
+    renderer.render(small, straight);
+    to.getContext('2d')!.drawImage(c, 0, 0, 48, 32, 0, 0, 48, 32); // the left upper quarter
+    renderer.setSize(innerWidth, innerHeight, false);
+    renderer.toneMapping = toneMapping;
+    whole.getContext('2d')!.clearRect(0, 0, whole.width, whole.height);
+    whole.getContext('2d')!.drawImage(c, 0, 0);
+  }
   if (state.warming) { renderer.setRenderTarget(params.get('warm') === 'target' ? warm : null); renderer.render(scene, camera); renderer.setRenderTarget(null); }
   else if (pipeline) pipeline.render();
   else if (steps) steps();

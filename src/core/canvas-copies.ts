@@ -1,0 +1,129 @@
+// Pages that use their own canvas as a workbench: they draw small pictures there, such as the icons of a menu, and copy them into flat canvases.
+// In VR what they draw goes to the headset, and they would copy a canvas on which nothing has been drawn since. When a page copies it, its last
+// draws for the screen are done once more, flat and as large as the page believes its canvas to be, and it gets that.
+import type { WebGLRenderer } from './three';
+import type { GpuRenderer } from './webgpu';
+
+type RenderArgs = Parameters<WebGLRenderer['render']>;
+type Drawing = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
+interface CanvasTarget { setPixelRatio(ratio: number): void; setSize(width: number, height: number, style?: boolean): void; dispose(): void }
+interface Targets { getCanvasTarget?(): CanvasTarget; setCanvasTarget?(target: CanvasTarget): void }
+
+const MOST = 8; // draws that make up one picture
+const ALL = 0.8; // of the window: such a copy is the page's whole picture, which the headset has already
+
+export class CanvasCopies {
+  private draws: RenderArgs[] = [];
+  private frame = -1;
+  /** What the page has asked for. The canvas keeps its size in VR. */
+  private size: [number, number];
+  private ratio: number;
+  private own: { canvas: HTMLCanvasElement; target: CanvasTarget; size: string } | null = null;
+  /** The last draws are on the canvas of our own. */
+  private done = false;
+  private failed = false;
+  private readonly undo: Array<() => void> = [];
+  /** Draws that are done now are no part of the page's frame. */
+  busy = false;
+
+  static supported(gpu: GpuRenderer): boolean { const { getCanvasTarget, setCanvasTarget } = gpu as Targets; return !!getCanvasTarget && !!setCanvasTarget; }
+
+  /** `before`: the canvas before the session. three.js changes its size for the headset. */
+  constructor(private readonly win: Window & typeof globalThis, private readonly renderer: WebGLRenderer, private readonly gpu: GpuRenderer, private readonly render: WebGLRenderer['render'], before: { width: number; height: number; ratio: number }, private readonly onFail: (e: unknown) => void) {
+    const canvas = renderer.domElement;
+    this.ratio = before.ratio;
+    this.size = [before.width, before.height];
+    this.hear('setSize', (w, h) => { this.size = [w * this.ratio, h * this.ratio]; });
+    this.hear('setPixelRatio', (ratio) => { this.size = [this.size[0] / this.ratio * ratio, this.size[1] / this.ratio * ratio]; this.ratio = ratio; });
+    const self = this;
+    for (const C of [win.CanvasRenderingContext2D, win.OffscreenCanvasRenderingContext2D] as Array<{ prototype: Drawing } | undefined>) {
+      if (!C) continue;
+      const proto = C.prototype as unknown as { drawImage(...args: unknown[]): void }, { drawImage } = proto;
+      const mine = proto.drawImage = function (this: Drawing, image: unknown, ...at: unknown[]) {
+        return drawImage.call(this, image === canvas && !self.isWhole(this, at) ? self.picture() ?? image : image, ...at);
+      };
+      this.undo.push(() => { if (proto.drawImage === mine) proto.drawImage = drawImage; });
+    }
+  }
+
+  private hear(name: 'setSize' | 'setPixelRatio', heard: (...args: number[]) => void): void {
+    const r = this.renderer as unknown as Record<string, unknown>, own = Object.getOwnPropertyDescriptor(r, name), run = r[name] as (...args: unknown[]) => unknown;
+    const mine = r[name] = function (this: unknown, ...args: unknown[]) { heard(...(args as number[])); return run.apply(this, args); };
+    this.undo.push(() => { if (r[name] !== mine) return; if (own) Object.defineProperty(r, name, own); else delete r[name]; });
+  }
+
+  /** The page has drawn for its screen. */
+  drew(args: RenderArgs, frame: number): void {
+    if (this.renderer.autoClear || frame !== this.frame || this.draws.length >= MOST) this.draws = [];
+    this.frame = frame;
+    this.draws.push([...args]);
+    this.done = false;
+  }
+
+  /** The page's whole picture, for all of its window: the player looks at the world itself, through what has nothing on it. One that can't be seen through needs its picture, or it is a black wall. */
+  private isWhole(drawing: Drawing, at: unknown[]): boolean {
+    const to = drawing.canvas;
+    if ((drawing as Partial<CanvasRenderingContext2D>).getContextAttributes?.().alpha === false) return false;
+    if (at.length > 4 && (at[2] as number) * (at[3] as number) < ALL * this.size[0] * this.size[1]) return false;
+    const box = (to as HTMLCanvasElement).isConnected ? (to as HTMLCanvasElement).getBoundingClientRect() : null, { innerWidth, innerHeight } = this.win;
+    return !!box && box.width * box.height >= ALL * innerWidth * innerHeight;
+  }
+
+  private picture(): HTMLCanvasElement | null {
+    if (this.failed || this.busy || !this.draws.length) return null;
+    try {
+      const own = this.fit();
+      if (!this.done) this.draw(own.target);
+      this.done = true;
+      return own.canvas;
+    } catch (e) {
+      this.failed = true;
+      this.onFail(e);
+      return null;
+    }
+  }
+
+  private fit(): NonNullable<CanvasCopies['own']> {
+    const [w, h] = this.size.map((n) => Math.max(1, Math.floor(n))) as [number, number], size = w + 'x' + h;
+    if (!this.own) {
+      const canvas = this.win.document.createElement('canvas'), now = (this.gpu as Targets).getCanvasTarget!();
+      this.own = { canvas, target: new (now.constructor as new (canvas: HTMLCanvasElement) => CanvasTarget)(canvas), size: '' };
+    }
+    if (this.own.size !== size) {
+      this.own.target.setSize(w, h, false);
+      this.own.size = size;
+      this.done = false;
+    }
+    return this.own;
+  }
+
+  private draw(target: CanvasTarget): void {
+    const { renderer: r, gpu, draws } = this, targets = gpu as unknown as Required<Targets>, page = targets.getCanvasTarget();
+    const { enabled } = r.xr, { autoClear } = r, output = gpu.getOutputRenderTarget(), previous = r.getRenderTarget(), face = r.getActiveCubeFace(), mip = r.getActiveMipmapLevel();
+    this.busy = true;
+    r.xr.enabled = false;
+    try {
+      targets.setCanvasTarget(target);
+      gpu.setOutputRenderTarget(null);
+      r.setRenderTarget(null);
+      draws.forEach((args, i) => {
+        r.autoClear = !i || autoClear;
+        this.render.apply(r, args);
+      });
+    } finally {
+      r.autoClear = autoClear;
+      r.setRenderTarget(previous, face, mip);
+      gpu.setOutputRenderTarget(output);
+      targets.setCanvasTarget(page);
+      r.xr.enabled = enabled;
+      this.busy = false;
+    }
+  }
+
+  dispose(): void {
+    for (const back of this.undo.splice(0)) back();
+    this.own?.target.dispose();
+    this.own = null;
+    this.draws = [];
+  }
+}
