@@ -1,4 +1,4 @@
-import { PerspectiveCamera, Vector3 } from 'three';
+import { PerspectiveCamera, Quaternion, Vector3 } from 'three';
 import { expect, it, vi } from 'vitest';
 import { Rig } from '../../src/core/rig';
 
@@ -23,6 +23,22 @@ it('just past the top of a loop the front is where it was, and does not turn rou
     cam.rotation.set(a, 0, 0); cam.updateMatrixWorld(true);
     rig.follow(cam as never, SETTINGS as never);
     expect(ahead()[1], `at ${a}`).toBeCloseTo(-1, 3);
+  }
+});
+
+it('through the very top of a loop the front stays, also a little to one side of it', () => {
+  for (const bank of [0, 0.001, 0.02, 0.05, 0.15]) {
+    const cam = new PerspectiveCamera(), rig = new Rig(cam as never), front = new Vector3(), was = new Vector3();
+    let most = 0;
+    const steps = [...Array.from({ length: 46 }, (_, i) => 1.2 + i * 0.01), Math.PI / 2 - 1e-5, Math.PI / 2, Math.PI / 2 + 1e-5].sort((a, b) => a - b);
+    steps.forEach((a, i) => {
+      cam.quaternion.setFromAxisAngle(new Vector3(0, 0, 1), bank).multiply(new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), a)); cam.updateMatrixWorld(true);
+      rig.follow(cam as never, SETTINGS as never);
+      front.setFromMatrixColumn(rig.world, 2);
+      if (i) most = Math.max(most, front.angleTo(was));
+      was.copy(front);
+    });
+    expect(most * 180 / Math.PI, `degrees in a frame, ${bank} to the side`).toBeLessThan(6);
   }
 });
 

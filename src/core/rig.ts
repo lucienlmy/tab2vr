@@ -5,7 +5,7 @@ import { SteadyWalk } from './steady-walk';
 import { cloneCamera, type PerspectiveCamera } from './three';
 
 /** How much of straight up: a camera a little past it hangs upside down and has not turned round, its front is still where it was. */
-const OVER = 0.98;
+const OVER = 0.98, NEAR = 0.9;
 /** How long the way back to the page's camera takes at least, ms, and how fast he turns on it at most on average, radians a second. */
 const BACK = 1200, BACK_TURN = 0.9;
 const EASE_MS = 1500; // from a level horizon to one that goes along: over the top of a loop that is most of half a turn
@@ -222,9 +222,14 @@ export class Rig {
   }
 
   private keepYaw(pitch = 0): void {
-    const { x, y, z, w } = this.quat, over = 2 * (x * x + z * z) > 1 && Math.abs(2 * (w * x - y * z)) > OVER;
+    const { x, y, z, w } = this.quat, up = 2 * (w * x - y * z), near = Math.max(0, Math.min(1, (Math.abs(up) - NEAR) / (OVER - NEAR)));
     this.eul.setFromQuaternion(this.quat, 'YXZ');
-    this.eul.set(this.eul.x * pitch, this.eul.y + (over ? Math.PI : 0), 0, 'YXZ');
+    let yaw = this.eul.y;
+    if (near) { // where it looks says little about the front there, and nothing at the very top; the way its own top leans does
+      const lean = near * near * (3 - 2 * near) * up;
+      yaw = Math.atan2(2 * (x * z + w * y) + lean * 2 * (x * y - w * z), 1 - 2 * (x * x + y * y) + lean * 2 * (y * z + w * x));
+    }
+    this.eul.set(this.eul.x * pitch, yaw, 0, 'YXZ');
     this.quat.setFromEuler(this.eul);
   }
 }
