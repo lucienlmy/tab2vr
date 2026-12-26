@@ -199,6 +199,20 @@ describe('the second eye on WebGL', () => {
     expect(w.frame(3).turns, 'said again').toBe(1);
   });
 
+  it('nor do things that have come in another order for one eye, but always another order does', () => {
+    const shapes = [{}, {}], run = (from: number, to: number): ReturnType<typeof world> => {
+      const w = world();
+      for (let t = 0; t < 260; t++) w.frame(t * 0.01, (i) => (w.gl.bindVertexArray as (v: object) => void)(shapes[t > from && t < to ? i : 0]!));
+      return w;
+    };
+    const once = run(238, 244), always = run(-1, 999);
+    expect(once.tape.stats.why).toBe('');
+    expect(once.tape.stats.given, 'it was met').toBeGreaterThan(0);
+    expect(once.frame(3).turns, 'said again').toBe(1);
+    expect(always.tape.stats.played).toBe(0);
+    expect(always.tape.stats.why).toMatch(/is another one/);
+  });
+
   it('nor does a part of a wood that is near enough for one eye only, or a question whether the sun is in view', () => {
     let more = 0;
     const w = world({ wood: (n) => 4096 + (n % 2) * more });

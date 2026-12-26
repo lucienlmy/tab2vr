@@ -430,7 +430,7 @@ export class GlTape {
       const alike = x.op === y.op && x.into === y.into && x.prog === y.prog && x.shape === y.shape;
       // Pages pick by themselves which parts of a wood are near enough, from the place of the eye: now and then one is, for one eye only.
       if (alike && x.op < DRAWS && x.args.length === y.args.length && x.args[0] === y.args[0] && x.args.every((v, k) => v === y.args[k] || (typeof v === 'number' && k > 0)) && !same(x.args, y.args)) { this.picks(x.by); return this.giveUp(`deed ${i} of ${mine.length} has more for one eye: ${NAMES[x.op]}`, true); }
-      if (x.op !== y.op || x.into !== y.into || x.prog !== y.prog || x.shape !== y.shape || !(same(x.args, y.args) || x.args.every((v, k) => v === y.args[k] || (typeof v === 'object' && !!v && !!y.args[k] && 'length' in v && same(v as ArrayLike<unknown>, y.args[k] as ArrayLike<unknown>))))) return this.giveUp(`deed ${i} of ${mine.length} is another one: ${NAMES[x.op]}, ${NAMES[y.op]}`);
+      if (x.op !== y.op || x.into !== y.into || x.prog !== y.prog || x.shape !== y.shape || !(same(x.args, y.args) || x.args.every((v, k) => v === y.args[k] || (typeof v === 'object' && !!v && !!y.args[k] && 'length' in v && same(v as ArrayLike<unknown>, y.args[k] as ArrayLike<unknown>))))) return this.giveUp(`deed ${i} of ${mine.length} is another one: ${NAMES[x.op]}, ${NAMES[y.op]}`, true);
       for (const [at, t] of x.pictures) if (t !== (y.pictures.get(at) ?? null)) return this.giveUp('each eye has a picture of its own there');
       if (!x.prog) continue;
       met.add(x.prog);
@@ -455,7 +455,7 @@ export class GlTape {
     if ([...met].every((p) => p.ready >= SURE) && this.sure >= SURE) { this.left = CHECK; this.pause = REST; }
   }
 
-  /** `soon`: it may have been a chance, like a thing at the very edge of the picture: it is looked at again at once, a few times. */
+  /** `soon`: it may have been a chance, like a thing at the very edge of the picture, or two that have changed places: it is looked at again at once, a few times. */
   private giveUp(why: string, soon = false): void {
     this.first = null; this.stats.given++;
     if (soon && this.misses++ < 20) return;
