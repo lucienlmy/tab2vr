@@ -21,8 +21,11 @@ export class PagePull {
   /** where the mouse has turned the view, whatever the camera shows */
   private meant = 0;
   private answers: number[] = [];
-  /** how far the camera turns for a move of one radian, null: not known, or not the same each time */
-  private usual: number | null = null;
+  /**
+   * How far the camera turns for a move of one radian, null: not known, or not the same each time. A move is in radians by the page's own
+   * measure already, so one is taken for usual until the page shows otherwise: the first pull may come before the hand has moved much.
+   */
+  private usual: number | null = 1;
   private odd = false;
   private alone = 0;
   private near = 0;
@@ -36,7 +39,8 @@ export class PagePull {
   /** The page has its camera pulled aside now. */
   held = false;
 
-  reset(): void { this.last = this.usual = null; this.answers = []; this.calm(); }
+  /** The hand was away, or the player took aim. How much the camera turns usually is as it was. */
+  reset(): void { this.last = null; this.calm(); }
 
   /** Once a frame. `view`: where the page's camera looks; `sent`: how far the mouse was to turn it since the last time. Returns where the page aims. */
   poll(view: number, sent: number, now: number): number {
@@ -81,6 +85,7 @@ export class PagePull {
       }
       // It turns less from now on, that is all; or more: what was taken for usual was learnt while the page pulled.
       if (weak || (this.even(usual) && this.share(0.5) * WEAK > usual)) this.usual = null;
+      else if (this.even(usual)) this.usual = this.share(0.5);
       this.calm();
     }
     // Not decided yet. Nothing has come of it if the camera is where it was sent.

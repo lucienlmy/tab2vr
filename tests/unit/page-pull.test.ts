@@ -3,16 +3,16 @@ import { MouseAim } from '../../src/core/mouse-look';
 
 const DEG = Math.PI / 180;
 /** A game: `camera` makes the camera's pitch of the one that the mouse has turned; a blow goes where the mouse has turned it. */
-function play({ hz = 72, seconds = 6, gain = () => 1, kick = () => 0, camera = (look: number) => look, sway = 0, late = 0, pitch0 = -2 * DEG }: {
-  hz?: number; seconds?: number; gain?: (t: number) => number; kick?: (t: number, dt: number) => number; camera?: (look: number, t: number) => number; sway?: number; late?: number; pitch0?: number;
+function play({ hz = 72, seconds = 6, gain = () => 1, kick = () => 0, camera = (look: number) => look, sway = 0, late = 0, pitch0 = -2 * DEG, still = false, away = false }: {
+  hz?: number; seconds?: number; gain?: (t: number) => number; kick?: (t: number, dt: number) => number; camera?: (look: number, t: number) => number; sway?: number; late?: number; pitch0?: number; still?: boolean; away?: boolean;
 }) {
   let look = 0, yaw = 0, now = 0, t = 0, waits = 0;
   const aim = new MouseAim({ turn: 0.002 }, (x, y) => { yaw -= x * 0.002 * gain(t); waits -= y * 0.002 * gain(t); });
   const off: Array<{ t: number; look: number; view: number }> = [];
   for (let i = 0; i < hz * seconds; i++) {
     t = i / hz; now += 1000 / hz;
-    const hand = pitch0 + (t < 2 ? 12 * DEG * Math.sin(t * 6) : sway * Math.sin((t - 2) * 5)); // the first two seconds: looking around
-    aim.poll({ yaw, pitch: camera(look, t) }, { yaw: 0.2 * Math.sin(t * 2), pitch: hand }, { x: 0, y: 0 }, true, now, 0);
+    const hand = pitch0 + (t < 2 ? (still ? 0 : 12 * DEG * Math.sin(t * 6)) : still && t < 3 ? 0 : sway * Math.sin((t - 2) * 5)); // the first two seconds: looking around
+    aim.poll({ yaw, pitch: camera(look, t) }, away && t > 2.7 && t < 3 ? null : { yaw: 0.2 * Math.sin(t * 2), pitch: hand }, { x: 0, y: 0 }, true, now, 0);
     const go = late ? waits * (1 - Math.exp(-1 / hz / late)) : waits;
     waits -= go;
     look += go + kick(t, 1 / hz);
@@ -39,6 +39,12 @@ describe('PagePull', () => {
   it('it is noticed also after the hand has first moved while the page was pulling', () => {
     const w = (t: number) => (t < 0.7 ? 0.62 : t > 3 && t < 5 ? 0.62 * (1 - Math.exp(-(t - 3) * 14)) : 0);
     expect(play({ camera: (look, t) => look + (-0.237 - look) * w(t) }).worst(3.8, 5, 'look')).toBeLessThan(1);
+  });
+  it('the first pull is noticed also when the hand was still until then, or was away', () => {
+    for (const away of [false, true]) {
+      const g = play({ still: !away, away, camera: crowd(0.78), sway: 2 * DEG });
+      expect(g.worst(3.8, 5, 'look'), `away ${away}`).toBeLessThan(1);
+    }
   });
   it('at a few frames a second, where the page itself goes slower, a long pull is still not made up for', () => {
     const w = (t: number) => (t < 3 ? 0 : t < 14 ? 0.78 * (1 - Math.exp(-(t - 3) * 5)) : 0.78 * Math.exp(-(t - 14) * 5));
