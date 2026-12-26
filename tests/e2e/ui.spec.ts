@@ -356,6 +356,26 @@ test('the menu goes as soon as the game has caught the mouse, not after a readin
   expect(await errors(page)).toEqual([]);
 });
 
+test('a mark on a thing of the world is no menu, also when it is picked and straight ahead; one that is picked in a list is', async ({ page }) => {
+  await open(page, 'ui=none');
+  await enterVrByKey(page);
+  const show = (layer: string, x: number, y: number) => page.evaluate(([layer, x, y]) => {
+    document.getElementById('marks')?.remove();
+    const mark = (name: string, x: number, y: number, picked = '') => `<button class="${picked}" style="position:absolute;left:0;top:0;width:34px;height:34px;pointer-events:auto;cursor:pointer;transform:translate(${x}px,${y}px)"><span style="position:absolute;top:40px;left:0">${name}</span></button>`;
+    document.body.insertAdjacentHTML('beforeend', `<div id="marks" style="position:fixed;left:0;top:0;z-index:1000;color:#fff;${layer}">${mark('Moon', 200, 90)}${mark('Harbour', x, y, 'selected')}${mark('Wreck', 1010, 240)}</div>`);
+  }, [layer, x, y] as const);
+  const { width, height } = page.viewportSize()!, places = [[width * 0.6, height * 0.4], [width / 2 - 17, height / 2 - 17]] as const;
+  for (const layer of ['right:0;bottom:0;pointer-events:none', '']) for (const [x, y] of places) {
+    await show(layer, x, y);
+    await expect.poll(async () => (await screen(page)).texts).toBeGreaterThan(2);
+    await page.waitForTimeout(600);
+    expect(await screen(page)).toMatchObject({ state: 'hud' });
+  }
+  await show('right:0;bottom:0', ...places[0]);
+  await expect.poll(() => screen(page)).toMatchObject({ state: 'menu' });
+  expect(await errors(page)).toEqual([]);
+});
+
 test('a button that starts the game is known behind the key that is drawn on it', async ({ page }) => {
   await open(page, 'ui=none');
   await enterVrByKey(page);

@@ -7,6 +7,7 @@ import { PageWalk } from './page-walk';
 import { denseSide, fillsOf, gradientColor, hasCut, inLetters, shownPart, type Art, type Cut, type PageArt } from './page-art';
 import { paintDrawings, withAlpha, type Drawing } from './page-drawings';
 import { usedOf } from './hud-extent';
+import { movedLabel } from './far-marks';
 import { overlap } from './hud-pieces';
 import { hasNumber, liveNumber, tidy, type LiveNumber } from './live-numbers';
 import { isLikelyKey, keyCapOf, makeRoom, type Edit, type Hints } from './hints';
@@ -48,6 +49,8 @@ export interface Box extends Rect {
   without?: Rect[];
   /** checkbox: 0 / 1; slider and bar: 0…1 */
   value?: number;
+  /** selected: it marks a thing of the game's world, see isMark */
+  mark?: true;
 }
 /** `thick`: how much of what is behind it it takes, 0–1. */
 export interface Wide extends Box { thick: number }
@@ -330,7 +333,7 @@ export function* readingPageUi(win: Window & typeof globalThis, cover?: string, 
     }
     if (full) box('bar', { color: colorOf(win.getComputedStyle(full)) ?? '#fff', value: Math.round((full.getBoundingClientRect().width / r.width) * 100) / 100 });
     // A focused game container is not a selected menu item.
-    if (selected && r.width * r.height < width * height * 0.5 && tag !== 'canvas') box('selected');
+    if (selected && r.width * r.height < width * height * 0.5 && tag !== 'canvas') box('selected', !own && isMark(el, win) ? { mark: true } : {});
     if (button && !plate) {
       const color = coloured ? colorOf(cs) ?? backOf(el, win) : cs.backgroundColor; // of a gradient, its average
       if (color && alphaOf(color) > 0.1 && cutOf(cs.clipPath, r.width, r.height) >= MOST && !(art && hasCut(cs))) box('button', { color, round: roundOf(cs, el, r) });
@@ -938,7 +941,7 @@ export function guessMenu(win: Window & typeof globalThis, l: Layout): boolean |
   if (l.dialog) return true;
   const { width, height } = l;
   const middle = (r: Rect) => { const x = r.x + r.w / 2, y = r.y + r.h / 2; return x > width * 0.25 && x < width * 0.75 && y > height * 0.25 && y < height * 0.75; };
-  if (l.boxes.some((b) => !b.own && b.kind === 'selected' && middle(b))) return true;
+  if (l.boxes.some((b) => !b.own && b.kind === 'selected' && !b.mark && middle(b))) return true;
   let games = 0;
   const covered = POINTS.map(([x, y]) => {
     for (const el of win.document.elementsFromPoint(x * width, y * height)) {
@@ -946,6 +949,8 @@ export function guessMenu(win: Window & typeof globalThis, l: Layout): boolean |
       const large = el.localName === 'canvas' && el.clientWidth > width * 0.5 && el.clientHeight > height * 0.5;
       if (large) { games++; return false; }
       if (!el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
+      const pressed = el.closest('button,a[href],[role="button"]');
+      if (pressed && isMark(pressed, win)) continue;
       const cs = win.getComputedStyle(el);
       if (cs.cursor === 'pointer' || el.matches('button,a[href],input,select,textarea,[role="button"]')) return true;
       if (el !== win.document.body && el !== win.document.documentElement && (alphaOf(cs.backgroundColor) > 0.2 || cs.backgroundImage !== 'none')) return true;
@@ -962,6 +967,17 @@ export function guessMenu(win: Window & typeof globalThis, l: Layout): boolean |
   // It lets the mouse through, but nobody could play behind it. A text of several lines comes in words: one shout across the window is no menu.
   const texts = l.items.filter((i) => !i.own && middle(i)), much = (some: TextItem[]) => some.reduce((n, i) => n + (i.backed ? 0.25 : 1), 0) > MANY;
   return much(texts) && much(texts.filter((i) => !isAside(win, l, i)));
+}
+
+/**
+ * What the player has picked in the world, not in a list: the page moves the mark to where the thing is seen, in a layer that itself leaves the mouse to
+ * the game. It may well be in the middle of the window, while the game goes on.
+ */
+function isMark(el: Element, win: Window & typeof globalThis): boolean {
+  const layer = el.parentElement;
+  if (!layer || !(el instanceof win.HTMLElement) || !movedLabel(el, win)) return false;
+  const { width, height } = layer.getBoundingClientRect();
+  return !width || !height || win.getComputedStyle(layer).pointerEvents === 'none';
 }
 
 const SIDES = [[0.3, [1, 4, 6]], [0.7, [3, 5, 8]]] as const; // of POINTS
