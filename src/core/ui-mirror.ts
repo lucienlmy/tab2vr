@@ -389,8 +389,8 @@ export class UiMirror {
       if (content.state === 'empty' && (content.drawings?.length || content.pictures?.length)) Object.assign(content, { state: 'hud', boxes: layout.boxes.filter((b) => !b.own) });
     }
     const middle = this.hole || this.marksHole;
-    if (middle && !this.page.pictures && content.state === 'hud') content = this.aim.without(content, layout, middle, this.now());
-    else if (middle && !this.page.pictures && content.state === 'empty') this.aim.without({ state: 'hud', items: layout.items, boxes: layout.boxes }, layout, middle, this.now()); // a page without a word may have one
+    if (middle && !this.page.pictures && content.state === 'hud') content = this.aim.without(content, layout, middle, this.now(), !this.hole);
+    else if (middle && !this.page.pictures && content.state === 'empty') this.aim.without({ state: 'hud', items: layout.items, boxes: layout.boxes }, layout, middle, this.now(), !this.hole); // a page without a word may have one
     else this.aim.found = false;
     const far = content.state !== 'menu' && !settingsOpen && settings.hud;
     this.far = [...(far && world.length ? yield* this.drawings.marks(world) : []), ...(far && names.length ? yield* this.drawings.labels(names) : [])];

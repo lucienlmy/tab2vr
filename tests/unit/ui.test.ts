@@ -212,6 +212,16 @@ describe('the page aims with pieces of its own, and ours is in the world', () =>
   const look = (aim: OwnAim, now: number, boxes: Layout['boxes'], items: TextItem[] = []) => aim.without({ state: 'hud', items, boxes }, { width: 1280, height: 720 }, 0.1, now);
   const still = (aim: OwnAim) => { for (let t = 0; t <= 700; t += 100) look(aim, t, [...cross(), ...rest]); };
 
+  it('a ship: only a crosshair around the very middle goes, a mark that the page puts where the shots go stays', () => {
+    const see = (aim: OwnAim, now: number, boxes: Layout['boxes']) => aim.without({ state: 'hud', items: [], boxes }, { width: 1280, height: 720 }, 0.1, now, true).boxes;
+    const a = new OwnAim(), b = new OwnAim(), mark = [box(639, 331, 4, 4), ...rest];
+    for (let t = 0; t <= 700; t += 100) { see(a, t, [...cross(), ...rest]); see(b, t, mark); }
+    expect(see(a, 800, [...cross(), ...rest])).toEqual(rest);
+    expect(a.found).toBe(true);
+    expect(see(b, 800, mark)).toEqual(mark);
+    expect(b.found).toBe(false);
+  });
+
   it('its crosshair goes, also when it opens and turns red; the bar and the words beside it stay', () => {
     const aim = new OwnAim();
     still(aim);

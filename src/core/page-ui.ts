@@ -624,6 +624,9 @@ export function withoutUnder(c: Content, bar: { left: number; right: number; top
 
 const STANDS = 600, AFTER_SHOT = 500; // ms
 
+/** Further from the middle than this fraction of the height, marks are no crosshair of a ship. */
+const OFF_MIDDLE = 0.012;
+
 /**
  * What the page has in its middle to aim with, out of small pieces of the page: ours is in the world, where the hand aims. It is there also
  * when nobody shoots. What comes for a moment after a shot tells of a hit, and stays.
@@ -636,9 +639,9 @@ export class OwnAim {
   /** The page has something to aim with there at the moment, and it was left out. */
   found = false;
 
-  /** `hole`: a square in the middle, a fraction of the height. */
-  without(c: Content, page: { width: number; height: number }, hole: number, now: number): Content {
-    const a = (page.height * hole) / 2, [x, y] = [page.width / 2, page.height / 2], seen = new Map<string, number>();
+  /** `hole`: a square in the middle, a fraction of the height. `centred`: only what is around the very middle is a crosshair; a page that puts its mark elsewhere knows better where shots go. */
+  without(c: Content, page: { width: number; height: number }, hole: number, now: number, centred = false): Content {
+    const a = (page.height * hole) / 2, [x, y] = [page.width / 2, page.height / 2], seen = new Map<string, number>(), all = [Infinity, Infinity, -Infinity, -Infinity];
     const aims = (r: Rect, kind: string) => {
       if (r.x < x - a || r.x + r.w > x + a || r.y < y - a || r.y + r.h > y + a) return false;
       // A crosshair opens and closes, and changes its colour: its pieces keep their size and their side.
@@ -647,6 +650,7 @@ export class OwnAim {
       const from = Math.max(this.since.get(key) ?? now, this.shotAt + AFTER_SHOT);
       seen.set(key, this.since.get(key) ?? now);
       if (now - from >= STANDS) this.known.add(key);
+      if (this.known.has(key)) [all[0], all[1], all[2], all[3]] = [Math.min(all[0]!, r.x), Math.min(all[1]!, r.y), Math.max(all[2]!, r.x + r.w), Math.max(all[3]!, r.y + r.h)];
       return this.known.has(key);
     };
     const without: Content = {
@@ -657,8 +661,8 @@ export class OwnAim {
       ...(c.drawings && { drawings: c.drawings.filter((d) => !aims(d, 'drawing')) }),
     };
     this.since = seen;
-    this.found = [...seen.keys()].some((key) => this.known.has(key));
-    return without;
+    this.found = all[2]! >= all[0]! && (!centred || Math.hypot((all[0]! + all[2]!) / 2 - x, (all[1]! + all[3]!) / 2 - y) < page.height * OFF_MIDDLE);
+    return centred && !this.found ? c : without;
   }
 }
 
