@@ -609,6 +609,8 @@ for (const drive of ['board', 'walk'] as const) test(`scripts that name no keys 
   const strolls = async () => ((await report(page)).controls as unknown as { strolls: boolean }).strolls;
   await expect.poll(strolls).toBe(true);
   await expect.poll(async () => ((await report(page)) as unknown as { buttons: { rows: string[] } }).buttons.rows.slice(0, 3).join(), 'and the pictures say so').toMatch(/Move.*Turn/);
+  // the page looks for what is under the cursor, or there is no ray to it
+  await page.evaluate(() => addEventListener('pointermove', () => { void (window.__tab2vr as unknown as { active: { camera: { matrixWorld: object } } }).active.camera.matrixWorld; }, true));
   // how far the player has gone from the page's camera
   const off = () => page.evaluate(() => { const { gone } = (window.__tab2vr as unknown as { rig: { gone: { x: number; z: number } } }).rig; return [gone.x, gone.z]; });
   for (let i = 0; i < 2; i++) { await stick(page, 0, -1); await page.waitForTimeout(1300); await stick(page, 0, 0); await page.waitForTimeout(700); }
