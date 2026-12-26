@@ -61,6 +61,12 @@ describe('what the keys of a page do, in its own words', () => {
     expect(layoutOf('mouse', { words: w })['right-trigger']).toBe('Button0');
     expect(list('<p>WASD move · R reload · E melee · X select-fire · F fire</p>')).toMatchObject({ X: 'other', F: 'fire' });
   });
+  it('the key that lowers the weapon does not change it', () => {
+    const w = read('<dl><dt>W A S D</dt><dd>Move</dd><dt>Left click</dt><dd>Shoot</dd><dt>R</dt><dd>Reload</dd><dt>1  2</dt><dd>Switch weapon</dd><dt>V</dt><dd>Kick</dd><dt>H</dt><dd>Lower weapon</dd><dt>Shift</dt><dd>Sprint</dd></dl>');
+    expect([w.actOf('KeyH'), w.actOf('KeyV')]).toEqual(['other', 'melee']);
+    expect(layoutOf('mouse', { words: w })['right-stick-press-tap']).toBe('Wheel');
+    expect(list('<p>WASD move · R reload · H holster weapon · Q swap weapon · X put away</p>')).toMatchObject({ H: 'other', Q: 'swap', X: 'other' });
+  });
   it('a player who hides behind something ducks, and what hides the texts of the page is of no use', () => {
     const w = read('<p><b>Right mouse</b> aim &middot; <b>Space</b> hide &middot; <b>A / D</b> hop &middot; <b>E</b> shove &middot; <b>Q</b> or <b>1-7</b> swap guns</p>'.replaceAll('&middot;', '·'));
     expect(w.actOf('Space')).toBe('crouch');
