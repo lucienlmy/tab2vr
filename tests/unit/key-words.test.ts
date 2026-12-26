@@ -533,3 +533,19 @@ it('the buttons of a gamepad in a line of their own are no keys with the same le
   expect(codes(`<div>${keys}<p>${pad}</p></div>`)).toEqual(codes(`<div>${keys}</div>`));
   expect(list('<p>Controller: A jump · B roll · X use. Keyboard: Space jump · C roll · E use</p>')).toEqual({ Space: 'jump', C: 'roll', E: 'use' });
 });
+
+it('a hidden hint with nothing but its key does not take the words that follow it on the page', () => {
+  const root = dom('<div><kbd>P</kbd><span>Photo</span></div><div><kbd>H</kbd><span>Interact</span></div><div><kbd>C</kbd><span>Roll</span></div><div><kbd>Space</kbd><span>Jump</span></div><div>P</div><div><h1>Lantern</h1></div>');
+  const w = new KeyWords(), body = root as unknown as Record<string, unknown> & { childNodes: Array<Record<string, unknown>> };
+  const all = (n: Record<string, unknown>): Array<Record<string, unknown>> => [n, ...(n.childNodes as Array<Record<string, unknown>>).flatMap(all)];
+  for (const n of all(body)) Object.assign(n, { isConnected: true, checkVisibility: () => true });
+  w.read(root);
+  expect(w.labelOf('KeyP')).toBe('Photo');
+  (w as unknown as { spots: Map<unknown, string> }).spots.set(body, '');
+  w.readNow();
+  expect(w.now.get('KeyP'), 'in sight they belong together').toBe('Lantern');
+  Object.assign(body.childNodes[4]!, { checkVisibility: () => false });
+  (w as unknown as { spots: Map<unknown, string> }).spots.set(body, '');
+  w.readNow();
+  expect(w.now.has('KeyP')).toBe(false);
+});

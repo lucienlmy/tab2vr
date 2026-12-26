@@ -280,6 +280,8 @@ export class KeyWords {
   /** Keys that do one thing in the air and another on the ground, and which of them the page has shown last: such lines fade away after a few seconds. */
   private readonly twice = new Set<string>();
   private readonly shown = new Map<string, string>();
+  /** What is hidden says nothing now, and a lone "P" in it is no key for the words that stand after it on the page. */
+  private onlySeen = false;
   /** Looks again only at the places where the page has named keys, and only if they have changed: often. True: `now` is another. */
   readNow(): boolean {
     let moved = false;
@@ -295,7 +297,8 @@ export class KeyWords {
     for (const el of this.spots.keys()) {
       if (!seen(el)) continue;
       const found: Array<Pair | Turns> = [];
-      this.last(el, found);
+      this.onlySeen = true;
+      try { this.last(el, found); } finally { this.onlySeen = false; }
       for (const p of inGame(inOrder(found), el)) all.push({ p, code: p.keys.find((k) => !/^(?:Key[WASD]|Arrow.*|Mouse|Escape)$/.test(k)), label: labelFrom(p.does) });
     }
     const listed = severalOf(all.filter(({ p, code }) => code && !p.pressed && (!p.el || seen(p.el))).map(({ code, label }) => [code!, label]));
@@ -508,7 +511,7 @@ export class KeyWords {
       else if (node.nodeType === 1) {
         const child = node as Element;
         if (/^(?:script|style|noscript|template|svg|canvas|textarea|select|iframe|video)$/i.test(child.localName) || child.localName === 'tab2vr-panel') continue;
-        if (child.localName === 'br') pieces = [null];
+        if (child.localName === 'br' || (this.onlySeen && !seen(child))) pieces = [null];
         else pieces = this.last(child, out, pressed);
         // Buttons for fingers, "FIRE | AIM | R": the letter is all that stands on a button of its own, and what the next one does is not about it.
         if (child.localName === 'button' && pieces.length === 1 && pieces[0] && 'keys' in pieces[0] && namedButtons(el) > 0) pieces = [null];
