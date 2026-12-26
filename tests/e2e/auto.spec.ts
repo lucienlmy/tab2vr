@@ -145,6 +145,27 @@ test('a HUD that the page draws on a canvas is on the screen in VR, its backgrou
   expect(errors).toEqual([]);
 });
 
+test('while the graphics card is busy the words of a HUD do not wait for what the page has on a canvas', async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.addInitScript(() => {
+    const g = WebGL2RenderingContext.prototype, ask = g.getSyncParameter;
+    Object.assign(window, { __busy: true });
+    g.getSyncParameter = function (sync, name) { return (window as unknown as { __busy: boolean }).__busy && this.canvas instanceof OffscreenCanvas ? this.UNSIGNALED : ask.call(this, sync, name); };
+  });
+  const errors = await open(page, 'mode=composer&ui=canvas');
+  await page.evaluate(() => document.body.insertAdjacentHTML('beforeend', '<div style="position:fixed;left:20px;bottom:20px;font:40px sans-serif;color:#fff">HEALTH 100</div>'));
+  await enterVr(page);
+  const shown = () => page.evaluate(() => {
+    const { ui } = window.__tab2vr as unknown as { ui: { state: string; last: { items: Array<{ text: string }>; pictures?: unknown[] } | null } };
+    return [ui.state, ui.last?.items.some((i) => i.text.includes('HEALTH')) ?? false, !!ui.last?.pictures?.length];
+  });
+  await expect.poll(shown, { message: 'the words, long before we stop waiting for the card', timeout: 6000 }).toEqual(['hud', true, false]);
+  await page.evaluate(() => { Object.assign(window, { __busy: false }); });
+  await expect.poll(shown, { message: 'the canvas as well', timeout: SLOW }).toEqual(['hud', true, true]);
+  await expect.poll(async () => { const { left, right } = await eyes(page, 'cyan'); return Math.min(left.count, right.count); }, { message: 'both eyes', timeout: SLOW }).toBeGreaterThan(100);
+  expect(errors).toEqual([]);
+});
+
 test('what a second renderer of the page draws on a canvas over the game is on the screen in VR', async ({ page }) => {
   test.setTimeout(60_000);
   const errors = await open(page, 'mode=composer&ui=beside');

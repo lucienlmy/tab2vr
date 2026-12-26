@@ -24,6 +24,7 @@ const RETRY_MS = 1000; // the page had nothing yet to make our screen from
 /** ms: a page says for a tenth of a second that a shot has hit. While he shoots, a page that is quick to read is read twice as often. */
 const SHOOTS = 400, QUICK = 8;
 const NEXT_STEP = 4;
+const SOON_MS = 400; // with nothing on our screen: how long it waits for what is on the page's canvases
 const PICTURE_MS = 150; // how long to wait for the page to draw its HUD
 const MENU_PIXELS = 2048; // for all of the page, as many as our screen has: a menu may be drawn on a canvas, with small letters
 const HUD_PIXELS = 1280; // it changes all the time: keep the uploads small
@@ -76,6 +77,11 @@ export class UiMirror {
   private soon: number | null = null;
   /** the update that is going on, and the timer of its next step */
   private going: Generator<boolean | void, void> | null = null;
+  private began = 0;
+  /** The reading that has left out the page's canvases, since our screen was last empty: the next one waits for them. */
+  private early: number | null = null;
+  /** Nothing has been read since the headset is on. */
+  private first = true;
   private step: number | null = null;
   private spent = 0;
   private readonly pace = new ReadingPace();
@@ -178,6 +184,8 @@ export class UiMirror {
   start(): void {
     this.stop();
     this.drawn = '';
+    this.early = null;
+    this.first = true;
     this.resting = { x: this.mouse.x, y: this.mouse.y };
     this.pace.reset();
     // Reading the page is slow, so it runs between headset frames, not inside them.
@@ -243,6 +251,7 @@ export class UiMirror {
     this.again = this.menu = false;
     this.state = 'empty';
     this.drawn = '';
+    this.early = null;
     this.screen?.wipe();
   }
 
@@ -294,7 +303,7 @@ export class UiMirror {
     this.gate.ask();
     this.going = this.updating(this.screen);
     this.spent = 0;
-    this.pace.ends(this.now());
+    this.pace.ends(this.began = this.now());
     if (this.step === null) this.goOn();
   }
 
@@ -315,7 +324,7 @@ export class UiMirror {
   /** Between frames of the headset there is little time, less than an update of a big page takes. */
   private goOn(): void {
     this.step = null;
-    const t0 = this.now(), piece = this.pace.piece(t0);
+    const t0 = this.now(), piece = this.pace.piece(t0, this.first);
     let done = false, waits = false, counted = 0;
     try {
       do {
@@ -341,8 +350,22 @@ export class UiMirror {
     if (!this.going) return;
     this.going = null;
     this.looks++;
+    this.first = false;
     this.cost = this.cost ? this.cost * 0.8 + this.spent * 0.2 : this.spent;
     if (this.again) { this.again = false; this.update(); }
+  }
+
+  /**
+   * The graphics card hands over what is on a canvas when it has done all it was given before, a busy one after seconds, and the page may have many.
+   * While there is nothing on our screen it does not wait that long: what needs no card is shown first. Null: it did not come in time.
+   */
+  private *inTime<T>(reading: Generator<boolean | void, T>): Generator<boolean | void, T | null> {
+    for (;;) {
+      const step = reading.next();
+      if (step.done) return step.value;
+      if (step.value === true && !this.drawn && (this.early ?? this.began) === this.began && this.now() - this.began > SOON_MS) { this.early = this.began; return null; }
+      yield step.value;
+    }
   }
 
   /** Yields after each piece of work; true: there is nothing to do yet. */
@@ -356,7 +379,7 @@ export class UiMirror {
     const read = () => readingPageUi(this.win, this.page.menusCover ? this.page.menus : undefined, this.hints, this.page.pinned, this.page.bars, this.page.plates, !!this.game, names.length ? [...world, ...names] : world, this.art, this.gameCanvas?.());
     let layout = yield* read();
     yield;
-    const found = this.game ? yield* this.canvases.finding(this.game) : [], sheet = this.game ? this.canvases.sheet : null;
+    const there = this.game ? yield* this.inTime(this.canvases.finding(this.game)) : [], found = there ?? [], sheet = this.game && there ? this.canvases.sheet : null;
     yield;
     const menu = this.page.menus ? anyVisible(this.win.document, this.page.menus) : !!sheet || this.guess?.(layout);
     if (menu && apart && names.some((el) => this.labels!.isPressed(el))) { // now the laser comes, and they have to be there for it
@@ -389,12 +412,12 @@ export class UiMirror {
     if (!this.page.pictures && content.state === 'hud' && content.pictures) {
       yield;
       const { items } = content; // a laser needs everything in its place, but only a menu is pressed
-      content.pictures = yield* this.inPieces(content.pictures, large, layout, items);
+      content.pictures = (yield* this.inTime(this.inPieces(content.pictures, large, layout, items))) ?? undefined;
     }
     if (this.game && content.state === 'menu' && content.pictures) {
       yield;
       // A menu that is drawn on a canvas itself shows at once what the laser points at.
-      content.pictures = yield* this.inMenu(content.pictures, layout, content.items.some((i) => !i.own) ? BEHIND_MS : 0);
+      content.pictures = (yield* this.inTime(this.inMenu(content.pictures, layout, content.items.some((i) => !i.own) ? BEHIND_MS : 0))) ?? undefined;
     } else this.behind = null;
     if (this.game && !settingsOpen && settings.hud) {
       const { drawings, pictures } = yield* this.drawings.reading(world, layout.panels);

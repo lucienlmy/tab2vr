@@ -4,6 +4,7 @@
 
 const PIECE = 1, LONGEST = 5; // ms
 const SHARE = 0.2; // of the time: what we take as well when all timers come at once
+const SLOW = 0.05; // of the time: when frames take so long that 5 ms are nothing to them, the first reading takes this much
 const HURRY = 2500; // ms: a menu fades out, and is read twice after that
 
 export class ReadingPace {
@@ -13,9 +14,11 @@ export class ReadingPace {
   /** The page is about to look different, and the player waits for it. */
   hurry(now: number): void { this.until = now + HURRY; }
 
-  /** ms for the piece that begins now. */
-  piece(now: number): number {
-    return now < this.until ? Math.min(LONGEST, Math.max(PIECE, (now - this.left) * SHARE)) : PIECE;
+  /** ms for the piece that begins now. `first`: there is nothing on our screen yet, and on a very slow page it stayed so for a minute. */
+  piece(now: number, first = false): number {
+    if (!first && now >= this.until) return PIECE;
+    const waited = now - this.left;
+    return Math.min(first ? Math.max(LONGEST, waited * SLOW) : LONGEST, Math.max(PIECE, waited * SHARE));
   }
 
   /** A piece has ended, or a reading begins. */

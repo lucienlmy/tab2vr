@@ -43,3 +43,19 @@ test('only Y may open a menu, any button may close one, and each press counts on
   expect(presses.poll(pads([], [4]), true)).toBe(true);
   expect(presses.poll(pads([], [4]), true)).toBe(false);
 });
+
+test('with nothing on our screen yet the first reading is short even at a frame a second', () => {
+  const frames = (first: boolean): number => {
+    const pace = new ReadingPace();
+    let now = 0, done = 0, n = 0;
+    pace.ends(now);
+    while (done < 60) { now += 1000; const ms = pace.piece(now, first); done += ms; now += ms; pace.ends(now); n++; }
+    return n;
+  };
+  expect(frames(false)).toBe(60);
+  expect(frames(true)).toBe(2);
+  const pace = new ReadingPace();
+  pace.ends(0);
+  expect(pace.piece(14, true), 'at 72 frames a second it is no more than after a press').toBeLessThan(3);
+  expect(pace.piece(50, true)).toBe(5);
+});
