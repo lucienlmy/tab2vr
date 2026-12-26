@@ -10,13 +10,13 @@ import type { Object3D, PerspectiveCamera, WebGLRenderer } from './three';
 type Gl = WebGL2RenderingContext;
 type Method = (...args: unknown[]) => unknown;
 /** One number, vector or matrix of a program. `value`: what the card has now; null: nobody has set it since we listen. */
-interface Uniform { loc: object; prog: Prog; name: string; value: ArrayLike<number> | null; size: number; op: number; sampler: boolean; kind: number; ways: number; seen: boolean; stamp: number; was: ArrayLike<number> | null; late: boolean }
+interface Uniform { loc: object; prog: Prog; name: string; value: ArrayLike<number> | null; size: number; op: number; sampler: boolean; kind: number; ways: number; seen: boolean; stamp: number; was: ArrayLike<number> | null; late: boolean; /** it shows each eye a picture of its own */ split: boolean }
 interface Prog { id: object; all: Uniform[]; known: boolean; /** changed since the tape began */ told: Uniform[]; tape: number; ready: number; /** three.js knows nothing of it, and it asks for nothing */ plain: boolean }
 /** One switch of the card. */
 interface Switch { key: number; op: number; args: unknown[]; stamp: number; was: unknown[] | null }
 /** One draw, or something else that changes a picture. */
 interface Deed { /** the thing that has worked something out itself before this draw */ by: object | null; op: number; args: unknown[]; into: unknown; prog: Prog | null; shape: unknown; values: Map<Uniform, ArrayLike<number> | null>; pictures: Map<number, unknown>; /** it hides what is behind it, whichever of the two comes first */ solid: boolean }
-interface Tape { /** the buffers that the smoothed picture goes to from the one where the world began, in order: each eye may have its own */ outs: object[]; ops: number[]; at: number[]; args: unknown[]; bad: string; deeds: Deed[] | null; view: number[]; lens: number[]; home: Map<number, unknown[]>; draws: number; /** those of them that the second eye has, too */ mine: number; progs: Prog[]; unit: number; /** something that has not been compared yet */ fresh: boolean }
+interface Tape { /** the buffers that the smoothed picture goes to from the one where the world began, in order: each eye may have its own */ outs: object[]; ops: number[]; at: number[]; args: unknown[]; bad: string; deeds: Deed[] | null; view: number[]; lens: number[]; home: Map<number, unknown[]>; draws: number; /** those of them that the second eye has, too */ mine: number; progs: Prog[]; unit: number; /** something that has not been compared yet */ fresh: boolean; /** pictures of the first eye's own that it shows */ halves: Set<object> }
 interface Leaf { addr?: object; id?: unknown; type?: number; seq?: Leaf[]; cache?: ArrayLike<number> }
 interface EyeView { matrixWorld: Matrix4; projectionMatrix: Matrix4 }
 interface Pose { view: number[]; lens: number[] }
@@ -50,6 +50,7 @@ const TWINS = new Map([['blendFuncSeparate', 'blendFunc'], ['blendEquationSepara
 /** Which picture each eye is drawn to, and where in it. */
 const DRAW_TO = op('bindFramebuffer') * 65536, READ_FROM = DRAW_TO + 1, isPlace = (key: number): boolean => key === DRAW_TO || key === READ_FROM || key === VIEWPORT * 65536 || key === SCISSOR * 65536 || key === ENABLE * 65536 + SCISSOR_TEST;
 
+const OWN = 'each eye has a picture of its own there, and not always the same one';
 const SURE = 3; // pictures that have shown the same
 const CHECK = 240; // pictures after which it is looked again
 const FAR = 200; // deeds: so far on a thing of the other eye is looked for
@@ -101,6 +102,7 @@ export class GlTape {
     NAMES.forEach((name, i) => this.wrap(name, i));
     for (const name of NEVER) this.forbid(this.gl, name);
     for (const name of ['bufferData', 'bufferSubData', 'texImage2D', 'texSubImage2D', 'texSubImage3D']) this.onUpload(name);
+    this.onDelete();
     const many = this.gl.getExtension('WEBGL_multi_draw');
     if (many) for (const name of MANY) this.wrapMany(many as unknown as Record<string, Method>, name);
     this.readSwitches();
@@ -109,7 +111,7 @@ export class GlTape {
   dispose(): void { this.lensBack(); this.first = this.tape = null; for (const f of this.undo.splice(0).reverse()) f(); }
 
   /** Another world, or the headset's lenses have changed. */
-  reset(): void { this.first = null; this.sure = this.left = 0; for (const p of this.progs.values()) { p.ready = 0; for (const u of p.all) u.ways = -1; } }
+  reset(): void { this.first = null; this.sure = this.left = 0; for (const p of this.progs.values()) { p.ready = 0; for (const u of p.all) { u.ways = -1; u.split = false; } } this.mates.clear(); this.mirrored = false; }
 
   /** three.js draws the world for the first eye with `draw`. `wide`: a lens that sees what either eye does, as one for this camera. */
   record(scene: Object3D, camera: PerspectiveCamera, wide: (() => Matrix4 | null) | null, draw: () => void): void {
@@ -142,6 +144,7 @@ export class GlTape {
     if (tape.deeds) { this.batchEye = batchEye; return this.compare(tape, turn, camera, draw); }
     if (tape.fresh) { this.left = 0; this.stats.given++; return draw(); } // something new has come into view: next time
     const here = this.switches.get(DRAW_TO)?.args[1] as object | null | undefined, outs = (here && this.outs.get(here)) || [];
+    for (const t of tape.halves) if (!this.mates.has(t)) { this.left = 0; this.stats.given++; return draw(); }
     if (outs.length < tape.outs.length) { this.left = 0; this.stats.given++; return draw(); } // where this eye's picture goes to is not known yet
     this.turn = turn;
     this.play(tape, outs);
@@ -151,7 +154,7 @@ export class GlTape {
   // ---- writing
 
   private write(camera: PerspectiveCamera, wide: Matrix4, learn: boolean, draw: () => void): Tape | null {
-    const { info } = this.renderer, tape: Tape = { outs: [], ops: [], at: [], args: [], bad: '', deeds: learn ? [] : null, view: [], lens: [], home: new Map(), draws: 0, mine: 0, progs: [], unit: 0, fresh: false };
+    const { info } = this.renderer, tape: Tape = { outs: [], ops: [], at: [], args: [], bad: '', deeds: learn ? [] : null, view: [], lens: [], home: new Map(), draws: 0, mine: 0, progs: [], unit: 0, fresh: false, halves: new Set() };
     for (const [key, s] of this.switches) if (isPlace(key)) tape.home.set(key, [s.op, ...s.args]);
     // By the lens three.js finds out what is in view, and what is behind what. With its first program it is to be the eye's own again.
     this.lens = { camera, own: camera.projectionMatrix.clone() };
@@ -293,6 +296,18 @@ export class GlTape {
     });
   }
 
+  /** A mirror in the world shows each eye something else: the first eye's picture, and the one that the second eye has in its place. */
+  private readonly mates = new Map<object, object>();
+  /** there is such a mirror */
+  private mirrored = false;
+
+  /** A picture that is gone, as when its size changes, has another one in its place, and that has to be found out anew. */
+  private onDelete(): void {
+    const gl = this.gl as unknown as Record<string, Method>, was = gl.deleteTexture;
+    if (typeof was !== 'function') return;
+    this.put(gl, 'deleteTexture', (t) => { for (const [a, b] of this.mates) if (a === t || b === t) this.mates.delete(a); return was.call(gl, t); });
+  }
+
   private note(i: number, args: unknown[]): void {
     const { tape } = this;
     if (!tape || tape.bad) return;
@@ -311,6 +326,7 @@ export class GlTape {
 
   private flip(i: number, args: unknown[]): void {
     if (i === ACTIVE) this.unit = (args[0] as number) - TEXTURE0;
+    if (i === TEXTURE && this.tape && this.mates.has(args[1] as object)) this.tape.halves.add(args[1] as object);
     if (i === BIND_FB) {
       const [target, to] = args;
       if (target !== READ_FB) this.set(DRAW_TO, i, [DRAW_FB, to]);
@@ -354,7 +370,7 @@ export class GlTape {
 
   private uniform(loc: object, prog: Prog): Uniform {
     let u = this.byLoc.get(loc);
-    if (!u) { this.byLoc.set(loc, u = { loc, prog, name: '', value: null, size: 1, op: 0, sampler: false, kind: -1, ways: -1, seen: false, stamp: 0, was: null, late: false }); prog.all.push(u); }
+    if (!u) { this.byLoc.set(loc, u = { loc, prog, name: '', value: null, size: 1, op: 0, sampler: false, kind: -1, ways: -1, seen: false, stamp: 0, was: null, late: false, split: false }); prog.all.push(u); }
     return u;
   }
 
@@ -387,6 +403,11 @@ export class GlTape {
     if (!tape.deeds) {
       const into = this.into(tape);
       if (!this.heard.has(into) || (i < DRAWS && this.wanted.has(into) && this.prog!.ready < SURE)) tape.fresh = true;
+      if (i < DRAWS && this.mirrored) for (const u of this.prog?.all ?? []) if (u.split) for (const unit of Array.from(u.value ?? u.was ?? [])) {
+        const s = this.switches.get(TEXTURE * 65536 + unit * 8 + u.kind + 1), t = s?.args[1] as object | null | undefined;
+        if (s?.stamp !== this.stamp) tape.bad = "a picture of each eye's own was there before"; // the tape cannot put another one in its place
+        else if (!t || !this.mates.has(t)) tape.fresh = true;
+      }
       return;
     }
     const values: Deed['values'] = new Map(), pictures: Deed['pictures'] = new Map(), draws = i < DRAWS;
@@ -433,7 +454,8 @@ export class GlTape {
     if (!same3(b.view, turn.viewB) || !same3(b.lens, turn.lensB)) return this.giveUp('the camera moves on the way');
     const wanted = new Set(b.deeds!.map((d) => d.into)), mine = a.deeds!.filter((d) => wanted.has(d.into)), theirs = b.deeds!;
     if (mine.length !== theirs.length) return this.giveUp(`${mine.length} deeds for one eye, ${theirs.length} for the other`, true);
-    const met = new Set<Prog>();
+    const met = new Set<Prog>(), shared = new Set<unknown>(), split = new Map<object, object>();
+    let news = false;
     for (let i = 0; i < mine.length; i++) {
       const x = mine[i]!, y = theirs[i]!;
       let odd = this.differ(x, y, turn);
@@ -441,8 +463,12 @@ export class GlTape {
       if (odd && x.solid) for (let j = i, z = y; odd && z.solid && z.into === x.into && ++j < theirs.length && j < i + FAR;) if ((z = theirs[j]!).solid && z.into === x.into && !this.differ(x, z, turn)) { theirs[j] = y; theirs[i] = z; odd = null; }
       if (odd) { if (odd.more) this.picks(x.by); return this.giveUp(odd.why.replace('#', `${i} of ${mine.length}`), odd.soon); }
       for (const [u, ways] of this.found) { u.ways = ways; u.seen = true; }
+      for (const [u, t, w] of this.parts) { if ((split.get(t) ?? w) !== w) return this.giveUp(OWN); u.split = this.mirrored = true; split.set(t, w); }
+      for (const [at, t] of x.pictures) if (t && t === y.pictures.get(at)) shared.add(t);
       if (x.prog) met.add(x.prog);
     }
+    for (const [t, w] of split) { if (shared.has(t)) return this.giveUp(OWN); if (!this.mates.has(t)) { news = true; this.mates.set(t, w); } }
+    if (news) this.sure = 0;
     this.misses = 0;
     for (const t of [a, b]) { const home = t.home.get(DRAW_TO)?.[2]; if (home && t.outs.length) this.outs.set(home, t.outs); }
     for (const p of met) p.ready++;
@@ -453,13 +479,19 @@ export class GlTape {
 
   /** In what the deeds of the two eyes are not the same one; null: they are, and `found` has what leads from the numbers of the one to those of the other. */
   private differ(x: Deed, y: Deed, turn: Between): { why: string; soon: boolean; more?: boolean } | null {
-    const { found } = this;
-    found.length = 0;
+    const { found, parts } = this;
+    found.length = parts.length = 0;
     const alike = x.op === y.op && x.into === y.into && x.prog === y.prog && x.shape === y.shape;
     // Pages pick by themselves which parts of a wood are near enough, from the place of the eye: now and then one is, for one eye only.
     if (alike && x.op < DRAWS && x.args.length === y.args.length && x.args[0] === y.args[0] && x.args.every((v, k) => v === y.args[k] || (typeof v === 'number' && k > 0)) && !same(x.args, y.args)) return { why: `deed # has more for one eye: ${NAMES[x.op]}`, soon: true, more: true };
     if (!alike || !(same(x.args, y.args) || x.args.every((v, k) => v === y.args[k] || (typeof v === 'object' && !!v && !!y.args[k] && 'length' in v && same(v as ArrayLike<unknown>, y.args[k] as ArrayLike<unknown>))))) return { why: `deed # is another one: ${NAMES[x.op]}, ${NAMES[y.op]}`, soon: true };
-    for (const [at, t] of x.pictures) if (t !== (y.pictures.get(at) ?? null)) return { why: 'each eye has a picture of its own there', soon: false };
+    for (const [at, t] of x.pictures) {
+      const w = y.pictures.get(at) ?? null;
+      if (t === w) continue;
+      const by = [...x.values.keys()].filter((u) => u.sampler && u.kind === (at & 3) && Array.from(x.values.get(u) ?? []).includes(at >> 2));
+      if (at < 0 || !t || !w || !by.length || (this.mates.get(t) ?? w) !== w) return { why: OWN, soon: false };
+      for (const u of by) parts.push([u, t, w]);
+    }
     if (!x.prog) return null;
     for (const [u, v] of x.values) {
       const w = y.values.get(u);
@@ -475,6 +507,7 @@ export class GlTape {
     return null;
   }
   private readonly found: Array<[Uniform, number]> = [];
+  private readonly parts: Array<[Uniform, object, object]> = [];
 
   /** `soon`: it may have been a chance, like a thing at the very edge of the picture, or two that have changed places: it is looked at again at once, a few times. */
   private giveUp(why: string, soon = false): void {
@@ -542,6 +575,7 @@ export class GlTape {
         const was = home.get(i * 65536), four = args.slice(a, z), is = this.switches.get(i * 65536);
         if (was && is && same(was.slice(1), four)) { f(...is.args); continue; }
       }
+      if (i === TEXTURE && tape.halves.has(args[a + 1] as object)) { f(args[a], this.mates.get(args[a + 1] as object)); continue; }
       switch (z - a) {
         case 0: f(); break;
         case 1: f(args[a]); break;

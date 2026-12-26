@@ -16,7 +16,7 @@ class Card {
   copied: unknown[][] = [];
   now = { into: null as unknown, from: null as unknown, program: null as { numbers: Map<object, number[]>; names: Map<object, string> } | null, view: [0, 0, 1, 1] as unknown[], unit: 0, pictures: new Map<number, unknown>(), on: new Set<number>() };
   constructor() {
-    const all = 'beginQuery endQuery texImage2D generateMipmap drawArrays drawArraysInstanced drawElementsInstanced drawRangeElements clear clearBufferfv blitFramebuffer disable enable depthMask depthFunc colorMask clearColor blendFunc blendFuncSeparate blendEquation cullFace frontFace bindVertexArray bindBuffer bindRenderbuffer bufferData bufferSubData texImage2D texSubImage2D texSubImage3D scissor uniform1i readPixels';
+    const all = 'deleteTexture uniform1i beginQuery endQuery texImage2D generateMipmap drawArrays drawArraysInstanced drawElementsInstanced drawRangeElements clear clearBufferfv blitFramebuffer disable enable depthMask depthFunc colorMask clearColor blendFunc blendFuncSeparate blendEquation cullFace frontFace bindVertexArray bindBuffer bindRenderbuffer bufferData bufferSubData texImage2D texSubImage2D texSubImage3D scissor uniform1i readPixels';
     for (const n of all.split(' ')) this[n] = () => {};
     const { now } = this;
     this.enable = (n: number) => { now.on.add(n); };
@@ -42,21 +42,22 @@ class Card {
 }
 
 /** As three.js draws: it sends the numbers that hang on the camera, and leaves out what the card has already. `odd`: a number that each eye has its own of. */
-function world({ own = -1, things = 3, odd = () => 0, smooth = false, batch = false, live = false, wood, forest, seen }: { forest?: Object3D; seen?: { value: number }; /** a program that three.js knows nothing of, with so many numbers, draws last */ own?: number; wood?: (draw: number) => number; live?: boolean; batch?: boolean;  things?: number; odd?: (draw: number) => number; smooth?: boolean } = {}) {
+function world({ own = -1, things = 3, odd = () => 0, smooth = false, batch = false, live = false, wood, mirror, forest, seen }: { /** what a mirror in the world shows the eye */ mirror?: (eye: number) => object; forest?: Object3D; seen?: { value: number }; /** a program that three.js knows nothing of, with so many numbers, draws last */ own?: number; wood?: (draw: number) => number; live?: boolean; batch?: boolean;  things?: number; odd?: (draw: number) => number; smooth?: boolean } = {}) {
   const gl = new Card(), names = ['modelViewMatrix', 'projectionMatrix', 'cameraPosition', 'glow'], locs = names.map(() => ({}));
   const program = { numbers: new Map<object, number[]>(), names: new Map(locs.map((l, i) => [l, names[i]!])) };
   const call = (n: string, ...a: unknown[]): unknown => (gl[n] as (...a: unknown[]) => unknown)(...a);
   const shade = { numbers: new Map<object, number[]>(), names: new Map<object, string>() }, map = {}; // the shadows: drawn once, for both eyes
   const alien = { numbers: new Map<object, number[]>(), names: new Map<object, string>() };
   gl.ACTIVE_UNIFORMS = 0x8b86; gl.getProgramParameter = (p: unknown, what: number) => (p === alien && what === 0x8b86 ? own : 1);
-  let first = true, home: unknown = null;
+  const glass = { numbers: new Map<object, number[]>(), names: new Map<object, string>() }, shows = {};
+  let first = true, home: unknown = null, hung = false;
   const picture = {}, places = Array.from({ length: things }, (_, i) => new Matrix4().makeTranslation(i, 1, -5 - i));
   const buffers = [{}, {}, {}], smoothed = new Map<object, object>(buffers.map((b) => [b, {}]));
   const page = {}; // the page draws on it, and it is sent anew for each frame
   let on: unknown = null, turns = 0;
   const renderer = {
     getContext: () => gl, state: { useProgram: (p: unknown) => { if (on !== p) { call('useProgram', p); on = p; } } },
-    info: { autoReset: true, render: { calls: 0 }, programs: [{ program, getUniforms: () => ({ seq: locs.map((addr, i) => ({ id: names[i], addr, type: 0x8b5c })) }) }, { program: shade, getUniforms: () => ({ seq: [] }) }] },
+    info: { autoReset: true, render: { calls: 0 }, programs: [{ program, getUniforms: () => ({ seq: locs.map((addr, i) => ({ id: names[i], addr, type: 0x8b5c })) }) }, { program: shade, getUniforms: () => ({ seq: [] }) }, { program: glass, getUniforms: () => ({ seq: [{ id: 'tReflect', addr: shows, type: 0x8b5e }] }) }] },
   };
   const camera = new PerspectiveCamera(70, 1, 0.1, 100), scene = new Scene(), done: string[] = [];
   // It takes along what its camera sees: by the eye's own lens and place each eye would find something else.
@@ -88,6 +89,7 @@ function world({ own = -1, things = 3, odd = () => 0, smooth = false, batch = fa
       renderer.info.render.calls++; gl.many.multiDrawElementsWEBGL(4, counts, 0, 5123, new Int32Array(8), 0, 2);
       counts.fill(99); // three.js writes the next ones into the same list
     }
+    if (mirror) { renderer.state.useProgram(glass); if (!hung) { hung = true; call('uniform1i', shows, 0); } call('bindTexture', TEX, mirror(first ? 0 : 1)); renderer.info.render.calls++; call('drawElements', 4, 3, 5123, 0); }
     if (own >= 0) { renderer.state.useProgram(alien); call('drawElements', 4, 3, 5123, 0); }
     if (smooth) {
       call('bindFramebuffer', READ_FB, home); call('bindFramebuffer', DRAW_FB, smoothed.get(home as object)); call('blitFramebuffer', 0, 0, 64, 64, 0, 0, 64, 64, 0x4000, 0x2600);
@@ -177,6 +179,32 @@ describe('the second eye on WebGL', () => {
     const w = world({ live: true });
     for (let t = 0; t < 4; t++) w.frame(t);
     expect(w.frame(4.5).turns, 'said again').toBe(1);
+  });
+
+  it('a mirror shows each eye a picture of its own: the second eye gets the one that it has', () => {
+    const w = world({ mirror: (eye) => glasses[eye]! }), old = [{}, {}];
+    let glasses = old;
+    for (let t = 0; t < 5; t++) w.frame(t);
+    const { second, turns } = w.frame(5.5);
+    expect(turns, 'said again').toBe(1);
+    expect(second.at(-1)!.picture).toBe(old[1]);
+    alike(second, w.truth());
+    // Its size changes: other pictures, and three.js draws them until they have been seen.
+    glasses = [{}, {}];
+    (w.gl.deleteTexture as (t: object) => void)(old[0]!); (w.gl.deleteTexture as (t: object) => void)(old[1]!);
+    for (let t = 6; t < 12; t++) expect(w.frame(t).second.at(-1)!.picture).toBe(glasses[1]);
+    expect(w.frame(12).turns, 'said again').toBe(1);
+    // Only the second eye's has become another one.
+    (w.gl.deleteTexture as (t: object) => void)(glasses[1]!);
+    glasses = [glasses[0]!, {}];
+    for (let t = 13; t < 20; t++) expect(w.frame(t).second.at(-1)!.picture).toBe(glasses[1]);
+    expect(w.frame(20).turns, 'said again').toBe(1);
+  });
+
+  it('a picture that is for one eye in one place and for both in another: three.js goes on drawing both', () => {
+    const w = world({ mirror: (eye) => (eye ? {} : w.picture) });
+    for (let t = 0; t < 8; t++) expect(w.frame(t).turns).toBe(2);
+    expect(w.tape.stats.why).toMatch(/^each eye has a picture of its own/);
   });
 
   it('a number that nobody can tell from the first eye: three.js goes on drawing both', () => {
