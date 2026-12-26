@@ -591,21 +591,25 @@ it('a copy of the screen between two draws is made for the other eye too, in its
   expect(done).toEqual(['draw', 'copy', 'draw', 'draw', 'copy', 'draw']);
 });
 
-it('a copy of a buffer of the page is made for the other eye too, unless a step has read it before: then it is the picture of the last frame', () => {
-  const behind = new Texture(), before = new Texture(), done: string[] = [], camera = new PerspectiveCamera(), buffer = new WebGLRenderTarget(64, 64);
-  const { last, on } = noting(() => {});
-  const step = new Mesh(new PlaneGeometry(), new ShaderMaterial({ uniforms: { before: { value: before } } }));
+it('a copy of a buffer of the page is made for the other eye too; read before that, it is the picture of the last frame, and each eye keeps its own', () => {
+  const size = { width: 64, height: 64 }, behind = new Texture(size as never), before = new Texture(size as never), camera = new PerspectiveCamera(), buffer = new WebGLRenderTarget(64, 64);
+  const name = (t: unknown): string => (t === behind ? 'behind' : t === before ? 'before' : 'own'), glass = { value: behind }, old = { value: before }, seen: string[] = [];
+  const { last, on } = noting(() => seen.push('draw ' + name(glass.value) + ' ' + name(old.value)));
+  const step = (uniforms: object) => [new Mesh(new PlaneGeometry(), new ShaderMaterial({ uniforms: uniforms as never })), new OrthographicCamera()] as never, first = step({ old }), pane = step({ glass });
   for (let frame = 0; frame < 2; frame++) {
     last.begin(frame, true);
     on(buffer);
-    last.note([step, new OrthographicCamera()] as never, false);
+    last.note(first, false);
     last.note([new Scene(), camera] as never, true);
-    last.copies(() => done.push('what is behind'), behind);
-    last.copies(() => done.push('for the next frame'), before);
+    last.copies((into) => seen.push('copy ' + name(into)), behind);
+    last.note(pane, false);
+    last.copies((into) => seen.push('copy ' + name(into)), behind); // read after the first copy: still of this frame
+    last.copies((into) => seen.push('copy ' + name(into)), before);
     last.end(true);
     last.play((_, d) => d(), 1, true);
+    const was = frame ? 'own' : 'before'; // nothing of its own yet
+    expect(seen.splice(0)).toEqual(['draw behind ' + was, 'draw behind before', 'copy behind', 'draw behind before', 'copy behind', 'copy own']);
   }
-  expect(done).toEqual(['what is behind', 'what is behind']);
 });
 
 it('a world that is drawn twice in a frame shows for the other eye what was there each time, also in a group that is hidden by now', () => {

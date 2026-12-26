@@ -36,7 +36,9 @@ interface Call {
   /** Between two buffers, past three.js: many pages keep the depth of their world like that. */
   blit: Blit | null;
   /** The page copies the screen between two of its draws: the same for the eye whose turn it is. */
-  copy: (() => void) | null;
+  copy: ((into: Texture | null) => void) | null;
+  /** … into this one, from one of its own buffers. */
+  into: Texture | null;
   state: Record<string, unknown>;
   /** Which part of the depth it may fill: many pages keep the nearest one for the hands and the weapon, so that these are never inside a wall. */
   range: Range;
@@ -59,7 +61,7 @@ interface Call {
   side: boolean;
   uniforms: Kept[];
   /** Things in front of the player's camera that show a picture of the page's: a wet window with what is behind it. Which picture that was. */
-  shows: Array<{ uniform: Uniform; value: unknown; /** where a point of the water is in that picture */ places?: ReturnType<Mirror['numbersOf']> }>;
+  shows: Array<{ uniform: Uniform; value: unknown; /** where a point of the water is in that picture */ places?: ReturnType<Mirror['numbersOf']>; pass?: boolean }>;
   /** By how much of a pixel the page has moved its picture, another way in each frame: it finds smooth edges like that. In numbers of its projection. */
   shift: readonly [number, number] | null;
   /** The world from a camera that is not the player's: a reflection, a map, a screen on a wall. */
@@ -523,12 +525,30 @@ export class LastPicture {
 
   /**
    * The page copies the screen into a picture of its own. In the middle of a draw that is part of it, and comes again with it.
-   * `into`: it copies one of its own buffers. Read before that, it is the picture of the last frame, and that one belongs to the first eye.
+   * `into`: it copies one of its own buffers. Read earlier in the frame than that, it is the picture of the last frame, and each eye has to keep its own.
    */
-  copies(again: () => void, into?: unknown): void {
+  copies(again: (into: Texture | null) => void, into: Texture | null = null): void {
     if (!this.noted || this.playing || this.drawing()) return;
-    if (into && this.noted.some(({ uniforms, shows }) => uniforms.some(({ value }) => value === into) || shows.some(({ value }) => value === into))) return;
-    this.noted.push({ ...this.call(null, [], false), copy: again });
+    if (into && !this.behind.has(into) && !this.noted.some((c) => c.into === into) && this.noted.some((c) => c.uniforms.some((u) => u.value === into) || c.shows.some((u) => !u.pass && u.value === into))) this.keepsCopy(into);
+    this.noted.push({ ...this.call(null, [], false), copy: again, into });
+  }
+
+  /** Copies that the page reads before it makes them anew, and the second eye's own ones. */
+  private readonly behind = new Map<Texture, { own: Texture; drawn: boolean }>();
+  private keepsCopy(into: Texture): void {
+    const own = into.clone(), { width, height } = into.image as { width: number; height: number };
+    own.source = new (into.source.constructor as new (data: unknown) => Texture['source'])({ width, height }); // textures with one source are one picture on the graphics card
+    own.needsUpdate = true;
+    this.behind.set(into, { own, drawn: false });
+    into.addEventListener('dispose', () => { own.dispose(); this.behind.delete(into); });
+  }
+
+  /** Where the copy goes that is made for the eye whose turn it is. */
+  private copyFor(into: Texture | null): Texture | null {
+    const kept = this.apart && into ? this.behind.get(into) : undefined;
+    if (!kept) return into;
+    kept.drawn = true;
+    return kept.own;
   }
 
   /** The page's frame is over. `drawn`: with a picture. */
@@ -583,7 +603,7 @@ export class LastPicture {
         this.heads?.blur.among([...this.moves, ...this.told]);
         for (const c of this.calls) for (const [, m] of c.worn) for (const one of [m].flat()) if (c.args && !(c.args[1] as PerspectiveCamera).isPerspectiveCamera) this.blurs.set(one, c.target, only.has(c));
       }
-      this.apart = apart && this.twins.size > 0;
+      this.apart = apart && this.twins.size + this.behind.size > 0;
       for (const c of this.calls) {
         if (done.has(c) && !c.copy) continue; // the page may copy other buffers to the same place
         this.to = c.target;
@@ -700,7 +720,7 @@ export class LastPicture {
     try {
       if (c.args) this.draw(c, c.args);
       else if (c.blit) this.blit(c.blit);
-      else if (c.copy) c.copy();
+      else if (c.copy) c.copy(this.copyFor(c.into));
       else this.renderer.clear(...c.clear);
     } finally { back?.(); }
   }
@@ -786,6 +806,8 @@ export class LastPicture {
 
   /** Until the second eye has drawn there itself, what it needs is still in the page's. */
   private asSeen(value: unknown): unknown {
+    const copy = this.apart && this.behind.size ? this.behind.get(value as Texture) : undefined;
+    if (copy) return copy.drawn ? copy.own : value;
     const target = this.apart && value && typeof value === 'object' ? this.owners.get(value) : undefined, own = target && this.twins.get(target);
     if (!own?.drawn) return value;
     return value === target!.depthTexture ? own.twin.depthTexture : texturesOf(own.twin)[texturesOf(target!).indexOf(value as Texture)] ?? value;
@@ -808,7 +830,7 @@ export class LastPicture {
     const now = this.call(null, [], false), painted = new Set<unknown>(), { twins } = this;
     this.playing = true;
     this.twins = new Map([...twins.keys(), ...memories(this.calls, (v) => this.owners.get(v as object))].map((t) => [t, null]));
-    this.apart = this.twins.size > 0;
+    this.apart = this.twins.size + this.behind.size > 0;
     try {
       const done = this.finished();
       for (const c of this.calls) {
@@ -836,6 +858,8 @@ export class LastPicture {
     this.heads?.blur.dispose();
     this.poses.dispose();
     for (const t of [...this.twins.keys()]) this.forget(t);
+    for (const { own } of this.behind.values()) own.dispose();
+    this.behind.clear();
     this.calls = [];
     this.noted = null;
   }
@@ -895,7 +919,7 @@ export class LastPicture {
     return {
       side, mirror: null, apart: !!camera?.isPerspectiveCamera && !follows && !side && camera !== this.camera && !!scene?.isScene,
       shift: camera === this.camera && this.middle ? shiftFrom(this.middle(), camera!) : null,
-      args, clear, blit: null, copy: null, depth: ownDepth(r, camera), follows, target, part: target && isFlat(target) && target !== this.screen?.() ? this.partOf(target) : null, face: r.getActiveCubeFace(), level: r.getActiveMipmapLevel(), color,
+      args, clear, blit: null, copy: null, into: null, depth: ownDepth(r, camera), follows, target, part: target && isFlat(target) && target !== this.screen?.() ? this.partOf(target) : null, face: r.getActiveCubeFace(), level: r.getActiveMipmapLevel(), color,
       state: some(own, 'outputColorSpace' in own ? NEW_STATE : STATE), range: this.range,
       scene: scene?.isScene ? some(scene, WORLD) : null, air: scene?.isScene ? airOf(scene.fog as Fog | null) : null,
       hidden: often ? hiddenIn(scene) : null, worn: object && (often || step) ? wornIn(object) : [], layers: camera?.layers.mask ?? 0,
@@ -931,6 +955,7 @@ export class LastPicture {
           if (seen.has(m)) continue;
           seen.add(m);
           for (const u of givenTo(m, this.renderer)) if (this.owners.has(u.value as object) && settable(u)) uniforms.set(u, { uniform: u, material: m, mesh: o as Mesh });
+          for (const [name, u] of Object.entries(m.uniforms ?? {})) if ((u?.value as { isFramebufferTexture?: boolean } | null)?.isFramebufferTexture && settable(u) && askedBy(m, this.renderer)?.has(name)) uniforms.set(u, { uniform: u, material: m, mesh: o as Mesh });
           for (const u of plainOf(m, this.renderer)) if (once.has(u)) common.add(u); else once.add(u);
         }
       });

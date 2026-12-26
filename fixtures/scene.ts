@@ -653,7 +653,7 @@ if (params.has('wet')) {
   const size = new THREE.Vector2(), seen = { value: null as THREE.FramebufferTexture | null };
   const pane = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 1.2), new THREE.ShaderMaterial({ uniforms: { seen }, depthWrite: false,
     vertexShader: 'varying vec4 at; void main() { gl_Position = at = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-    fragmentShader: 'uniform sampler2D seen; varying vec4 at; void main() { vec3 c = texture2D(seen, at.xy / at.w * 0.5 + 0.5).rgb; gl_FragColor = vec4(c.r, 0.0, c.r > 0.4 && c.g < 0.25 ? 1.0 : 0.0, 1.0); }' }));
+    fragmentShader: 'uniform sampler2D seen; varying vec4 at; void main() { vec3 c = pow(texture2D(seen, at.xy / at.w * 0.5 + 0.5).rgb, vec3(' + (params.get('wet') === 'buffer' ? '0.4545' : '1.0') + ')); gl_FragColor = vec4(c.r, 0.0, c.r > 0.4 && c.g < 0.25 ? 1.0 : 0.0, 1.0); }' }));
   pane.position.set(0, 1.6, 2.2);
   pane.renderOrder = 9;
   const take = (r: THREE.WebGLRenderer) => {

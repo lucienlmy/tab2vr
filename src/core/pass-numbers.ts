@@ -3,7 +3,8 @@
 // draws would get what the last one has left. So what changes between two draws of a world is noted for each of them.
 
 interface Uniform { value: unknown }
-export interface Given { uniform: Uniform; value: unknown }
+/** `pass`: from here. Not each world that is given it reads it. */
+export interface Given { uniform: Uniform; value: unknown; pass?: boolean }
 interface Numbers { clone(): Numbers; copy(from: unknown): unknown; x?: number; y?: number; z?: number; w?: number; r?: number; g?: number; b?: number; isTexture?: boolean }
 /** `was`: what they were for the last draw. `moving`: those that have ever been another between two draws. `draws`: what is noted for each draw of this frame. */
 interface World { uniforms: Uniform[]; was: unknown[]; moving: Set<Uniform>; left: number; frame: number; draws: Given[][] }
@@ -46,7 +47,7 @@ export class PassNumbers {
       for (let i = 0; i < w.uniforms.length; i++) if (!same(w.was[i], w.uniforms[i]!.value) || !(i in w.was) || w.was[i] === LEFT_OUT) w.was[i] = held(w.uniforms[i]!.value);
       this.now.add(w);
     }
-    for (const uniform of w.moving) if (!this.ours(uniform.value)) { const value = held(uniform.value); if (value !== LEFT_OUT) given.push({ uniform, value }); }
+    for (const uniform of w.moving) if (!this.ours(uniform.value)) { const value = held(uniform.value); if (value !== LEFT_OUT) given.push({ uniform, value, pass: true }); }
     w.draws.push(given);
   }
 
@@ -60,7 +61,7 @@ export class PassNumbers {
       w.was[i] = held(value);
       if (w.moving.has(uniform)) continue;
       w.moving.add(uniform);
-      if (!this.ours(value)) for (const given of w.draws) given.push({ uniform, value: was }); // it was that for all of them so far
+      if (!this.ours(value)) for (const given of w.draws) given.push({ uniform, value: was, pass: true }); // it was that for all of them so far
     }
   }
 }
