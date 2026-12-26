@@ -24,7 +24,7 @@ const RETRY_MS = 1000; // the page had nothing yet to make our screen from
 /** ms: a page says for a tenth of a second that a shot has hit. While he shoots, a page that is quick to read is read twice as often. */
 const SHOOTS = 400, QUICK = 8;
 const NEXT_STEP = 4;
-const SOON_MS = 400; // with nothing on our screen: how long it waits for what is on the page's canvases
+const SOON_MS = 400; // how long a reading waits for what is on the page's canvases, the first time
 const PICTURE_MS = 150; // how long to wait for the page to draw its HUD
 const MENU_PIXELS = 2048; // for all of the page, as many as our screen has: a menu may be drawn on a canvas, with small letters
 const HUD_PIXELS = 1280; // it changes all the time: keep the uploads small
@@ -52,6 +52,8 @@ export interface ScreenHost<S extends FlatScreen> {
 /** Nobody knows what is on it now. */
 const unknown = (p: Picture): boolean => !p.src && p.version === undefined;
 
+type Canvases = 'finding' | 'pieces' | 'menu';
+
 export class UiMirror {
   state: ScreenState = 'empty';
   texts = 0;
@@ -78,8 +80,10 @@ export class UiMirror {
   /** the update that is going on, and the timer of its next step */
   private going: Generator<boolean | void, void> | null = null;
   private began = 0;
-  /** The reading that has left out the page's canvases, since our screen was last empty: the next one waits for them. */
-  private early: number | null = null;
+  /** What is on the page's canvases, not here yet: the readings go on without it. One at a time, the card is asked for one thing only. `seen`: the last reading that needed it. */
+  private late: { what: Canvases; reading: Generator<boolean | void, unknown>; seen: number } | null = null;
+  /** What has come once since our screen was last empty: from then on it is waited for. */
+  private readonly known = new Set<Canvases>();
   /** Nothing has been read since the headset is on. */
   private first = true;
   private step: number | null = null;
@@ -184,7 +188,8 @@ export class UiMirror {
   start(): void {
     this.stop();
     this.drawn = '';
-    this.early = null;
+    this.late = null;
+    this.known.clear();
     this.first = true;
     this.resting = { x: this.mouse.x, y: this.mouse.y };
     this.pace.reset();
@@ -251,7 +256,8 @@ export class UiMirror {
     this.again = this.menu = false;
     this.state = 'empty';
     this.drawn = '';
-    this.early = null;
+    this.late = null;
+    this.known.clear();
     this.screen?.wipe();
   }
 
@@ -357,13 +363,16 @@ export class UiMirror {
 
   /**
    * The graphics card hands over what is on a canvas when it has done all it was given before, a busy one after seconds, and the page may have many.
-   * While there is nothing on our screen it does not wait that long: what needs no card is shown first. Null: it did not come in time.
+   * The first time we do not wait that long: what needs no card is shown, and stays up to date meanwhile. Null: it is not here yet.
    */
-  private *inTime<T>(reading: Generator<boolean | void, T>): Generator<boolean | void, T | null> {
+  private *inTime<T>(what: Canvases, begin: () => Generator<boolean | void, T>): Generator<boolean | void, T | null> {
+    const { late } = this;
+    if (late && late.what !== what) return null;
+    const reading = (late?.reading ?? begin()) as Generator<boolean | void, T>;
     for (;;) {
       const step = reading.next();
-      if (step.done) return step.value;
-      if (step.value === true && !this.drawn && (this.early ?? this.began) === this.began && this.now() - this.began > SOON_MS) { this.early = this.began; return null; }
+      if (step.done) { this.late = null; this.known.add(what); return step.value; }
+      if (step.value === true && !this.known.has(what) && (late || this.now() - this.began > SOON_MS)) { this.late = { what, reading, seen: this.began }; return null; }
       yield step.value;
     }
   }
@@ -379,7 +388,7 @@ export class UiMirror {
     const read = () => readingPageUi(this.win, this.page.menusCover ? this.page.menus : undefined, this.hints, this.page.pinned, this.page.bars, this.page.plates, !!this.game, names.length ? [...world, ...names] : world, this.art, this.gameCanvas?.());
     let layout = yield* read();
     yield;
-    const there = this.game ? yield* this.inTime(this.canvases.finding(this.game)) : [], found = there ?? [], sheet = this.game && there ? this.canvases.sheet : null;
+    const there = this.game ? yield* this.inTime('finding', () => this.canvases.finding(this.game!)) : [], found = there ?? [], sheet = this.game && there ? this.canvases.sheet : null;
     yield;
     const menu = this.page.menus ? anyVisible(this.win.document, this.page.menus) : !!sheet || this.guess?.(layout);
     if (menu && apart && names.some((el) => this.labels!.isPressed(el))) { // now the laser comes, and they have to be there for it
@@ -411,13 +420,14 @@ export class UiMirror {
     }
     if (!this.page.pictures && content.state === 'hud' && content.pictures) {
       yield;
-      const { items } = content; // a laser needs everything in its place, but only a menu is pressed
-      content.pictures = (yield* this.inTime(this.inPieces(content.pictures, large, layout, items))) ?? undefined;
+      const { items, pictures: all } = content; // a laser needs everything in its place, but only a menu is pressed
+      content.pictures = (yield* this.inTime('pieces', () => this.inPieces(all, large, layout, items))) ?? undefined;
     }
     if (this.game && content.state === 'menu' && content.pictures) {
       yield;
+      const { pictures: all } = content, words = content.items.some((i) => !i.own);
       // A menu that is drawn on a canvas itself shows at once what the laser points at.
-      content.pictures = (yield* this.inTime(this.inMenu(content.pictures, layout, content.items.some((i) => !i.own) ? BEHIND_MS : 0))) ?? undefined;
+      content.pictures = (yield* this.inTime('menu', () => this.inMenu(all, layout, words ? BEHIND_MS : 0))) ?? undefined;
     } else this.behind = null;
     if (this.game && !settingsOpen && settings.hud) {
       const { drawings, pictures } = yield* this.drawings.reading(world, layout.panels);
@@ -447,6 +457,7 @@ export class UiMirror {
       for (const { canvas } of content.pictures ?? []) if ('getContext' in canvas) this.gate.hold(canvas);
       while (!this.gate.ready && this.now() - began < PICTURE_MS) yield true;
     }
+    if (this.late && this.late.seen !== this.began) this.late = null; // nobody needs it any more
     this.last = content;
     this.state = content.state;
     this.menu = content.state === 'menu' && (menu ?? !this.mouseActive());
