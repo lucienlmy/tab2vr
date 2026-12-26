@@ -16,6 +16,8 @@ export interface GpuRenderer {
   dithering?: boolean;
   getOutputRenderTarget(): WebGLRenderTarget | null;
   setOutputRenderTarget(target: WebGLRenderTarget | null): void;
+  /** The page's canvas, as three.js sees it. */
+  getCanvasTarget?(): { dispose(): void };
   getMRT(): object | null;
   setMRT(mrt: object | null): void;
   /** What the page has given to `setAnimationLoop`, perhaps before we found the renderer. */

@@ -1,7 +1,7 @@
 // WebGPU pages that put their picture together with calls of their own: the world into several buffers, then the light, smoother
 // edges, glow and colours, one full-screen step after another. The page's frame runs once, and its steps are noted. They are drawn for
 // the first eye as the page asks for them, and for the other one after the page's frame, each with the numbers it had.
-import type { Matrix4 } from 'three';
+import type { Matrix4, Vector4 } from 'three';
 import { BlurWidth, type Drawing } from './blur-width';
 import { Left, shared, unround, withAreaLimit, withoutLimits, type Detail } from './detail';
 import type { Eye } from './eye-pipeline';
@@ -180,6 +180,7 @@ export class FrameSteps {
     this.before = canvas.parentElement ? [canvas, canvas.parentElement] : [canvas];
     this.watchBackend();
     this.watchSize();
+    this.keepBuffer();
     middle.start();
     this.restore.push(() => { middle.stop(); });
     this.restore.unshift(this.blurs.listen(gpu.backend as unknown as Drawing)); // the last to listen is the first to stop
@@ -238,12 +239,12 @@ export class FrameSteps {
     const last = this.steps;
     this.steps = [];
     this.running = true;
-    const { renderer: r } = this;
+    const { renderer: r } = this, ratio = r.getPixelRatio();
     r.setRenderTarget(this.left);
     let ran = 0;
     try {
       withSize(this.renderer as never, this.width, this.height, () => {
-        try { ran = page(); } finally { this.numbers.pause(); this.running = false; }
+        this.asOnScreen(target, ratio, () => { try { ran = page(); } finally { this.numbers.pause(); this.running = false; } });
         this.showAtOnce(last);
         if (this.drew) { this.others(); this.seeEven(); }
       });
@@ -256,6 +257,37 @@ export class FrameSteps {
   }
 
   get drawn(): boolean { return this.drew; }
+
+  /**
+   * Some pages draw their world into the buffer that three.js itself has for the picture of the canvas, and finish that picture with steps of their
+   * own. In a session three.js would hand them the headset's one instead, and their steps would read the other: its last picture, of before the session.
+   */
+  private asOnScreen(target: WebGLRenderTarget, ratio: number, page: () => void): void {
+    const { gpu, renderer: r } = this, was = [0, 0, 0, 0];
+    r.getViewport({ copy: ({ x, y, z, w }: Vector4) => { was.splice(0, 4, x, y, z, w); } } as never);
+    r.setViewport(0, 0, this.width / ratio, this.height / ratio); // that buffer takes it over
+    gpu.setOutputRenderTarget(null);
+    try { page(); } finally {
+      gpu.setOutputRenderTarget(target);
+      r.setViewport(...(was as [number, number, number, number]));
+    }
+  }
+
+  /** In the middle of the page's frame, for what goes straight to the headset. */
+  toHeadset<T>(draw: () => T): T {
+    if (!this.running) return draw();
+    this.gpu.setOutputRenderTarget(this.target);
+    try { return draw(); } finally { this.gpu.setOutputRenderTarget(null); }
+  }
+
+  /** When a session ends three.js throws away the buffer of the canvas too, and would give the page another one: its steps go on reading the first. */
+  private keepBuffer(): void {
+    const canvas = this.gpu.getCanvasTarget?.();
+    if (!canvas) return;
+    const own = Object.getOwnPropertyDescriptor(canvas, 'dispose'), mine = canvas.dispose = () => {};
+    // three.js may hear of the end after us
+    this.restore.push(() => { this.win.setTimeout(() => { if (canvas.dispose !== mine) return; if (own) Object.defineProperty(canvas, 'dispose', own); else delete (canvas as Partial<typeof canvas>).dispose; }); });
+  }
 
   /**
    * The page has only shown what it drew before (some move it a little, to seem faster). The head has moved too: this frame counts as skipped,
@@ -590,7 +622,7 @@ export class FrameSteps {
     };
     r.clear = function (this: Computes, ...args: unknown[]) {
       const target = self.renderer.getRenderTarget() as WebGLRenderTarget | null;
-      if (over || !self.running || !self.saw || self.noting || !target) return clear.apply(this, args);
+      if (over || !self.running || !self.saw || self.noting || !target) return over || target ? clear.apply(this, args) : self.toHeadset(() => clear.apply(this, args));
       self.live({ draw: () => { clear.apply(r, args); }, by: null, object: null, camera: null, home: null, state: self.stateNow(null, target), readings: [], writes: texturesOf(target), toScreen: false });
     };
     this.restore.push(() => {

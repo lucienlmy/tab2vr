@@ -386,7 +386,7 @@ test('a pipeline that keeps its last picture has one for each eye', async ({ pag
   expect(errors).toEqual([]);
 });
 
-for (const [how, query] of [['', ''], [', shown one frame later', '&pairs'], [', all on one quad', '&sheet']] as const) test(`a page that draws its picture step by step${how}: every step for each eye, with a memory of its own`, async ({ page }, info) => {
+for (const [how, query] of [['', ''], [', shown one frame later', '&pairs'], [', all on one quad', '&sheet'], [", its world in three.js's own buffer", '&inner']] as const) test(`a page that draws its picture step by step${how}: every step for each eye, with a memory of its own`, async ({ page }, info) => {
   const errors = await open(page, 'mode=steps' + query);
   await page.evaluate(() => { (window.__tab2vr as { profile: unknown }).profile = { id: 'test', match: [], frameSteps: true }; });
   let flat = await eyes(page, 'red');

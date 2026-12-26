@@ -16,6 +16,7 @@
 //   ?ray                                with steps: the last one draws a ball over the red box, from the way the camera looks and how wide its lens is
 //   ?sheet                              with steps: one quad for all of them, which gets another material each time
 //   ?drop                               with steps: the page finishes its picture with a drop of light blue on the glass, right in the middle of its pixels
+//   ?inner                              with steps: the world goes into the buffer that three.js itself has for the canvas, asked for in every frame
 //   ?tunes                              with steps: the page works its size out from its window, and does it again in the frame after `__tune = <pixels to a px>`, or at once on `__retune(<pixels to a px>)`
 //   ?pixels                             the last step of the pipeline, or of the steps, takes its picture pixel by pixel, as sharpening does
 //   ?blurred                            with a pipeline: a narrow lens, and the whole picture is blurred, as pages do with what is far
@@ -179,7 +180,9 @@ if (mode === 'ball') {
 let steps: (() => void) | null = null;
 if (mode === 'steps') {
   const half = { type: THREE.HalfFloatType } as const, flat = { ...half, depthBuffer: false } as const;
-  const world = new THREE.RenderTarget(1, 1, half), pictures = [0, 1].map(() => new THREE.RenderTarget(1, 1, flat)), lights = [0, 1].map(() => new THREE.RenderTarget(1, 1, flat));
+  // The buffer that three.js has for the picture of the canvas: some pages draw their world into it, and take what is in it for their own steps.
+  const inner = params.has('inner') ? () => (renderer as unknown as { _getFrameBufferTarget(): THREE.RenderTarget })._getFrameBufferTarget() : null;
+  const world = inner?.() ?? new THREE.RenderTarget(1, 1, half), pictures = [0, 1].map(() => new THREE.RenderTarget(1, 1, flat)), lights = [0, 1].map(() => new THREE.RenderTarget(1, 1, flat));
   const quad = (node: THREE.Node) => { const m = new THREE.MeshBasicNodeMaterial(); m.fragmentNode = node; return new THREE.QuadMesh(m); };
   // Where a far thing was in the last picture: the page works it out from its own camera.
   const now = new THREE.Matrix4(), was = new THREE.Matrix4(), turned = new THREE.Matrix4(), back = uniform(new THREE.Matrix4());
@@ -211,7 +214,7 @@ if (mode === 'steps') {
     const { x, y } = params.has('tunes') ? { x: Math.round(innerWidth * sharp), y: Math.round(innerHeight * sharp) } : renderer.getDrawingBufferSize(new THREE.Vector2());
     if (params.has('tunes')) { renderer.setPixelRatio(1); renderer.setSize(x, y, false); }
     const share = Math.min(1, Math.max(0.5, Math.sqrt(limit / (x * y))));
-    world.setSize(Math.round(x * share), Math.round(y * share));
+    if (!inner) world.setSize(Math.round(x * share), Math.round(y * share));
     for (const t of pictures) t.setSize(x, y);
   };
   Object.assign(window, { __world: () => [world.width, world.height, pictures[0]!.width, pictures[0]!.height] });
@@ -242,7 +245,7 @@ if (mode === 'steps') {
     back.value.multiplyMatrices(was, turned.copy(now).invert());
     const { toneMapping } = renderer;
     renderer.toneMapping = THREE.NoToneMapping;
-    renderer.setRenderTarget(world);
+    renderer.setRenderTarget(inner?.() ?? world);
     renderer.render(scene, camera);
     before.value = pictures[turn]!.texture;
     lightBefore.value = lights[turn]!.texture;

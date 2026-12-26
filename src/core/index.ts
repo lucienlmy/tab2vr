@@ -735,7 +735,7 @@ export class Tab2VR {
       const layers = this.parts.next(camera.layers.mask);
       if (layers === null) return;
       this.pageTarget = target === this.xrTarget ? null : target;
-      const draw = () => { this.drawXr(v, scene, camera, layers); };
+      const { frameSteps } = this, world = () => { this.drawXr(v, scene, camera, layers); }, draw = frameSteps ? () => { frameSteps.toHeadset(world); } : world;
       if (this.mainDrawn || scene !== v.selector.main || this.headCamera?.applied || this.skippedFrame.active) draw();
       else if (this.evenSteps.draw(scene, camera, this.frameTime, draw)) this.stats.evened++;
     }
