@@ -555,3 +555,48 @@ test('a counter that changes while the page is read, or a list written anew, doe
   expect([...new Set(seen.values())], 'every look finds each of them once').toEqual(['1 1']);
   expect(await errors(page)).toEqual([]);
 });
+
+test('a light that shines in over the edge of the HUD ends softly in the headset, a plate at that edge does not', async ({ page }) => {
+  await open(page, 'ui=hud');
+  await page.evaluate(() => {
+    const c = document.createElement('canvas'), g = c.getContext('2d')!;
+    Object.assign(c, { width: innerWidth, height: innerHeight });
+    c.style.cssText = 'position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none;z-index:5';
+    document.body.append(c);
+    const draw = () => {
+      g.clearRect(0, 0, c.width, c.height);
+      const light = g.createRadialGradient(0, 300, 0, 0, 300, 260);
+      light.addColorStop(0, 'rgba(200,30,10,.7)'); light.addColorStop(1, 'rgba(200,30,10,0)');
+      g.fillStyle = light; g.fillRect(0, 0, 300, 600);
+      g.fillStyle = '#0a0'; g.fillRect(0, 620, 160, 60);
+      g.fillStyle = '#fff'; g.font = '30px sans-serif'; g.fillText('+80', 30, 660);
+      requestAnimationFrame(draw);
+    };
+    draw();
+  });
+  await enterVr(page);
+  // A game that has caught the mouse is played: what is over it is its HUD.
+  await page.evaluate(() => void document.querySelector<HTMLElement>('canvas[data-engine]')!.requestPointerLock());
+  await expect.poll(() => screen(page), { timeout: 15_000 }).toMatchObject({ state: 'hud' });
+  // How strong the strongest pixel is in the first columns of what hangs at the left edge, and further in: of the light, and of the plate.
+  const seen = () => page.evaluate(() => {
+    type Piece = { canvas: HTMLCanvasElement; from?: { x: number; y: number; w: number; h: number }; x: number };
+    const pieces = ((window.__tab2vr as unknown as { ui: { last?: { pictures?: Piece[] } } }).ui.last?.pictures ?? []).filter((p) => p.from && p.x < 20);
+    const out = { light: [0, 0], plate: [0, 0] };
+    for (const { canvas, from } of pieces) {
+      const k = document.createElement('canvas'), w = k.width = Math.floor(from!.w), h = k.height = Math.floor(from!.h), t = k.getContext('2d')!;
+      t.drawImage(canvas, from!.x, from!.y, w, h, 0, 0, w, h);
+      const { data } = t.getImageData(0, 0, w, h);
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+        const o = (y * w + x) * 4, a = data[o + 3]!, into = data[o]! > 100 && data[o + 1]! < 90 ? out.light : data[o + 1]! > 100 && data[o]! < 60 ? out.plate : null;
+        if (into) { const at = x < 3 ? 0 : 1; into[at] = Math.max(into[at]!, a); }
+      }
+    }
+    return out;
+  });
+  await expect.poll(async () => { const { light, plate } = await seen(); return Math.min(light[1]!, plate[1]!); }, { timeout: 15_000 }).toBeGreaterThan(90);
+  const { light, plate } = await seen();
+  expect(light[0], 'the light ends little by little').toBeLessThan(40);
+  expect(plate[0], 'the plate is all there').toBeGreaterThan(200);
+  expect(await errors(page)).toEqual([]);
+});

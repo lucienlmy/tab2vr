@@ -21,7 +21,62 @@ const SMALLER_AFTER = 600, LARGER_AFTER = 3000, LETTERS_FOR = 5000; // ms
 
 interface Size { w: number; h: number }
 /** `from`: pixels of the canvas; `to`: px of the page. */
-export interface Placed { from: Rect; to: Rect }
+export interface Placed { from: Rect; to: Rect; /** pixels of the canvas */ glows?: readonly Glow[] }
+export type Piece = Required<Placed>;
+
+/** A light that shines in over an edge of the canvas, such as the red of a wound: `at` to `end` is where along that edge. */
+export interface Glow { side: 'left' | 'right' | 'top' | 'bottom'; at: number; end: number }
+
+const REACH = 16; // cells: by then it has lost half of its strength
+const LONG = 5; // cells along the edge
+const FADE = 0.035; // of the canvas: no more, or the light loses its strength
+const BESIDE = 0.08; // of the canvas: there it is too weak to be found, and the soft end goes over into the usual one
+
+/**
+ * On a screen the edge of the canvas is where the player's view ends. In the headset it is in the middle of it, and such a light would end
+ * there in a straight line. A plate or a letter ends all at once, a light little by little. `alpha`: of size x size cells; `w`, `h`: those in use.
+ */
+export function glowsOf(alpha: (x: number, y: number) => number, w: number, h: number): Glow[] {
+  const found: Glow[] = [];
+  for (const side of ['left', 'right', 'top', 'bottom'] as const) {
+    const flat = side === 'left' || side === 'right', long = flat ? h : w, deep = flat ? w : h, first = side === 'left' || side === 'top';
+    const shines = (i: number): boolean => {
+      const cell = (d: number): number => { const at = first ? d : deep - 1 - d; return flat ? alpha(at, i) : alpha(i, at); }, edge = cell(0);
+      if (edge <= 20) return false;
+      for (let d = 1, last = edge; d < Math.min(REACH, deep); d++) {
+        const a = cell(d);
+        if (last - a > edge * 0.45) return false;
+        if (a <= edge / 2) return true;
+        last = a;
+      }
+      return false;
+    };
+    for (let i = 0, at = -1, end = -1; i <= long; i++) {
+      if (i < long && shines(i)) { if (at < 0) at = i; end = i + 1; }
+      else if (at >= 0 && (i === long || i - end >= 2)) { if (end - at >= LONG) found.push({ side, at, end }); at = -1; }
+    }
+  }
+  return found;
+}
+
+/** Lets it end softly at that edge. What is solid there, a letter in front of it, stays as it is. `box`: where the piece `from` is in these pixels; `used`: the size of the canvas. */
+export function soften(pixels: Uint8ClampedArray, width: number, box: Rect, from: Rect, used: Size, glows: readonly Glow[]): void {
+  const [kx, ky] = [box.w / from.w, box.h / from.h];
+  for (const { side, at, end } of glows) {
+    const flat = side === 'left' || side === 'right', k = flat ? kx : ky, along = flat ? ky : kx, deep = (flat ? used.w : used.h) * FADE * k;
+    // from this edge of the canvas to the first pixel of the piece: nearly nothing, or the piece is not at this edge
+    const off = (side === 'left' ? from.x : side === 'top' ? from.y : side === 'right' ? used.w - from.x - from.w : used.h - from.y - from.h) * k;
+    const [size, length] = flat ? [box.w, box.h] : [box.h, box.w], start = flat ? from.y : from.x, beside = (flat ? used.h : used.w) * BESIDE * along;
+    const [p, q] = [(at - start) * along, (end - start) * along], [a, b] = [Math.max(0, Math.floor(p - beside)), Math.min(length, Math.ceil(q + beside))];
+    for (let d = 0; d < size && d + off < deep; d++) {
+      const t = (d + off) / deep, hard = 1 - t * t * (3 - 2 * t), into = side === 'left' || side === 'top' ? d : size - 1 - d;
+      for (let i = a; i < b; i++) {
+        const o = ((box.y + (flat ? i : into)) * width + box.x + (flat ? into : i)) * 4 + 3, was = pixels[o]!, solid = Math.min(1, Math.max(0, (was - 190) / 50));
+        if (was) pixels[o] = was * (1 - hard * (1 - solid) * Math.max(0, 1 - Math.max(p - i, i - q, 0) / beside));
+      }
+    }
+  }
+}
 
 /** What is there, in cells: `filled` has GRID x GRID of them. */
 export function piecesOf(filled: ArrayLike<unknown>, size = GRID): Rect[] {
@@ -181,13 +236,14 @@ export class HudPieces {
   }
 
   /** `shown`: where all of it would be on the page. Only what is there: the rest of it would be drawn and handed over for nothing. Null: that can't be told. */
-  *of(canvas: HTMLCanvasElement, shown: Rect, page: Size, others: readonly Rect[]): Generator<true, Placed[] | null> {
+  *of(canvas: HTMLCanvasElement, shown: Rect, page: Size, others: readonly Rect[]): Generator<true, Piece[] | null> {
     const used = usedOf(canvas), whole = { w: used.width, h: used.height }, now = shown.w / whole.w;
-    const all = yield* this.read(canvas, whole);
+    const seen = yield* this.read(canvas, whole), all = seen?.pieces;
     if (!all || all.length > MANY) return null;
-    const pieces = all.filter((p) => hangs(p, whole)), middle = all.filter((p) => !pieces.includes(p)).map((from) => ({ from, to: { x: shown.x + from.x * now, y: shown.y + from.y * now, w: from.w * now, h: from.h * now } }));
+    const { glows } = seen!;
+    const pieces = all.filter((p) => hangs(p, whole)), middle = all.filter((p) => !pieces.includes(p)).map((from) => ({ from, glows, to: { x: shown.x + from.x * now, y: shown.y + from.y * now, w: from.w * now, h: from.h * now } }));
     const k = this.steady(canvas, whole, enlarge(pieces, whole, page, now, this.letters.get(canvas)?.smallest ?? 0, [...middle.map((m) => m.to), ...others]));
-    return [...middle, ...pieces.map((from) => ({ from, to: k === 1 ? { x: shown.x + from.x * now, y: shown.y + from.y * now, w: from.w * now, h: from.h * now } : place(from, whole, page, now * k) }))];
+    return [...middle, ...pieces.map((from) => ({ from, glows, to: k === 1 ? { x: shown.x + from.x * now, y: shown.y + from.y * now, w: from.w * now, h: from.h * now } : place(from, whole, page, now * k) }))];
   }
 
   /**
@@ -209,6 +265,7 @@ export class HudPieces {
       });
       const read = yield* this.reader.part(there.canvas, sheet.w, sheet.h);
       if (!read) { this.sheets = null; return null; }
+      parts.forEach(({ canvas, from, glows }, i) => { if (glows?.length) { const { width, height } = usedOf(canvas); soften(read, sheet.w, { ...at[i]!, w: boxes[i]!.w, h: boxes[i]!.h }, from, { w: width, h: height }, glows); } });
       const image = new ImageData(read, sheet.w, sheet.h), pixels = new Uint32Array(read.buffer), pieces: Array<Placed & { version: number }> = [];
       for (const { y, h } of bands(sheet)) { here.putImageData(image, 0, 0, 0, y, sheet.w, h); yield true; }
       for (const [i, b] of boxes.entries()) {
@@ -239,16 +296,19 @@ export class HudPieces {
   }
 
   /** `used`: beyond that is only what the page has left there. */
-  private *read(canvas: HTMLCanvasElement, used: Size): Generator<true, Rect[] | null> {
+  private *read(canvas: HTMLCanvasElement, used: Size): Generator<true, { pieces: Rect[]; glows: Glow[] } | null> {
     const data = yield* this.reader.small(canvas, GRID, GRID);
     if (!data) return null;
     const filled = new Uint8Array(GRID * GRID);
     const [kx, ky] = [canvas.width / GRID, canvas.height / GRID];
     for (let i = 0; i < filled.length; i++) filled[i] = +(data[i * 4 + 3]! > 20 && ((i % GRID) + 1) * kx <= used.w + 1 && (Math.floor(i / GRID) + 1) * ky <= used.h + 1);
+    const [w, h] = [Math.min(GRID, Math.floor((used.w + 1) / kx)), Math.min(GRID, Math.floor((used.h + 1) / ky))];
+    const glows = glowsOf((x, y) => data[(y * GRID + x) * 4 + 3]!, w, h).map(({ side, at, end }) => { const k = side === 'left' || side === 'right' ? ky : kx; return { side, at: (at - 1) * k, end: (end + 1) * k }; });
     // One cell more on each side: what fills less than a part of it is not seen.
-    return joined(piecesOf(filled).map((p) => {
+    const pieces = joined(piecesOf(filled).map((p) => {
       const [l, t] = [Math.max(1, Math.floor((p.x - 1) * kx)), Math.max(1, Math.floor((p.y - 1) * ky))];
       return { x: l, y: t, w: Math.min(used.w - 1, Math.ceil((p.x + p.w + 1) * kx)) - l, h: Math.min(used.h - 1, Math.ceil((p.y + p.h + 1) * ky)) - t };
     }));
+    return { pieces, glows };
   }
 }

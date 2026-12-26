@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bands, enlarge, hangs, Letters, onSheet, overlap, piecesOf, place, sumOf } from '../../src/core/hud-pieces';
+import { bands, enlarge, glowsOf, hangs, Letters, onSheet, overlap, piecesOf, place, soften, sumOf } from '../../src/core/hud-pieces';
 import { halves } from '../../src/core/small-copy';
 import { sameness } from '../../src/core/ui-mirror';
 
@@ -100,4 +100,31 @@ it('a large picture is looked at in steps, and its number is the same', () => {
   let sum: number | undefined;
   for (const { y, h } of steps) sum = sumOf(pixels, width, { ...part, y: part.y + y, h }, sum);
   expect(sum).toBe(sumOf(pixels, width, part));
+});
+
+describe('a light that shines in over the edge of the canvas', () => {
+  const wound = (x: number, y: number) => (y >= 40 && y < 70 ? Math.max(0, 180 - x * 14) : 0);
+  it('is found at the edge where it is', () => {
+    expect(glowsOf(wound, 96, 96)).toEqual([{ side: 'left', at: 40, end: 70 }]);
+    expect(glowsOf((x, y) => wound(89 - x, y), 90, 96)).toEqual([{ side: 'right', at: 40, end: 70 }]);
+    expect(glowsOf((x, y) => wound(95 - y, x), 96, 96)).toEqual([{ side: 'bottom', at: 40, end: 70 }]);
+  });
+  it('plates, letters, and what covers all of it are none', () => {
+    expect(glowsOf((x, y) => (x < 8 && y < 30 ? 180 : 0), 96, 96)).toEqual([]);
+    expect(glowsOf((x, y) => (y < 30 ? [180, 180, 90][x] ?? 0 : 0), 96, 96)).toEqual([]);
+    expect(glowsOf((x) => (x > 1 && x < 9 ? 255 : 0), 96, 96)).toEqual([]);
+    expect(glowsOf(() => 120, 96, 96)).toEqual([]);
+  });
+  it('ends softly there, and a letter in front of it stays', () => {
+    const w = 120, pixels = new Uint8ClampedArray(w * 100 * 4).fill(150);
+    pixels[(50 * w + 21) * 4 + 3] = 255; // a letter
+    soften(pixels, w, { x: 20, y: 0, w: 100, h: 100 }, { x: 0, y: 0, w: 200, h: 200 }, { w: 1000, h: 200 }, [{ side: 'left', at: 40, end: 160 }]);
+    const alpha = (x: number, y: number) => pixels[(y * w + x) * 4 + 3];
+    expect(alpha(20, 60)).toBe(0);
+    expect(alpha(28, 60)).toBeGreaterThan(50);
+    expect(alpha(28, 60)).toBeLessThan(80);
+    expect([alpha(50, 60), alpha(20, 10), alpha(19, 60), alpha(21, 50)]).toEqual([150, 150, 150, 255]);
+    expect(pixels[(60 * w + 20) * 4]).toBe(150);
+    for (let y = 1; y < 100; y++) expect(Math.abs(alpha(20, y)! - alpha(20, y - 1)!)).toBeLessThan(25); // no line where it begins
+  });
 });
