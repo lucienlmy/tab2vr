@@ -18,6 +18,24 @@ describe('an attempt to enter VR', () => {
     await Promise.resolve();
     expect(late).toHaveBeenCalledWith(7);
   });
+  it('does not count the time in which the page was silent', async () => {
+    let now = 0, n = 0;
+    const timers = new Map<number, { at: number; run: () => void }>();
+    const slow = { performance: { now: () => now }, setTimeout: (run: () => void, ms: number) => { timers.set(++n, { at: now + ms, run }); return n; }, clearTimeout: (id: number) => timers.delete(id) } as unknown as Window;
+    /** The page does nothing for so long, then everything that is due. */
+    const silence = async (ms: number) => { now += ms; for (const [id, t] of [...timers]) if (t.at <= now) { timers.delete(id); t.run(); } await Promise.resolve(); };
+    let answer!: (n: number) => void;
+    const waiting = new Entry(slow).wait(new Promise<number>((r) => { answer = r; }), 15_000, 'no answer');
+    for (let i = 0; i < 4; i++) await silence(20_000);
+    answer(7);
+    expect(await waiting).toBe(7);
+
+    const dead = new Entry(slow).wait(new Promise(() => {}), 15_000, 'no answer');
+    const gaveUp = expect(dead).rejects.toThrow('no answer');
+    for (let i = 0; i < 60 && timers.size; i++) await silence(250);
+    expect(timers.size, 'a page that is not silent waits no longer than before').toBe(0);
+    await gaveUp;
+  });
   it('can be cancelled, also between two steps', async () => {
     const entry = new Entry(win), waiting = entry.wait(new Promise(() => {}), 1000, 'no answer');
     entry.cancel('exit');

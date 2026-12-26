@@ -72,6 +72,9 @@ export function takeXrLoop(renderer: WebGLRenderer, onLoop: (loop: XRFrameReques
 export interface EntryLimits { /** the player may have to allow VR in the browser first */ session: number; connect: number; end: number; /** a game may load its next world for a long time */ renderer: number }
 export const ENTRY_LIMITS: EntryLimits = { session: 40_000, connect: 15_000, end: 5_000, renderer: 180_000 };
 
+/** ms */
+const TICK = 1000;
+
 /** One attempt to enter VR. The headset may never answer, and the player may change their mind: either way the page must stay usable. */
 export class Entry {
   private readonly started: number;
@@ -89,7 +92,10 @@ export class Entry {
     for (const stop of [...this.stops]) stop(this.reason);
   }
 
-  /** Waits no longer than `ms`. What comes after that, or after a cancel, goes to `late`. */
+  /**
+   * Waits no longer than `ms`. What comes after that, or after a cancel, goes to `late`. The limit is for a headset that is silent, not for the page:
+   * one that builds its shaders may hold everything up for a minute, and the answer with it. So it is counted in ticks, and a silence of the page costs one.
+   */
   wait<T>(work: Promise<T>, ms: number, timeout: string, late: (result: T) => void = () => {}): Promise<T> {
     return new Promise((resolve, reject) => {
       let over = false;
@@ -101,7 +107,9 @@ export class Entry {
         f();
       };
       const stop = (e: Error) => finish(() => reject(e));
-      const timer = this.win.setTimeout(() => stop(new Error(timeout)), ms);
+      let timer = 0;
+      const tick = (left: number) => { timer = this.win.setTimeout(() => { if (left > TICK) tick(left - TICK); else stop(new Error(timeout)); }, Math.min(left, TICK)); };
+      tick(ms);
       this.stops.add(stop);
       work.then((v) => { if (over) late(v); else finish(() => resolve(v)); }, (e: Error) => stop(e));
       if (this.reason) stop(this.reason);

@@ -381,3 +381,29 @@ test('the diagnostics tell whether the headset hides the corners of the picture'
   await enterVr(page);
   await expect.poll(mask).toEqual(['left 0', 'right 0'].map((view) => ({ view, corners: 4, triangles: 2, seenPercent: 100 })));
 });
+
+test('Enter VR pressed while the page is silent: it is in VR as soon as the page lets it, however long each step has to wait', async ({ page }) => {
+  test.setTimeout(60_000);
+  const errors = await open(page);
+  await page.evaluate(() => {
+    window.__tab2vr.limits.connect = 2500;
+    // The headset answers from outside of the page: what it says waits until the page is done.
+    const worker = new Worker(URL.createObjectURL(new Blob(['onmessage = (e) => setTimeout(() => postMessage(e.data), 30)'])));
+    const outside = () => new Promise((r) => { worker.addEventListener('message', r, { once: true }); worker.postMessage(0); });
+    const xr = navigator.xr!, original = xr.requestSession;
+    xr.requestSession = async (...args) => {
+      await outside();
+      const s = await original.apply(xr, args), get = s.requestReferenceSpace.bind(s);
+      s.requestReferenceSpace = async (type: XRReferenceSpaceType) => { await outside(); return get(type) as never; };
+      return s;
+    };
+    let left = 5;
+    const silence = () => { for (const end = performance.now() + 3000; performance.now() < end;); if (--left) setTimeout(silence); };
+    setTimeout(silence, 100);
+  });
+  await page.waitForTimeout(500);
+  await page.keyboard.press('Alt+v');
+  await expect.poll(() => xrFrames(page), { timeout: 40_000 }).toBeGreaterThan(10);
+  expect(await log(page)).not.toContain('could not');
+  expect(errors).toEqual([]);
+});
