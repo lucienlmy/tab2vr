@@ -701,7 +701,9 @@ export class Tab2VR {
       this.eyePipeline.prepare(this.eyeSize, info.toScreen, () => { v.render.apply(r, args); });
       return;
     }
-    if (candidate && (info.isMainScene = this.noteCandidate(v, scene, camera, width, null, !!v.gpu && v.depth === 1 && info.toScreen)) && !v.gpu && this.picksPicture) v.buffered = target !== null && target !== this.xrTarget;
+    // The world is on the screen already, and this goes into a buffer of its own: a layer over it. Drawn as the world, it would need other shaders than the page has.
+    const layer = this.picksPicture && !v.gpu && !this.eyeFrames && this.mainDrawn && !info.toScreen;
+    if (candidate && !layer && (info.isMainScene = this.noteCandidate(v, scene, camera, width, null, !!v.gpu && v.depth === 1 && info.toScreen)) && !v.gpu && this.picksPicture) v.buffered = target !== null && target !== this.xrTarget;
     if (this.frameSteps?.running) {
       if (info.toScreen && !info.isScene && v.depth === 1 && !v.inside) this.seePipeline(v, scene);
       this.drawingEyes = true;
@@ -724,7 +726,7 @@ export class Tab2VR {
     // With the pipeline for each eye, the world comes from the pipeline: other draws of it are the page's preparations.
     if (this.eyePipeline && !info.toScreen) info.isMainScene = false;
     if (helper || (this.profile?.depthPrepass && target?.depthTexture)) info.isMainScene = false;
-    if (v.depth === 1 && info.toScreen && info.isPerspective && !this.profile) v.chain?.note(scene, camera, null, 0, this.win.performance.now(), [v.shape], onScreen(r));
+    if (v.depth === 1 && !this.profile) v.chain?.note(scene, camera, info.toScreen ? null : target, 0, this.win.performance.now(), [v.shape], onScreen(r));
     const kind: PassKind = classifyPass(info);
     this.stats[kind]++;
     if (kind === 'main') {
@@ -1058,7 +1060,7 @@ export class Tab2VR {
     if (!v.gpu) await entry.wait(this.adapt(v), limits.connect, `the graphics card was not ready in ${limits.connect / 1000} s`);
     if (this.picksPicture) {
       this.finish = v.finish?.find() ?? null;
-      this.choose(choosePicture({ gpu: !!v.gpu, buffered: v.buffered, inside: v.inside, recolored: !!this.finish, apart: v.chain?.apart, copied: v.copied }, this.settings.fullPicture, this.autoTrouble));
+      this.choose(choosePicture({ gpu: !!v.gpu, buffered: v.buffered, inside: v.inside, recolored: !!this.finish, apart: v.chain?.apart || v.chain?.layered, copied: v.copied }, this.settings.fullPicture, this.autoTrouble));
       this.autoWatch = new AutoWatch();
       this.log.info(`picture: ${this.auto!.mode}, ${this.auto!.why}`);
     }
@@ -1525,8 +1527,8 @@ export class Tab2VR {
   private adjustPicture(v: View): void {
     if (this.picksPicture && v.gpu) this.changeToPipeline(v, v.gpu);
     if (!this.picksPicture || v.gpu || !this.auto || !v.camera) return;
-    if (!this.auto.profile && (v.buffered || v.chain?.apart || v.copied)) {
-      const next = choosePicture({ gpu: false, buffered: v.buffered, inside: v.inside, apart: v.chain?.apart, copied: v.copied }, this.settings.fullPicture, this.autoTrouble);
+    if (!this.auto.profile && (v.buffered || v.chain?.apart || v.chain?.layered || v.copied)) {
+      const next = choosePicture({ gpu: false, buffered: v.buffered, inside: v.inside, apart: v.chain?.apart || v.chain?.layered, copied: v.copied }, this.settings.fullPicture, this.autoTrouble);
       if (!next.profile) return;
       this.choose(next);
       this.log.info(`picture: ${next.mode}, ${next.why}`);

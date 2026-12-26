@@ -31,6 +31,7 @@
 //   ?lod=<n>                          any: from n units away the thing at the left is a yellow ball instead of a light blue box (THREE.LOD)
 //   ?hand=apart                       shooter: the held box is in a scene of its own, around a camera that never moves
 //   ?hand=over                        raf: the held box is a second scene that is drawn over the world, both straight to the screen
+//   ?hand=layer                       raf: the held box is there once window.__armed is set, drawn into a buffer of its own that is laid over the world
 //   ?hand=range                       the same, but it keeps the depth of the world and has the nearest part of the depth for itself (gl.depthRange)
 //   ?hand=apart&hang=on                shooter: the held box hangs on that camera, too
 //   ?hand=hung                        shooter: the held box is light blue and hangs on the camera itself
@@ -145,7 +146,10 @@ const handScene = new THREE.Scene(), handCamera = new THREE.PerspectiveCamera(30
 const held = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, 0.1), new THREE.MeshBasicMaterial({ color: 0xff00ff }));
 handScene.add(held);
 const near = params.get('hand') === 'range', over = near || params.get('hand') === 'over';
-if (over) held.position.set(0.1, -0.08, -0.6);
+const layer = params.get('hand') === 'layer' ? { buffer: new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 }), pane: new THREE.Mesh(new THREE.PlaneGeometry(2, 2)) } : null;
+if (layer) handScene.onBeforeRender = (_r, _s, _c, target) => { (window as unknown as { __own?: boolean }).__own ??= target as unknown === layer.buffer; };
+if (layer) layer.pane.material = new THREE.MeshBasicMaterial({ map: layer.buffer.texture, transparent: true, depthTest: false, depthWrite: false });
+if (over || layer) held.position.set(0.1, -0.08, -0.6);
 if (mode === 'composer' || mode === 'normals' || mode === 'game' || shooter) {
   composer = new EffectComposer(renderer);
   const world = new RenderPass(scene, camera);
@@ -904,6 +908,19 @@ function frame(time = 0): void {
     if (near) renderer.getContext().depthRange(0, 0.05); else renderer.clearDepth();
     renderer.render(handScene, handCamera);
     if (near) renderer.getContext().depthRange(0, 1);
+    renderer.autoClear = true;
+  }
+  if (layer && (window as unknown as { __armed?: boolean }).__armed) {
+    const size = renderer.getDrawingBufferSize(new THREE.Vector2()), alpha = renderer.getClearAlpha(), was = renderer.getRenderTarget();
+    layer.buffer.setSize(size.x, size.y);
+    renderer.setRenderTarget(layer.buffer);
+    renderer.setClearAlpha(0);
+    renderer.clear();
+    renderer.render(handScene, handCamera);
+    renderer.setRenderTarget(was);
+    renderer.setClearAlpha(alpha);
+    renderer.autoClear = false;
+    renderer.render(layer.pane, hudCamera);
     renderer.autoClear = true;
   }
   if (mode === 'layers') {

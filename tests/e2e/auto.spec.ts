@@ -330,6 +330,24 @@ for (const three of ['three', 'three-r150']) {
   });
 }
 
+test('what the player holds comes in the middle of the game, in a buffer of its own: it is there in both eyes, and the page\'s shaders are enough for it', async ({ page }) => {
+  const errors = await open(page, 'mode=raf&hand=layer&hud=off');
+  // The page has drawn it before, as while it loads.
+  await page.evaluate(() => { (window as unknown as { __armed: boolean }).__armed = true; });
+  await page.waitForTimeout(300);
+  await page.evaluate(() => { (window as unknown as { __armed: boolean }).__armed = false; });
+  await page.waitForTimeout(1500);
+  await enterVr(page);
+  await stereo(page);
+  expect((await report(page)).picture!.mode, 'only the world').toBe('simple');
+  await page.evaluate(() => { const w = window as unknown as { __armed: boolean; __own?: boolean }; w.__own = undefined; w.__armed = true; });
+  await expect.poll(async () => { const e = await eyes(page, 'magenta'); return Math.min(e.left.count, e.right.count); }, 'what it holds').toBeGreaterThan(100);
+  await stereo(page);
+  expect(await page.evaluate(() => (window as unknown as { __own?: boolean }).__own), 'the first time, too, it was drawn where the page draws it').toBe(true);
+  expect((await report(page)).picture).toMatchObject({ mode: 'full', why: expect.stringContaining('several scenes') });
+  expect(errors).toEqual([]);
+});
+
 test('what the player holds has a part of the depth for itself: the world does not hide it in either eye', async ({ page }) => {
   await open(page, 'mode=raf&hand=range&hud=off');
   await enterVr(page);

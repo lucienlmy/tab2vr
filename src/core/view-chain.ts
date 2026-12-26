@@ -64,6 +64,8 @@ export class ViewChain {
   world: Seen | null = null;
   /** The page draws several worlds straight to the screen, one over the other. */
   apart = false;
+  /** One of several worlds in the picture has a buffer to itself, and a step lays it over the others: what the player holds, with smooth edges of its own. */
+  layered = false;
   private readonly targets = new WeakMap<object, Buffer>();
   private readonly drawn = new WeakMap<object, Map<object, Drawn>>();
   private readonly screen = new Map<object, Drawn>();
@@ -117,13 +119,13 @@ export class ViewChain {
 
   private look(now: number, aspects: readonly number[]): void {
     this.lookedAt = now;
-    const found = new Map<object, Seen>(), visited = new Set<object>();
+    const found = new Map<object, Seen>(), visited = new Set<object>(), inside = new Set<object>();
     const from = (there: Map<object, Drawn> | undefined, steps: number): void => {
       if (!there || visited.has(there) || steps > LONGEST) return;
       visited.add(there);
       for (const d of there.values()) {
         if (this.old(d, now)) continue;
-        if (d.camera) found.set(this.pair(d.scene!, d.camera), d as Seen);
+        if (d.camera) { found.set(this.pair(d.scene!, d.camera), d as Seen); if (steps) inside.add(d); }
         for (const t of d.reads ?? []) { const target = this.targets.get(t); if (target) from(this.drawn.get(target), steps + 1); }
       }
     };
@@ -131,6 +133,7 @@ export class ViewChain {
     const over = visited.size < 2 ? [...found].filter(([k, s]) => this.shown.has(k) && aspects.some((a) => near(s.camera.aspect, a))).map(([, s]) => s) : [];
     this.apart = new Set(over.map((s) => s.scene)).size > 1;
     if (this.apart) for (const [k, s] of found) if (!over.includes(s)) found.delete(k);
+    this.layered = false;
     if (visited.size < 2 && !this.apart) { // nothing goes through a buffer
       this.lost = Math.min(this.lost, now);
       if (now - this.lost >= GONE) { this.seen = []; this.world = null; }
@@ -139,6 +142,7 @@ export class ViewChain {
     this.lost = Infinity;
     const all = [...found.values()], fits = all.filter((s) => aspects.some((a) => near(s.camera.aspect, a)));
     const parts = fits.length ? fits : all; // steps may read the map of a lamp as well, for its rays in the mist
+    this.layered = !!fits.length && fits.some((s) => inside.has(s)) && new Set(fits.map((s) => s.scene)).size > 1;
     for (const s of parts) this.found.set(this.pair(s.scene, s.camera), now);
     this.seen = [...parts, ...this.seen.filter((s) => !parts.some((p) => p.scene === s.scene && p.camera === s.camera) && now - (this.found.get(this.pair(s.scene, s.camera)) ?? -Infinity) < GONE)];
     const world = worldOf(parts), stays = this.world && parts.find((s) => s.scene === this.world!.scene && s.camera === this.world!.camera);
