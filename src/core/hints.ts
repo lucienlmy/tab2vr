@@ -11,6 +11,8 @@ export interface Edit { start: number; end: number; text: string }
 interface Label { text: string; how?: 'hold' | 'press' }
 
 const STICK = { up: ' ↑', down: ' ↓', left: ' ←', right: ' →' } as const;
+/** Clockwise from the top, as the ring goes. */
+const AROUND = '↑↗→↘↓↙←↖';
 const XR_BUTTONS: Record<string, string> = {
   right0: 'right trigger', left0: 'left trigger', right1: 'right grip', left1: 'left grip', right3: 'right stick', left3: 'left stick',
   right4: 'A', right5: 'B', left4: 'X', left5: 'Y',
@@ -48,7 +50,7 @@ export class Hints {
   private readonly controls = new Map<string, Control>();
   private readonly keyboard: boolean;
 
-  constructor(private readonly page: Pick<Profile, 'keys' | 'buttons' | 'mouse' | 'sameKeys' | 'keyCaps'> & { /** a gamepad's button → what presses it */ padNames?: Record<string, string>; /** the button of the gamepad that does this, where the page is played with one */ padDoes?: (act: Act) => number | undefined } = {}) {
+  constructor(private readonly page: Pick<Profile, 'keys' | 'buttons' | 'mouse' | 'sameKeys' | 'keyCaps'> & { /** a gamepad's button → what presses it */ padNames?: Record<string, string>; /** the button of the gamepad that does this, where the page is played with one */ padDoes?: (act: Act) => number | undefined; /** the keys on the ring, in its order: it changes as he plays */ ring?: () => readonly (string | undefined)[] } = {}) {
     // A key may have several controls: the plainest one is named.
     const rank = (c: string) => (c.endsWith('-hold') ? 2 : c.endsWith('-tap') ? 1 : 0);
     const map = Object.entries(page.keys ?? {}).sort(([a], [b]) => rank(a) - rank(b)) as Array<[Control, string]>;
@@ -143,8 +145,18 @@ export class Hints {
     const code = NAMES[name] ?? (/^[a-z]$/.test(name) ? 'Key' + name.toUpperCase() : /^\d$/.test(name) ? 'Digit' + name : null);
     const control = code && this.controls.get(code);
     if (control) return nameOf(control);
+    const ringed = code && this.onRing(code);
+    if (ringed) return ringed;
     if (this.keyboard && /^[a-z]$/.test(name)) return sure && /^[abxy]$/.test(name) ? { text: name.toUpperCase() + ' key' } : null;
     return this.padButton(name);
+  }
+
+  /** The right stick is pressed, tilted to where the key is on the ring, and let go. */
+  private onRing(code: string): Label | null {
+    const ring = this.page.ring?.() ?? [], at = ring.indexOf(code), n = ring.length;
+    if (at < 0) return null;
+    const way = Math.round((at / n) * 8) % 8;
+    return { text: 'right stick' + (Math.round((way / 8) * n) % n === at ? ' ' + AROUND[way] : ''), how: 'press' };
   }
 
   /** A page played with a gamepad may still name the key: nothing presses that one, but a button of the gamepad does the same. */

@@ -307,3 +307,21 @@ describe('a game played with a gamepad whose signs name keys', () => {
     expect([says(keys, 'W · Accelerate'), says(keys, 'E · Open the door'), says(keys, 'E · Major')]).toEqual(['Right trigger · Accelerate', 'A · Open the door', 'E · Major']);
   });
 });
+
+it('a key that is only on the ring: the right stick is pressed and tilted to it', () => {
+  let ring: string[] = ['KeyG', 'KeyF', 'KeyX'];
+  const h = new Hints({ keys: { a: 'KeyE' }, ring: () => ring });
+  expect([h.cap('E'), h.cap('G'), h.cap('F'), h.cap('X'), h.cap('H')]).toEqual(['A', 'Press right stick ↑', 'Press right stick ↘', 'Press right stick ↙', null]);
+  expect(says(h, 'Press F to switch')).toBe('Press right stick ↘ to switch');
+  ring = ['KeyF'];
+  expect([h.cap('F'), h.cap('G')]).toEqual(['Press right stick ↑', null]);
+});
+
+it('the arrow to a key on the ring chooses that key', () => {
+  for (let n = 1; n <= 8; n++) for (let at = 0; at < n; at++) {
+    const cap = new Hints({ keys: { a: 'KeyE' }, ring: () => Array.from({ length: n }, (_, i) => (i === at ? 'KeyF' : 'Digit' + i)) }).cap('F')!;
+    const way = '↑↗→↘↓↙←↖'.indexOf(cap.at(-1)!);
+    expect(way).toBeGreaterThanOrEqual(0);
+    expect(Math.round((way / 8) * n) % n).toBe(at);
+  }
+});
