@@ -279,6 +279,32 @@ test('an icon of the HUD that takes its drawing from elsewhere on the page is un
   expect(errors).toEqual([]);
 });
 
+test('a small canvas of the HUD is under the window of the page that opens over it, and one in that window is on it', async ({ page }) => {
+  const errors = await open(page, 'mode=composer&ui=drawings');
+  await enterVr(page);
+  await page.evaluate(() => {
+    const canvas = (into: Element, id: string, left: number) => {
+      into.insertAdjacentHTML('beforeend', `<canvas id="${id}" width="96" height="96" style="position:fixed;left:${left}px;top:500px;width:60px;height:60px;pointer-events:none"></canvas>`);
+      const g = document.querySelector<HTMLCanvasElement>('#' + id)!.getContext('2d')!;
+      g.fillStyle = '#fff';
+      g.fillRect(20, 20, 50, 50);
+    };
+    canvas(document.body, 'portrait', 40);
+    document.body.insertAdjacentHTML('beforeend', '<div id="studio" style="display:none;position:fixed;inset:0;z-index:5;background:#024;color:#fff;font-size:40px"><button style="font-size:40px">Save</button> Studio</div>');
+    canvas(document.getElementById('studio')!, 'part', 240);
+  });
+  const shown = () => page.evaluate(() => {
+    const { last } = (window.__tab2vr as unknown as { ui: { last: { pictures?: Array<{ x: number; y: number; w: number; h: number }> } | null } }).ui;
+    return [40, 240].map((x) => (last?.pictures ?? []).some((p) => p.x >= x && p.x + p.w <= x + 60 && p.y >= 500 && p.y + p.h <= 560)).join();
+  });
+  await expect.poll(shown, { message: 'on the HUD', timeout: SLOW }).toBe('true,false');
+  await page.evaluate(() => { document.getElementById('studio')!.style.display = 'block'; });
+  await expect.poll(shown, { message: 'under the window', timeout: SLOW }).toBe('false,true');
+  await page.evaluate(() => document.getElementById('studio')!.remove());
+  await expect.poll(shown, { message: 'back again', timeout: SLOW }).toBe('true,false');
+  expect(errors).toEqual([]);
+});
+
 test('icons, drawings and pictures of the page do not stay around a dialog that has it out of reach', async ({ page }) => {
   const errors = await open(page, 'mode=composer&ui=drawings');
   await enterVr(page);

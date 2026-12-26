@@ -426,7 +426,7 @@ export class UiMirror {
     let content = chooseContent(layout, { hud: settings.hud, settingsOpen, mouseActive: this.mouseActive() || this.pointing, menu, pictures });
     if (content.state === 'menu' && this.state !== 'menu') screen.snap = true;
     if (pictures && content.state !== 'empty' && !settingsOpen) {
-      content.pictures = yield* readingPictures(this.win.document, this.page.pictures ?? found, content.state === 'menu' && this.page.menusCover ? this.page.menus : undefined, this.page.picturesHole, this.art);
+      content.pictures = yield* readingPictures(this.win.document, this.page.pictures ?? found, content.state === 'menu' && this.page.menusCover ? this.page.menus : undefined, this.page.picturesHole, this.art, this.page.pictures || sheet ? undefined : layout.panels);
       if (sheet) for (const p of content.pictures) p.back = this.win.getComputedStyle(sheet).backgroundColor;
       else if (!this.page.pictures) for (const p of content.pictures) if (large(p) && 'getContext' in p.canvas) this.pieces.watch(p.canvas);
       for (const { canvas } of content.pictures) if ('getContext' in canvas && !this.renamed.has(canvas)) this.renamed.set(canvas, renameKeyCaps(canvas, () => this.hints));
@@ -529,7 +529,7 @@ export class UiMirror {
       const { canvas } = p;
       if (!('getContext' in canvas)) { out.push(p); continue; }
       const pieces = large(p) ? yield* this.pieces.of(canvas, p, { w, h }, others) : null, a = p.h * (p.hole ?? 0);
-      const back = { ...(p.back && { back: p.back }), ...(p.opacity !== undefined && { opacity: p.opacity }) }, without = a ? { without: [{ x: p.x + (p.w - a) / 2, y: p.y + (p.h - a) / 2, w: a, h: a }] } : {};
+      const back = { ...(p.back && { back: p.back }), ...(p.opacity !== undefined && { opacity: p.opacity }) }, left = [...(p.without ?? []), ...(a ? [{ x: p.x + (p.w - a) / 2, y: p.y + (p.h - a) / 2, w: a, h: a }] : [])], without = left.length ? { without: left } : {};
       if (pieces) for (const piece of pieces) parts.push({ canvas, ...piece, p: { canvas, ...piece.to, ...back, ...without } });
       else parts.push({ canvas, from: p.from ?? { x: 0, y: 0, w: canvas.width, h: canvas.height }, to: { x: p.x, y: p.y, w: p.w, h: p.h }, p });
     }

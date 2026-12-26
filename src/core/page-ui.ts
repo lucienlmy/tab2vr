@@ -736,11 +736,12 @@ export function* readingPictures(doc: Document, selector: string | readonly Elem
       const back = colorOf(doc.defaultView!.getComputedStyle(el));
       if (back) for (const p of pictures) p.back = back;
     }
-    if (panels?.length) for (const p of pictures) {
-      const over = coveredBy(doc.defaultView!, panels, el, p);
+    for (const p of pictures) {
+      const over = panels?.length ? coveredBy(doc.defaultView!, panels, el, p) : [];
+      if (over.some((b) => b.x <= p.x && b.y <= p.y && b.x + b.w >= p.x + p.w && b.y + b.h >= p.y + p.h)) continue;
       if (over.length) p.without = [...(p.without ?? []), ...over];
+      out.push(p);
     }
-    out.push(...pictures);
     yield;
   }
   return out;
