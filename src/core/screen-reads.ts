@@ -28,6 +28,7 @@ export class ScreenReads {
   private readonly undo: Array<() => void> = [];
   /** One pixel for each of the eye's samples, then the size of the canvas: samples can't be scaled in one step. */
   private readonly stores: Array<Store | undefined> = [];
+  private readonly samples = new WeakMap<WebGLFramebuffer, boolean>();
   private busy = false;
   private printer: Printer | null = null;
   private broken = false;
@@ -148,6 +149,7 @@ export class ScreenReads {
     if (this.busy || gl.getParameter(gl.READ_FRAMEBUFFER_BINDING)) return run();
     const shown = this.shown();
     if (!shown) { this.outside(); return run(); }
+    if (!shown.frame) return run(); // no buffer of its own: the picture is on the canvas already, and three.js copies the part of each eye itself
     this.busy = true;
     try {
       gl.bindFramebuffer(gl.READ_FRAMEBUFFER, this.picture(shown));
@@ -163,20 +165,33 @@ export class ScreenReads {
     const draw = gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING) as WebGLFramebuffer | null, cut = gl.isEnabled(gl.SCISSOR_TEST);
     if (cut) gl.disable(gl.SCISSOR_TEST);
     try {
-      const { x, y, w, h } = from, eye = this.store(0, w, h);
+      const { x, y, w, h } = from, { at } = shown, still = this.sampled(shown.frame); // samples can't be moved either: they stay in their place
+      const eye = still ? this.store(0, at.x + at.w, at.y + at.h) : this.store(0, w, h), [l, b] = still ? [x, y] : [0, 0];
       gl.bindFramebuffer(gl.READ_FRAMEBUFFER, shown.frame);
       gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, eye);
-      gl.blitFramebuffer(x, y, x + w, y + h, 0, 0, w, h, gl.COLOR_BUFFER_BIT, gl.NEAREST);
-      if (w === width && h === height) return eye;
+      gl.blitFramebuffer(x, y, x + w, y + h, l, b, l + w, b + h, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+      if (!still && w === width && h === height) return eye;
       const all = this.store(1, width, height);
       gl.bindFramebuffer(gl.READ_FRAMEBUFFER, eye);
       gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, all);
-      gl.blitFramebuffer(0, 0, w, h, 0, 0, width, height, gl.COLOR_BUFFER_BIT, gl.LINEAR);
+      gl.blitFramebuffer(l, b, l + w, b + h, 0, 0, width, height, gl.COLOR_BUFFER_BIT, gl.LINEAR);
       return all;
     } finally {
       gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, draw);
       if (cut) gl.enable(gl.SCISSOR_TEST);
     }
+  }
+
+  /** Has it several samples for each pixel? Asked once: the page's thread waits for the answer. */
+  private sampled(frame: WebGLFramebuffer | null): boolean {
+    const { gl, samples } = this;
+    if (!frame) return false;
+    let many = samples.get(frame);
+    if (many === undefined) {
+      gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, frame); // the caller puts back what was there
+      samples.set(frame, many = (gl.getParameter(gl.SAMPLES) as number) > 0);
+    }
+    return many;
   }
 
   private store(i: number, w: number, h: number): WebGLFramebuffer {

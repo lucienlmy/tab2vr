@@ -55,7 +55,7 @@ for (const three of ['three', 'three-r150']) test(`${three}: the first menu in V
 });
 
 /** The headset's picture in a buffer of its own, as with a real one: the emulator of the tests draws on the canvas. */
-const headsetBuffer = (page: Page) => page.addInitScript(() => {
+const headsetBuffer = (page: Page, samples = 0) => page.addInitScript((samples) => {
   const win = window as unknown as { XRWebGLLayer: typeof XRWebGLLayer }, make = win.XRWebGLLayer, { prototype } = make, made = new WeakMap<object, WebGLFramebuffer>(), contexts = new WeakMap<object, WebGL2RenderingContext>();
   win.XRWebGLLayer = new Proxy(make, { construct: (c, args, as) => { const layer = Reflect.construct(c, args, as) as object; contexts.set(layer, args[1] as WebGL2RenderingContext); return layer; } });
   Object.defineProperty(prototype, 'framebuffer', { configurable: true, get(this: XRWebGLLayer) {
@@ -66,24 +66,24 @@ const headsetBuffer = (page: Page) => page.addInitScript(() => {
       gl.bindFramebuffer(gl.FRAMEBUFFER, frame);
       for (const [format, at] of [[gl.RGBA8, gl.COLOR_ATTACHMENT0], [gl.DEPTH24_STENCIL8, gl.DEPTH_STENCIL_ATTACHMENT]] as const) {
         const pixels = gl.createRenderbuffer();
-        gl.bindRenderbuffer(gl.RENDERBUFFER, pixels); gl.renderbufferStorage(gl.RENDERBUFFER, format, w, h); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, at, gl.RENDERBUFFER, pixels);
+        gl.bindRenderbuffer(gl.RENDERBUFFER, pixels); gl.renderbufferStorageMultisample(gl.RENDERBUFFER, samples, format, w, h); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, at, gl.RENDERBUFFER, pixels);
       }
       gl.bindRenderbuffer(gl.RENDERBUFFER, store); gl.bindFramebuffer(gl.FRAMEBUFFER, held);
       made.set(this, frame);
     }
     return made.get(this)!;
   } });
-});
+}, samples);
 
 // A game keeps the last seconds for a replay: it copies its canvas into a small buffer after each of its frames. In a headset the canvas stays
 // empty, the picture is in the headset's own buffer; the emulator of the tests draws on the canvas, so one is made for it here.
-for (const mode of ['composer', 'raf']) for (const where of ['a buffer of the headset', 'the canvas']) test(`${mode}: a page that copies its screen gets its picture in VR, too, with the headset's in ${where}`, async ({ page }) => {
+for (const mode of ['composer', 'raf']) for (const samples of [0, 4]) test(`${mode}: a page that copies its screen gets its picture in VR, too, from a headset's buffer with ${samples || 'no'} samples for each pixel`, async ({ page }) => {
   await page.addInitScript(() => { // a canvas with several samples for each pixel can't be copied smaller in one step: such games ask for one without
     const { getContext } = HTMLCanvasElement.prototype as unknown as { getContext: (...args: unknown[]) => unknown };
     HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, kind: string, set?: object) { return getContext.call(this, kind, kind === 'webgl2' ? { ...set, antialias: false } : set); } as never;
   });
   await page.addInitScript({ path: 'dist/test/emulator.js' });
-  if (where !== 'the canvas') await headsetBuffer(page);
+  await headsetBuffer(page, samples);
   await page.addInitScript({ path: 'dist/tab2vr.user.js' });
   await page.goto(`/?mode=${mode}`);
   await expect.poll(() => frames(page)).toBeGreaterThan(3);

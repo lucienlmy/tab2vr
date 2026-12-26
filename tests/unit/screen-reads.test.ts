@@ -34,6 +34,21 @@ describe('a page that reads its own screen', () => {
     expect(bound).toEqual({ READ: null, DRAW: page, STORE: null });
     expect(gl.scissor).toBe(true);
   });
+  it('takes samples from where they are, as the card asks for', () => {
+    const { gl, bound, log, as } = card(), get = gl.getParameter;
+    Object.assign(gl, { SAMPLES: 'samples', getParameter: (n: string) => (n === 'samples' ? (bound['DRAW'] === FRAME ? 4 : 0) : get(n)) });
+    new ScreenReads(as, () => eye);
+    gl.blitFramebuffer(0, 0, 1600, 900, 0, 0, 320, 180, 16384);
+    expect(log[0]).toEqual([FRAME, 1000, 319, 2000, 882, 1000, 319, 2000, 882]);
+    expect(log[1]).toEqual([{ own: true }, 1000, 319, 2000, 882, 0, 0, 1600, 900]);
+    expect(bound).toEqual({ READ: null, DRAW: null, STORE: null });
+  });
+  it('reads the canvas itself when the picture is there', () => {
+    const { gl, log, as } = card();
+    new ScreenReads(as, () => ({ ...eye, frame: null }));
+    gl.blitFramebuffer(0, 0, 1600, 900, 0, 0, 320, 180, 16384);
+    expect(log).toEqual([[null, 0, 0, 1600, 900, 0, 0, 320, 180]]);
+  });
   it('gives the colours only: the depth is copied from where the page asks for it', () => {
     const { gl, log, as } = card(), copy = (mask: number) => (gl.blitFramebuffer as (...a: unknown[]) => void)(0, 0, 8, 8, 0, 0, 8, 8, mask, 1);
     new ScreenReads(as, () => eye);
