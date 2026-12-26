@@ -6,7 +6,7 @@
 
 ## Supported sites
 
-80 games and sites, by genre. Click a genre to open its list.
+81 games and sites, by genre. Click a genre to open its list.
 
 <details>
 <summary><b>Racing and rally (20)</b></summary>
@@ -145,9 +145,10 @@
 </details>
 
 <details>
-<summary><b>Board games and pinball (2)</b></summary>
+<summary><b>Board games and pinball (3)</b></summary>
 
 - [King's Gambit](https://medieval-3d-chess.rork.app/) \*: chess with medieval armies in a great hall, against the computer or for two. Choose **TAKE THE FIELD**. Point at a piece and pull the right trigger, then do the same with a square. Left stick: walk around the board, right stick: turn, up and down: rise and sink<br><br><a href="https://medieval-3d-chess.rork.app/"><img src="pictures/kings-gambit.jpg" width="600" alt="King's Gambit"></a>
+- [Living Chess](https://living-chess.timjacksonm.com/) \*: chess on an old stone board deep in a jungle, and the pieces are animals. Choose **Begin** and let the game fly you around the board first: it takes about 20 seconds, then the board lies in front of you. A ray shows where your hand points, and its dot turns blue where a press does something. Point at a piece and pull the right trigger, then do the same with a square. Right stick left / right: go around the board, up / down: rise and sink, left stick: walk, hold the left stick for 0.8 s: back to your place, Y: the game's menu and back. It draws with WebGPU and needs [a browser flag](#sites-that-draw-with-webgpu)<br><br><a href="https://living-chess.timjacksonm.com/"><img src="pictures/living-chess.jpg" width="600" alt="Living Chess"></a>
 - [Graveyard Pinball](https://graveyard-pinball.vercel.app/) \*: a pinball table set in a haunted graveyard, with the whole table in front of you. Press **Enter VR**, then A to start. Pull the left stick down and let go: launch the ball, left and right triggers: flippers, right grip: shake the table, Y: settings<br><br><a href="https://graveyard-pinball.vercel.app/"><img src="pictures/graveyard-pinball.jpg" width="600" alt="Graveyard Pinball"></a>
 
 </details>
@@ -160,7 +161,7 @@
 
 </details>
 
-24 of them have their own settings built in. The other 56 are marked with \*: tab2vr works out by itself how to show and control these. They were played through their first minutes with controllers only, with an emulated headset. Their buttons are in [Games that are not on the list](#games-that-are-not-on-the-list).
+24 of them have their own settings built in. The other 57 are marked with \*: tab2vr works out by itself how to show and control these. They were played through their first minutes with controllers only, with an emulated headset. Their buttons are in [Games that are not on the list](#games-that-are-not-on-the-list).
 
 The pictures were not taken in VR. They belong to the authors of the sites: some are their own promotional pictures, the others are screenshots. The pictures of [Tailfin](https://github.com/felixpy/tailfin) (© Felix Yang) and [The Golden Line](https://github.com/StarKnightt/golden-line) (© Prasenjit (StarKnightt)) come from their repositories, under the MIT license. If you are an author and want a picture changed or removed, open an [issue](https://github.com/neokrasav4ik/tab2vr/issues).
 
