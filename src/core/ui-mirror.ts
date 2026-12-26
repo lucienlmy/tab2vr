@@ -164,7 +164,7 @@ export class UiMirror {
     // A pause begins or ends with it. On the window: who listens on the document is taken for the page, see PointerLock.cares.
     win.addEventListener('pointerlockchange', () => {
       if (this.timer === null) return;
-      if (win.document.pointerLockElement && this.state === 'menu') this.dropReading();
+      if (win.document.pointerLockElement) this.leaveMenu();
       this.hurry();
     }, true);
     win.document.addEventListener('mouseover', (e) => { if (e.isTrusted) this.outside = false; }, true);
@@ -230,13 +230,18 @@ export class UiMirror {
   /** The player has pressed something that a menu comes or goes with, and waits for it. */
   hurry(): void { this.pace.hurry(this.now()); this.refreshSoon(); }
 
-  /** The game goes on: a reading that has begun before that still sees the menu, and to finish it would keep the menu up for that long. */
-  private dropReading(): void {
-    if (!this.going) return;
+  /**
+   * The game has caught the mouse, and with that no page is taken for a menu, see guess: ours goes at once, not after a reading of the page, which takes a
+   * second when there are few frames. A reading that has begun before still has the menu's words, and is dropped.
+   */
+  private leaveMenu(): void {
+    if (this.state !== 'menu' || !this.guess || this.page.menus || this.canvases.sheet || this.pointing || this.panel.settingsRect) return;
     if (this.step !== null) this.win.clearTimeout(this.step);
-    this.going = this.step = this.counting = null;
-    this.again = false;
-    this.drawn &&= 'dropped'; // it may have drawn a part: the next one draws all
+    this.going = this.step = this.counting = this.live = null;
+    this.again = this.menu = false;
+    this.state = 'empty';
+    this.drawn = '';
+    this.screen?.wipe();
   }
 
   /** The screen returns to where the player looks. */

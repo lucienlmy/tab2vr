@@ -125,6 +125,9 @@ export abstract class FlatScreen<T extends Tile = Tile> {
     }
   }
 
+  /** Nothing is on it any more, not even for the frames that the next picture takes to be drawn part by part. */
+  wipe(): void { for (const t of this.tiles) { t.key = ''; t.waiting = false; this.clear(t); } }
+
   /** Nothing on the pixels around the whole picture: it ends softly there, whatever buffer it is drawn to. */
   private soften({ ctx, part: { x, y, w, h } }: T): void {
     const { width, height } = this.pixels;

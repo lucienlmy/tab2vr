@@ -323,32 +323,21 @@ test('a large heading over the button that has the keys is a menu, small words o
   expect(await errors(page)).toEqual([]);
 });
 
-test('the menu goes with the first reading after the game has caught the mouse, not with the one that had begun before', async ({ page }) => {
+test('the menu goes as soon as the game has caught the mouse, not after a reading of the page, and the HUD comes after it without the menu', async ({ page }) => {
   await open(page, 'ui=none');
   await enterVrByKey(page);
   await page.evaluate(() => {
-    document.body.insertAdjacentHTML('beforeend', `<div id="pause" style="position:fixed;inset:0;z-index:1000;background:#000c;color:#fff;font-size:8px">${Array.from({ length: 500 }, (_, i) => `<span style="display:inline-block;width:40px">w${i}</span>`).join('')}<button style="width:300px;height:60px">Resume</button></div>`);
+    document.body.insertAdjacentHTML('beforeend', `<p id="score" style="position:fixed;left:20px;top:20px;color:#fff">Score 7</p><div id="pause" style="position:fixed;inset:0;z-index:1000;background:#000c;color:#fff;font-size:8px">${Array.from({ length: 500 }, (_, i) => `<span style="display:inline-block;width:40px">w${i}</span>`).join('')}<button style="width:300px;height:60px">Resume</button></div>`);
   });
-  for (let i = 0; i < 6; i++) {
-    await expect.poll(() => screen(page)).toMatchObject({ state: 'menu' });
-    const readings = await page.evaluate(async (wait) => {
-      const ui = (globalThis as any).__tab2vr.ui, frame = () => new Promise((r) => requestAnimationFrame(r)), pause = document.getElementById('pause')!;
-      while (!ui.going) await frame(); // one is under way
-      await new Promise((r) => setTimeout(r, wait));
-      const caught = new Promise((r) => document.addEventListener('pointerlockchange', r, { once: true }));
-      await document.querySelector<HTMLElement>('canvas[data-engine]')!.requestPointerLock();
-      await caught;
-      pause.style.display = 'none';
-      const before = ui.looks, t0 = performance.now();
-      while (ui.state === 'menu' && performance.now() - t0 < 8000) await new Promise((r) => setTimeout(r, 2));
-      const n = ui.looks - before;
-      document.exitPointerLock();
-      pause.style.display = '';
-      return n;
-    }, i * 3);
-    expect(readings).toBeLessThanOrEqual(1);
-    await page.waitForTimeout(1500); // the browser lets a page catch the mouse again only then
-  }
+  await expect.poll(() => screen(page)).toMatchObject({ state: 'menu' });
+  const caught = await page.evaluate(async () => {
+    const { ui } = (globalThis as any).__tab2vr, before = [ui.state, !!ui.visible, ui.menu];
+    const change = new Promise((r) => document.addEventListener('pointerlockchange', () => { document.getElementById('pause')!.remove(); r([ui.state, !!ui.visible, ui.menu]); }, { once: true }));
+    await document.querySelector<HTMLElement>('canvas[data-engine]')!.requestPointerLock();
+    return [before, await change];
+  });
+  expect(caught).toEqual([['menu', true, true], ['empty', false, false]]);
+  await expect.poll(() => screen(page)).toMatchObject({ state: 'hud', texts: 1 });
   expect(await errors(page)).toEqual([]);
 });
 
