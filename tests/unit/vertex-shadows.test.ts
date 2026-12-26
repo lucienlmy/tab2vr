@@ -24,3 +24,18 @@ test('only vertex shaders are changed', () => {
   gl.shaderSource({ type: 3 } as never, source);
   expect(given).toEqual(['uniform sampler2DShadow s;float a=texture(s,p);', source]);
 });
+
+test('what a shader is gets noted when it is made: the graphics process is not asked, as its answer waits for everything drawn so far', () => {
+  const given: string[] = [];
+  let asked = 0;
+  const gl = {
+    texStorage2D() {}, SHADER_TYPE: 1, VERTEX_SHADER: 2, createShader: (type: number) => ({ type }),
+    getShaderParameter: (shader: { type: number }) => { asked++; return shader.type; }, shaderSource: (_: unknown, text: string) => { given.push(text); },
+  } as unknown as WebGL2RenderingContext;
+  keepVertexShadows(gl);
+  const source = 'uniform sampler2DShadow s;float a=textureLod(s,p,0.);';
+  gl.shaderSource(gl.createShader(2)!, source);
+  gl.shaderSource(gl.createShader(3)!, source);
+  expect(given).toEqual(['uniform sampler2DShadow s;float a=texture(s,p);', source]);
+  expect(asked).toBe(0);
+});

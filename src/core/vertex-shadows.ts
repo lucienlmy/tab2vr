@@ -43,10 +43,19 @@ const seen = new WeakSet<object>();
 export function keepVertexShadows(gl: RenderingContext | null): void {
   if (!gl || !('texStorage2D' in gl) || seen.has(gl)) return; // WebGL 1 has no such samplers
   seen.add(gl);
-  const g = gl as WebGL2RenderingContext, before = g.shaderSource;
+  const g = gl as WebGL2RenderingContext, { createShader, shaderSource: before } = g;
+  // The browser asks the graphics process what a shader is, and that answer waits for everything drawn so far. So it is noted when the shader is made.
+  const types = new WeakMap<WebGLShader, number>();
+  g.createShader = function (this: WebGL2RenderingContext, type) {
+    const shader = createShader.call(this, type);
+    if (shader) types.set(shader, type);
+    return shader;
+  };
   g.shaderSource = function (this: WebGL2RenderingContext, shader, source) {
     let text = source;
-    try { if (typeof source === 'string' && source.includes('sampler2DShadow') && this.getShaderParameter(shader, this.SHADER_TYPE) === this.VERTEX_SHADER) text = plainShadowReads(source); } catch { text = source; }
+    try {
+      if (typeof source === 'string' && source.includes('sampler2DShadow') && (types.get(shader) ?? this.getShaderParameter(shader, this.SHADER_TYPE)) === this.VERTEX_SHADER) text = plainShadowReads(source);
+    } catch { text = source; }
     return before.call(this, shader, text);
   };
 }
