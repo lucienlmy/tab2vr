@@ -17,6 +17,9 @@ struct Point { @builtin(position) at: vec4f, @location(0) uv: vec2f }
   return Point(vec4f(p, 0.0, 1.0), vec2f(p.x + 1.0, 1.0 - p.y) / 2.0);
 }
 @group(0) @binding(2) var<uniform> part: vec4f;
+struct Corners { at: array<vec4f, 4> }
+@group(0) @binding(3) var<uniform> corners: Corners;
+@vertex fn hung(@builtin(vertex_index) i: u32) -> Point { return Point(corners.at[i], vec2f(f32(i >> 1u), f32(i & 1u))); }
 @fragment fn show(p: Point) -> @location(0) vec4f { return textureSampleLevel(picture, soft, part.xy + p.uv * part.zw, 0.0); }`;
 
 /** Left, top, width and height of the part of a picture that is shown, each from 0 to 1. */
@@ -38,6 +41,7 @@ export class GpuCanvas {
   private canvas: WebGLRenderTarget | null = null;
   private pipeline: { format: GPUTextureFormat; show: GPURenderPipeline } | null = null;
   private sampler: GPUSampler | null = null;
+  private hang: { show: GPURenderPipeline; buffers: GPUBuffer[] } | null = null;
   private source: { texture: GPUTexture; groups: Map<string, GPUBindGroup> } | null = null;
   private readonly parts = new Map<string, GPUBuffer>();
 
@@ -66,16 +70,26 @@ export class GpuCanvas {
     try { paint(); } finally { if (own) Object.defineProperty(backend, 'draw', own); else delete (backend as Partial<Backend>).draw; }
   }
 
-  /** `paint` draws the whole picture, `width` x `height`; it, or a part of it, then fills layer `i` of `screen`. */
-  draw(screen: WebGLRenderTarget, i: number, width: number, height: number, paint: () => void, part: Part = WHOLE): void {
+  /** `paint` draws the whole picture, `width` x `height`; it, or a part of it, then fills layer `i` of `screen`. With `corners` it hangs there, and all around it is dark. */
+  draw(screen: WebGLRenderTarget, i: number, width: number, height: number, paint: (canvas: WebGLRenderTarget) => void, part: Part = WHOLE, corners: readonly number[] | null = null): void {
     const { renderer: r, backend } = this, canvas = this.fit(screen, width, height);
     r.setRenderTarget(canvas);
-    try { paint(); } finally { r.setRenderTarget(screen, i); }
+    try { paint(canvas); } finally { r.setRenderTarget(screen, i); }
     const from = backend.get(canvas.texture).texture, to = backend.get(screen.texture).texture;
     if (!from || !to) return;
     const { device } = backend, encoder = device.createCommandEncoder();
     const view = to.createView({ dimension: '2d', baseArrayLayer: i, arrayLayerCount: 1, baseMipLevel: 0, mipLevelCount: 1 });
     const pass = encoder.beginRenderPass({ colorAttachments: [{ view, loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 1] }] });
+    if (corners) {
+      const hang = this.hang ??= this.hanging(device, to.format), buffer = hang.buffers[i] ??= device.createBuffer({ size: 64, usage: 0x40 | 0x8 });
+      device.queue.writeBuffer(buffer, 0, new Float32Array(corners));
+      pass.setPipeline(hang.show);
+      pass.setBindGroup(0, device.createBindGroup({ layout: hang.show.getBindGroupLayout(0), entries: [{ binding: 0, resource: from.createView() }, { binding: 1, resource: this.sampler! }, { binding: 2, resource: { buffer: this.whole(device) } }, { binding: 3, resource: { buffer } }] }));
+      pass.draw(4);
+      pass.end();
+      device.queue.submit([encoder.finish()]);
+      return;
+    }
     const show = this.prepare(device, to.format);
     pass.setPipeline(show);
     pass.setBindGroup(0, this.groupOf(device, show, from, part));
@@ -84,7 +98,25 @@ export class GpuCanvas {
     device.queue.submit([encoder.finish()]);
   }
 
+  private hanging(device: GPUDevice, format: GPUTextureFormat): NonNullable<GpuCanvas['hang']> {
+    const module = device.createShaderModule({ code: CODE });
+    this.sampler ??= device.createSampler({ magFilter: 'linear', minFilter: 'linear' });
+    return { buffers: [], show: device.createRenderPipeline({ layout: 'auto', vertex: { module, entryPoint: 'hung' }, fragment: { module, entryPoint: 'show', targets: [{ format }] }, primitive: { topology: 'triangle-strip' } }) };
+  }
+
+  private whole(device: GPUDevice): GPUBuffer {
+    const key = WHOLE.join();
+    let buffer = this.parts.get(key);
+    if (!buffer) {
+      this.parts.set(key, buffer = device.createBuffer({ size: 16, usage: 0x40 | 0x8 }));
+      device.queue.writeBuffer(buffer, 0, new Float32Array(WHOLE));
+    }
+    return buffer;
+  }
+
   dispose(): void {
+    for (const b of this.hang?.buffers ?? []) b.destroy();
+    this.hang = null;
     this.canvas?.dispose();
     for (const b of this.parts.values()) b.destroy();
     this.parts.clear();

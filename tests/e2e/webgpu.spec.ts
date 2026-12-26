@@ -507,6 +507,26 @@ for (const [how, query] of [['', ''], [', shown one frame later', '&pairs'], [',
   expect(errors).toEqual([]);
 });
 
+test('a world that the page draws with a flat camera, over a deep one: a window, with the player in it', async ({ page }, info) => {
+  const errors = await open(page, 'mode=window');
+  await expect.poll(async () => (await eyes(page, 'red')).left.count, { message: 'the page before VR', timeout: 20_000 }).toBeGreaterThan(100);
+  await enterVr(page);
+  await page.waitForTimeout(1500);
+  await info.attach('vr', { body: await page.screenshot(), contentType: 'image/png' });
+  const red = await eyes(page, 'red'), yellow = await eyes(page, 'yellow');
+  expect(Math.min(red.left.count, red.right.count, yellow.left.count, yellow.right.count)).toBeGreaterThan(100);
+  expect((red.left.x - red.right.x) - (yellow.left.x - yellow.right.x), 'the yellow box is far behind the red one').toBeGreaterThan(0.005);
+  await page.evaluate(() => { window.__xrDevice.position.set(0.4, 1.6, 0); });
+  await expect.poll(async () => (await eyes(page, 'red')).left.x, 'the head moves before the window').toBeLessThan(red.left.x - 0.03);
+  const r = await report(page);
+  expect(r.log.join('\n')).toContain('a window');
+  expect(r.log.filter((l) => /error/i.test(l))).toEqual([]);
+  await page.evaluate(() => window.__tab2vr.exit());
+  await expect.poll(() => page.evaluate(() => window.__tab2vr.presenting)).toBe(false);
+  await expect.poll(async () => (await eyes(page, 'red')).left.count, { message: 'the page after VR', timeout: 20_000 }).toBeGreaterThan(100);
+  expect(errors).toEqual([]);
+});
+
 for (const [mode, how] of [['steps', { frameSteps: true }], ['pipeline', { eyePipeline: true }]] as const) test(`sunlight that a page finds from its own camera falls on the same place for both eyes: ${mode}`, async ({ page }, info) => {
   const errors = await open(page, `mode=${mode}&sun`);
   await page.evaluate((how) => { (window.__tab2vr as { profile: unknown }).profile = { id: 'test', match: [], ...how }; }, how);

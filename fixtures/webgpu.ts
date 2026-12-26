@@ -1,5 +1,5 @@
 // Test scene on WebGPURenderer.
-//   ?mode=raf | animloop | pipeline | closed | r3f | ball | steps
+//   ?mode=raf | animloop | pipeline | closed | r3f | ball | steps | window
 //       pipeline: the page draws through a RenderPipeline with bloom; closed: the same, with a transparent sky,
 //       a camera on its own layer and a pipeline that hides its nodes in a function; r3f: like React Three Fiber,
 //       hands its loop to renderer.xr when a session starts, and keeps the usual one; ball: the pipeline draws a ball
@@ -262,6 +262,30 @@ if (mode === 'steps') {
     light.value = lights[turn]!.texture;
     if (!pairs) draw(finish, null);
     renderer.toneMapping = toneMapping;
+  };
+}
+if (mode === 'window') { // a drop of water: the player's red box with a flat camera, and through the water under it a yellow one, with another camera
+  const wide = 1600, high = 900, away = 1000, at = [440, -490] as const, deep = new THREE.Scene(), top = new THREE.Scene();
+  const thing = (color: number, size: number, x: number, z: number, to: THREE.Scene) => { const m = new THREE.Mesh(new THREE.BoxGeometry(size, size, size), new THREE.MeshBasicNodeMaterial({ color })); m.position.set(at[0] + x, at[1], z); to.add(m); };
+  const depth = new THREE.PerspectiveCamera(2 * THREE.MathUtils.radToDeg(Math.atan(high / 2 / away)), wide / high, 50, 9000), lens = new THREE.OrthographicCamera(-wide / 2, wide / 2, high / 2, -high / 2, 1, 20000);
+  depth.position.set(...at, away);
+  lens.position.set(...at, 2000);
+  deep.background = new THREE.Color(0x000040);
+  thing(0xa0a000, 500, 700, -2000, deep);
+  thing(0xa00000, 200, -250, 0, top);
+  for (let i = 0; i < 3; i++) thing(0x00a0a0, 40, 100 * i - 100, 0, top);
+  const seen = new THREE.RenderTarget(1, 1), water = new THREE.MeshBasicNodeMaterial({ depthWrite: false });
+  water.colorNode = texture(seen.texture, uv().sub(0.5).mul(1.02).add(0.5));
+  const layer = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), water);
+  layer.position.set(...at, -9000);
+  layer.scale.set(wide * 1.02, high * 1.02, 1);
+  top.add(layer);
+  steps = () => {
+    seen.setSize(Math.ceil(renderer.domElement.width / 2), Math.ceil(renderer.domElement.height / 2));
+    renderer.setRenderTarget(seen);
+    renderer.render(deep, depth);
+    renderer.setRenderTarget(null);
+    renderer.render(top, lens);
   };
 }
 if (mode === 'closed') {

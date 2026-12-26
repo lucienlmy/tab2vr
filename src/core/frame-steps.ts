@@ -5,6 +5,7 @@ import type { Matrix4, Vector4 } from 'three';
 import { BlurWidth, type Drawing } from './blur-width';
 import { Left, shared, unround, withAreaLimit, withoutLimits, type Detail } from './detail';
 import type { Eye } from './eye-pipeline';
+import type { Corners, FlatWorld } from './flat-world';
 import { holdMatrices, withSize } from './eye-pipeline';
 import { GpuCanvas, partOf, type Part } from './gpu-canvas';
 import { evenLens, boxesOf, withBox, withWindow, standsWith } from './eye-frames';
@@ -45,6 +46,8 @@ interface Step {
   aware?: boolean;
   writes: PageTexture[];
   toScreen: boolean;
+  /** The world of a page with a flat camera, see `FlatWorld`. */
+  flat?: boolean;
 }
 
 const STATE = ['toneMapping', 'toneMappingExposure', 'outputColorSpace', 'autoClear', 'autoClearColor', 'autoClearDepth', 'autoClearStencil'] as const;
@@ -162,6 +165,8 @@ export class FrameSteps {
   private readonly canvas: GpuCanvas;
   /** The page's own lens in this frame. */
   private lens = 1;
+  /** With a window: how the eye itself looks. */
+  private lensOfEye: Matrix4 | null = null;
 
   /** `place`: puts the rig where the page's camera is, and tells what the eyes see from there. */
   constructor(
@@ -170,6 +175,8 @@ export class FrameSteps {
     /** The page's own lens, see `HeadCamera.ownLens`. */
     private readonly ownLens: () => number,
     private readonly middle: LensMiddle,
+    /** The page draws its world with a flat camera: it is seen through a window. */
+    readonly window: FlatWorld | null = null,
   ) {
     this.numbers = new EyeNumbers(camera);
     this.numbers.pictures = () => this.sizes();
@@ -246,7 +253,7 @@ export class FrameSteps {
       withSize(this.renderer as never, this.width, this.height, () => {
         this.asOnScreen(target, ratio, () => { try { ran = page(); } finally { this.numbers.pause(); this.running = false; } });
         this.showAtOnce(last);
-        if (this.drew) { this.others(); this.seeEven(); }
+        if (this.drew) { this.others(); if (!this.window) this.seeEven(); }
       });
     } finally {
       if (this.drew) { this.skipped = 0; this.dark = false; this.steady++; } else { this.steps = last; this.steady = 0; }
@@ -276,6 +283,7 @@ export class FrameSteps {
   /** In the middle of the page's frame, for what goes straight to the headset. */
   toHeadset<T>(draw: () => T): T {
     if (!this.running) return draw();
+    if (this.window) return undefined as T; // what the page wipes is its own picture: it is wiped anyway
     this.gpu.setOutputRenderTarget(this.target);
     try { return draw(); } finally { this.gpu.setOutputRenderTarget(null); }
   }
@@ -322,6 +330,7 @@ export class FrameSteps {
       draw: () => { this.render.apply(r, args); }, by: state.quad?.material ?? object, object, camera: camera.isPerspectiveCamera ? camera : null, home: camera.isPerspectiveCamera ? camera.matrixWorld.elements.slice() : null, state, readings: [],
       writes: toScreen ? [] : texturesOf(target), toScreen,
     };
+    if (toScreen && this.window && args[1] as unknown === this.window.camera) step.flat = true;
     this.live(step);
     if (toScreen) this.drew = true;
     if (step.camera) {
@@ -391,7 +400,9 @@ export class FrameSteps {
     // Some set it in every frame: they are not told every time, or they would make their buffers anew all the time. Others set it once, and wait to be told.
     const now = this.win.performance.now();
     if (this.astray && now - this.corrected >= RETELL) { this.corrected = now; this.stale = true; }
-    const eye = [target.width, target.height].map((n, k) => Math.round(n * this.scale() * (this.even?.grow[k] ?? 1))) as [number, number], { scale = 1, free = false } = this.detail?.told ?? {};
+    if (this.window && !this.eyes.length) this.eyes = this.look();
+    const whole = (this.window && this.window.sizeIn(target.width, target.height, this.lensOfEye!)) ?? [target.width, target.height];
+    const eye = whole.map((n, k) => Math.round(n * this.scale() * (this.even?.grow[k] ?? 1))) as [number, number], { scale = 1, free = false } = this.detail?.told ?? {};
     const { size, share } = free && this.hasShare ? shared(scale, this.detail!.own) : { size: scale, share: 1 };
     const [width, height] = eye.map((n) => (free ? unround(n * size) : Math.round(n * size))) as [number, number], other = eye.some((n, i) => n !== this.eye[i]);
     if (!other && width === this.width && height === this.height && share === this.share && !this.stale) return;
@@ -444,6 +455,7 @@ export class FrameSteps {
 
   private look(what?: 'world' | 'again'): readonly Eye[] {
     const eyes = this.place(what), { even } = this;
+    if (this.window) { this.lensOfEye = eyes[0]!.projectionMatrix.clone(); return this.window.look(eyes); }
     if (!even) return eyes;
     even.parts = eyes.map((e) => partOf(e.projectionMatrix));
     return eyes.map((e) => ({ matrixWorld: e.matrixWorld, projectionMatrix: evenLens(e.projectionMatrix.clone(), e.projectionMatrix) }));
@@ -524,7 +536,7 @@ export class FrameSteps {
 
   /** For a finishing touch on the whole picture: drops, dark corners. Asked when its shader is about to run, and what it reads is known. */
   private shiftOf(i: number, step: Step): Shift | null {
-    if (step.aware || !step.readings) return null;
+    if (step.aware || !step.readings || this.window) return null;
     const { target } = step.state, { width, height } = target && !step.toScreen ? target : this.painted ?? this;
     // Pages that make a small picture and enlarge it at the end may put these on the small one.
     return width >= 256 && Math.abs(width * this.height - height * this.width) <= this.width + this.height + width + height ? shiftOfLens(this.eyes[i]!.projectionMatrix.elements, width, height) : null;
@@ -564,6 +576,8 @@ export class FrameSteps {
 
   private toScreen(i: number, draw: () => void, step?: Step): void {
     const r = this.renderer, target = this.target!, { depthBuffer } = target, previous = r.getRenderTarget();
+    const corners = this.window?.cornersOf(i);
+    if (corners && step) return this.throughWindow(i, step.flat ? () => { this.window!.through(i, draw); } : draw, corners);
     Object.assign(target, { samples: 0, depthBuffer: false }); // no samples until the end of the frame, as in EyePipeline
     r.setRenderTarget(target, i);
     // Only the first one: what follows lies over the picture that is in the eye by then.
@@ -575,6 +589,26 @@ export class FrameSteps {
       if (own) canvas.draw(target, i, width, height, paint, part); else paint();
     } finally {
       target.depthBuffer = depthBuffer;
+      r.setRenderTarget(previous);
+    }
+  }
+
+  /** The page draws its whole picture as for its own canvas, with its colours and smooth edges; the eye sees it in the window. */
+  private throughWindow(i: number, draw: () => void, corners: Corners): void {
+    const { renderer: r, gpu, width, height } = this, previous = r.getRenderTarget(), { enabled } = r.xr, output = gpu.getOutputRenderTarget(), ratio = r.getPixelRatio(), was = [0, 0, 0, 0];
+    r.getViewport({ copy: ({ x, y, z, w }: Vector4) => { was.splice(0, 4, x, y, z, w); } } as never);
+    r.xr.enabled = false;
+    try {
+      this.canvas.draw(this.target!, i, width, height, (canvas) => {
+        r.setRenderTarget(null);
+        r.setViewport(0, 0, width / ratio, height / ratio);
+        gpu.setOutputRenderTarget(canvas);
+        draw();
+      }, undefined, corners);
+    } finally {
+      gpu.setOutputRenderTarget(output);
+      r.setViewport(...(was as [number, number, number, number]));
+      r.xr.enabled = enabled;
       r.setRenderTarget(previous);
     }
   }

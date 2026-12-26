@@ -15,6 +15,7 @@ import { FirstPose } from './first-pose';
 import { WayBack } from './way-back';
 import { NextPage, lentTo, type Lent } from './next-page';
 import { FreshStart } from './fresh-start';
+import { FlatWorld, openingOf } from './flat-world';
 import { FrameSteps } from './frame-steps';
 import { GameFrame } from './game-frame';
 import { Film, findUniform, needsFilm, type PageQuad } from './film';
@@ -87,6 +88,7 @@ import { CopyHabit, ScreenCopy, takesScreen } from './screen-copy';
 import { BetweenFrames } from './between-frames';
 import { ScreenReads, type Shown as OnScreen } from './screen-reads';
 import { threeRevision, type Mesh, type PerspectiveCamera, type Scene, type WebGLRenderer, type WebGLRenderTarget } from './three';
+import type { OrthographicCamera } from 'three';
 import { GRAPHICS_BACK, GRAPHICS_LOST, isOutOfMemory, OUT_OF_MEMORY } from './trouble';
 import { placeEyesInWorld } from './eye-places';
 import { lightsForLenses } from './gpu-lights';
@@ -128,6 +130,7 @@ const RECENT = 1000; // ms: a page that has drawn its scene this lately is still
 const ASLEEP_MS = 1000; // ms
 const ROOM_SHOWS = 1000; // ms: the headset takes another layer only with its next frame
 const WARM_AFTER = 1500; // ms: the first scene a page draws isn't always the one it stays with
+const WINDOW_AGE = 500; // ms since the page has drawn its flat world
 const PATCH_EVERY = 45; // frames between looks for new materials of the page
 
 type RenderFn = WebGLRenderer['render'];
@@ -186,6 +189,8 @@ interface View {
   sample: WebGLRenderTarget | null;
   /** it has shown a scene without depth, see `startAdvice` */
   flat: boolean;
+  /** WebGPU: its world as a flat camera shows it, over the one that `camera` sees, and when that was last drawn */
+  window: { scene: Scene; camera: OrthographicCamera; at: number } | null;
   /** WebGPU: the device is gone, and three.js can't draw until the page is loaded again */
   lost: boolean;
   /** WebGL: the page is done with it */
@@ -584,7 +589,7 @@ export class Tab2VR {
     const v: View = {
       renderer, gpu, render: renderer.render, setAnimationLoop: renderer.setAnimationLoop,
       pageLoop: (how === 'late' && gpu?.getAnimationLoop?.()) || null, still: null, finished: null, xrLoop: null, selector: new SceneSelector(), plain: new WeakSet(), cameras: new CameraSelector(), reflections: new WeakSet(), camera: null,
-      canvasWidth: renderer.domElement.width, shape: 1, warmedUp: null, buffered: false, inside: false, copied: false, chain: gpu || !this.picksPicture ? null : new ViewChain(), finish: gpu ? null : new PageFinish(this.win, renderer.domElement), warm: false, sample: null, flat: false, drawnAt: -Infinity, foundAt: 0, depth: 0, scenes: 0, toScreen: false, device: null, lost: false, dropped: false, adapting: false, graphics: new Graphics(renderer),
+      canvasWidth: renderer.domElement.width, shape: 1, warmedUp: null, buffered: false, inside: false, copied: false, chain: gpu || !this.picksPicture ? null : new ViewChain(), finish: gpu ? null : new PageFinish(this.win, renderer.domElement), warm: false, sample: null, flat: false, window: null, drawnAt: -Infinity, foundAt: 0, depth: 0, scenes: 0, toScreen: false, device: null, lost: false, dropped: false, adapting: false, graphics: new Graphics(renderer),
     };
     this.views.push(v);
     this.log.info('renderer #' + ++this.found + ' found (' + how + '), ' + (gpu ? 'WebGPU, ' : '') + 'three r' + threeRevision(this.win));
@@ -709,6 +714,7 @@ export class Tab2VR {
     };
     if (v.gpu && !inVr && info.toScreen && !info.isPerspective && v.depth === 1) v.finished = { args, colours: { toneMapping: r.toneMapping, outputColorSpace: r.outputColorSpace } }; // a pipeline does the colours itself, and tells the renderer to leave them
     if (info.isScene && !info.isPerspective && info.toScreen && !v.flat && !v.camera && scene.children.length > 2) v.flat = true;
+    if (v.gpu && info.isScene && info.toScreen && v.depth === 1) this.seeWindow(v, scene, camera);
     // What the player holds must not take over from the world, however long the world takes to load.
     const held = !!this.profile?.handCamera && !!v.camera && info.isPerspective && (inVr && this.eyeFrames ? this.eyeFrames.holds(camera) : standsWith(camera, v.camera) && !cutsAway(camera));
     // The world once more in a single material: normals or depth for the page's own shaders (ambient occlusion), not a picture for the player.
@@ -1127,7 +1133,7 @@ export class Tab2VR {
     if (!v.gpu) await entry.wait(this.adapt(v), limits.connect, `the graphics card was not ready in ${limits.connect / 1000} s`);
     if (this.picksPicture) {
       this.finish = v.finish?.find() ?? null;
-      this.choose(choosePicture({ gpu: !!v.gpu, buffered: v.buffered, inside: v.inside, recolored: !!this.finish, apart: v.chain?.apart || v.chain?.layered, copied: v.copied }, this.settings.fullPicture, this.autoTrouble));
+      this.choose(choosePicture({ gpu: !!v.gpu, buffered: v.buffered, inside: v.inside, window: this.windowed(v), recolored: !!this.finish, apart: v.chain?.apart || v.chain?.layered, copied: v.copied }, this.settings.fullPicture, this.autoTrouble));
       this.autoWatch = new AutoWatch();
       this.log.info(`picture: ${this.auto!.mode}, ${this.auto!.why}`);
     }
@@ -1161,16 +1167,9 @@ export class Tab2VR {
     v.graphics.apply(v.selector.main!, this.settings);
     if (v.gpu && this.profile?.eyePipeline) this.useEyePipeline(v, v.gpu);
     if (v.gpu && this.profile?.frameSteps) {
-      this.frameSteps = new FrameSteps(this.win, v.renderer, v.gpu, v.render, v.camera!, () => v.selector.main, (what) => {
-        this.recenterIfAsked();
-        // Some pages move their camera on in a frame that they skip. What they move with it, a handlebar or a weapon, is still where it was.
-        if (what !== 'again' || !this.rig!.stay()) this.followPage(v.camera!);
-        if (what === 'world') this.rig!.keep();
-        v.renderer.xr.updateCamera(this.rig!.eye);
-        return v.renderer.xr.getCamera().cameras;
-      }, () => this.settings.framebufferScale, () => this.ownLens(v.camera!), this.lensMiddle);
+      this.useFrameSteps(v, v.gpu);
     }
-    if (this.profile?.headCamera || this.frameSteps) this.followHead(v, v.camera!);
+    if (this.profile?.headCamera || (this.frameSteps && !this.frameSteps.window)) this.followHead(v, v.camera!);
     if (this.profile?.eyeFrames && !v.gpu) this.useEyeFrames(v, this.profile);
     this.controls?.begin();
     this.help?.readScripts();
@@ -1578,6 +1577,54 @@ export class Tab2VR {
     if (v.still) { this.eyePipeline.begin(v.still); v.still = null; }
   }
 
+  private useFrameSteps(v: View, gpu: GpuRenderer): void {
+    const camera = v.camera!, seen = this.windowed(v) ? v.window : null;
+    this.frameSteps = new FrameSteps(this.win, v.renderer, gpu, v.render, camera, () => v.selector.main, (what) => {
+      this.recenterIfAsked();
+      // Some pages move their camera on in a frame that they skip. What they move with it, a handlebar or a weapon, is still where it was.
+      if (what !== 'again' || !this.rig!.stay()) this.followPage(camera);
+      if (what === 'world') this.rig!.keep();
+      v.renderer.xr.updateCamera(this.rig!.eye);
+      return v.renderer.xr.getCamera().cameras;
+    }, () => this.settings.framebufferScale, () => this.ownLens(camera), this.lensMiddle, seen && new FlatWorld(seen.scene, seen.camera, camera, () => this.rig!.meter));
+  }
+
+  /** On its way to the screen, before the page's renderer has drawn it. */
+  private seeWindow(v: View, scene: Scene, camera: PerspectiveCamera | OrthographicCamera): void {
+    const now = this.win.performance.now();
+    if ((camera as PerspectiveCamera).isPerspectiveCamera) { if (scene === v.selector.main) v.window = null; return; }
+    if (!(camera as OrthographicCamera).isOrthographicCamera || !v.camera || scene.children.length <= 2 || now - v.drawnAt > WINDOW_AGE) return;
+    if (v.window?.camera === camera && v.window.scene === scene) { v.window.at = now; return; }
+    if (!camera.parent) camera.updateMatrixWorld();
+    if (openingOf(camera, v.camera)) v.window = { scene, camera: camera as OrthographicCamera, at: now };
+  }
+
+  private windowed(v: View): boolean { return !!v.window && !!v.camera && this.win.performance.now() - v.window.at < WINDOW_AGE; }
+
+  /** A game may open its window, or close it, in the middle of a session: from one of its levels to the next. */
+  private changeWindow(v: View, gpu: GpuRenderer): void {
+    if (this.eyePipeline || !this.auto || !v.camera) return;
+    const { frameSteps } = this, now = this.windowed(v), was = !!frameSteps?.window;
+    if (now === was && (!now || (frameSteps!.window!.scene === v.window!.scene && frameSteps!.window!.camera === v.window!.camera))) return;
+    // The page has only stopped for a while: a menu, a level that loads.
+    if (!now && this.win.performance.now() - v.drawnAt > WINDOW_AGE) return;
+    const next = choosePicture({ gpu: true, buffered: v.buffered, inside: v.inside, window: now }, this.settings.fullPicture, this.autoTrouble);
+    if (now && !next.profile) return;
+    this.frameSteps = null;
+    if (frameSteps) { this.attempt('frame steps', () => frameSteps.dispose()); this.win.setTimeout(() => frameSteps.leave()); }
+    this.attempt('head camera', () => this.headCamera?.dispose());
+    this.headCamera = null;
+    this.choose(next);
+    this.log.info(`picture: ${next.mode}, ${next.why}, seen after it had loaded`);
+    if (next.profile?.frameSteps) {
+      this.useFrameSteps(v, gpu);
+      if (!now) this.followHead(v, v.camera);
+      this.detail ??= this.newDetail();
+      this.frameSteps!.detail = this.detail;
+    }
+    this.autoWatch = new AutoWatch();
+  }
+
   private ownLens(camera: PerspectiveCamera): number { return this.headCamera?.ownLens(camera) ?? camera.projectionMatrix.elements[5]!; }
 
   /** VR has begun while the page was loading, and the way to draw it was chosen from its preparations. Between two frames. */
@@ -1599,7 +1646,7 @@ export class Tab2VR {
 
   /** Without a profile nobody has said what else the page does: a menu may be drawn otherwise than the game, and with another camera. */
   private adjustPicture(v: View): void {
-    if (this.picksPicture && v.gpu) this.changeToPipeline(v, v.gpu);
+    if (this.picksPicture && v.gpu) { this.changeToPipeline(v, v.gpu); this.changeWindow(v, v.gpu); }
     if (!this.picksPicture || v.gpu || !this.auto || !v.camera) return;
     if (!this.auto.profile && (v.buffered || v.chain?.apart || v.chain?.layered || v.copied)) {
       const next = choosePicture({ gpu: false, buffered: v.buffered, inside: v.inside, apart: v.chain?.apart || v.chain?.layered, copied: v.copied }, this.settings.fullPicture, this.autoTrouble);
