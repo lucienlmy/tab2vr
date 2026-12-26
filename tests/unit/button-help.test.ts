@@ -604,6 +604,21 @@ describe('a hint for a button that a headset lacks', () => {
     expect(w.labelOf('KeyR')).toBe('Back to the road');
     expect(w.actOf('KeyR')).toBe('respawn');
   });
+  it('a lone "B Feedback" is the key, also once the row that has a B has faded away; a hint that comes later is of the button', () => {
+    const hint = (k: string, does: string) => el('span', el('b', k), does), foot = [['RT', 'PUNCH'], ['LT', 'AIM'], ['RB', 'FIRE'], ['A', 'JUMP'], ['B', 'PUT AWAY']];
+    const row = el('div', ...foot.map(([k, does]) => hint(k!, does!))), key = el('div', hint('B', 'Feedback')), moment = el('div', hint('A', 'PICK UP'));
+    const p = new PadNames(), b = (button: number) => p.of(button, false, new KeyWords())?.text;
+    p.read(el('body', el('div', key, row)) as unknown as Element); p.readNow();
+    expect(b(1)).toBe('PUT AWAY');
+    row.off = true;
+    p.readNow();
+    expect(b(1)).toBe('PUT AWAY');
+    p.read(el('body', el('div', key, row, moment)) as unknown as Element); p.readNow();
+    expect([b(0), b(1)]).toEqual(['PICK UP', 'PUT AWAY']);
+    moment.off = true;
+    p.readNow();
+    expect(b(0)).toBe('JUMP');
+  });
   it('one sentence is enough; a key, an arrow and a menu are none', () => {
     const asked = (text: string) => { const p = pad(); p.read(el('body', el('div', el('p', text))) as unknown as Element); p.readNow(); return [...p.asked]; };
     expect(asked('Press D-pad up to call the crew')).toEqual([[12, { what: 'Call the crew', held: false }]]);
