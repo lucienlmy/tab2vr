@@ -646,6 +646,32 @@ if (shooter) {
     look.pitch -= e.movementY * 0.002;
   });
 }
+// `through`: the red box is in a world of its own, and is seen through a pane, in magenta. The page draws that world with a copy of its camera that sees more, and finds the place in the picture by how wide that one is.
+let lookThrough: (() => void) | null = null;
+if (params.has('through')) {
+  const box = new THREE.Mesh(red.geometry, new THREE.MeshBasicMaterial({ color: 0xff0000 })), far = new THREE.Scene().add(box), wide = new THREE.PerspectiveCamera(), room = new THREE.WebGLRenderTarget(1024, 1024), opened = new THREE.Vector2(), size = new THREE.Vector2();
+  box.position.copy(red.position);
+  red.visible = false;
+  const pane = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 1.2), new THREE.ShaderMaterial({ uniforms: { beyond: { value: room.texture }, opened: { value: opened } },
+    vertexShader: 'varying vec3 at; void main() { at = (modelViewMatrix * vec4(position, 1.0)).xyz; gl_Position = projectionMatrix * vec4(at, 1.0); }',
+    fragmentShader: 'uniform sampler2D beyond; uniform vec2 opened; varying vec3 at; void main() { vec3 c = texture2D(beyond, at.xy * opened / -at.z * 0.5 + 0.5).rgb; gl_FragColor = vec4(c.r, 0.0, c.r > 0.4 ? 1.0 : 0.0, 1.0); }' }));
+  pane.position.set(0, 1.6, 2.2);
+  scene.add(pane);
+  lookThrough = () => {
+    camera.updateMatrixWorld(); // it is where the page wants it, and only then copied
+    wide.copy(camera);
+    wide.projectionMatrix.elements[0]! /= 1.4;
+    wide.projectionMatrix.elements[5]! /= 1.4;
+    wide.projectionMatrixInverse.copy(wide.projectionMatrix).invert();
+    opened.set(wide.projectionMatrix.elements[0]!, wide.projectionMatrix.elements[5]!);
+    renderer.getDrawingBufferSize(size);
+    if (room.width !== size.x || room.height !== size.y) room.setSize(size.x, size.y);
+    renderer.setRenderTarget(room);
+    renderer.render(far, wide);
+    renderer.setRenderTarget(null);
+  };
+}
+
 let wetAfter: (() => void) | null = null, wetRoom: (() => void) | null = null;
 // `wet`: a pane in front of the red box shows, in magenta, what the page has copied from the screen in the middle of drawing its world. As wide as the drawing buffer says. `wet=after`: copied when the world is finished, and drawn over it. `wet=buffer`: the same in a buffer of its own, which a last step brings to the screen.
 if (params.has('wet')) {
@@ -915,6 +941,7 @@ function frame(time = 0): void {
     renderer.setRenderTarget(null);
     return;
   }
+  lookThrough?.();
   if (wetRoom) wetRoom();
   else if (cabin) cabin.render();
   else if (engine) engine.render();

@@ -195,3 +195,26 @@ for (const three of ['three', 'three-r150']) {
     expect(errors).toEqual([]);
   });
 }
+
+test('a world behind a pane, drawn with a copy of the camera that sees more, is as large and in the same place as without the pane, for each eye', async ({ page }) => {
+  // The page finishes its picture itself: only the full picture has an eye for each of its cameras.
+  const full = () => page.evaluate(() => (window.__tab2vr.report() as { picture: { mode: string } }).picture.mode);
+  const errors = await open(page, '/?mode=composer&hud=off');
+  await enterVr(page);
+  await expect.poll(async () => { const e = await eyes(page, 'red'); return Math.min(e.left.count, e.right.count); }, 'the box itself').toBeGreaterThan(100);
+  const bare = await eyes(page, 'red');
+  expect(await full()).toBe('full');
+  await page.goto('/?mode=composer&hud=off&through');
+  await expect.poll(() => frames(page)).toBeGreaterThan(5);
+  await enterVr(page);
+  await expect.poll(async () => { const e = await eyes(page, 'magenta'); return Math.min(e.left.count, e.right.count); }, 'the box behind the pane').toBeGreaterThan(100);
+  const seen = await eyes(page, 'magenta');
+  expect(await full()).toBe('full');
+  for (const eye of ['left', 'right'] as const) {
+    expect(Math.abs(seen[eye].x - bare[eye].x), eye + ' eye: to the side').toBeLessThan(0.02);
+    expect(Math.abs(seen[eye].y - bare[eye].y), eye + ' eye: up or down').toBeLessThan(0.03);
+    expect(seen[eye].count / bare[eye].count, eye + ' eye: as large').toBeGreaterThan(0.85);
+    expect(seen[eye].count / bare[eye].count, eye + ' eye: as large').toBeLessThan(1.15);
+  }
+  expect(errors).toEqual([]);
+});
