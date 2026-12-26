@@ -642,6 +642,22 @@ test('a health bar whose colour has a shine over it is full in VR too (Cindergla
   await expect.poll(fills).toEqual([[90, 'rgba(59, 155, 115, 1)']]);
 });
 
+test('marks on a panel that is made of a picture are seen in VR: the picture lies under them (The Ninth Bell)', async ({ page }) => {
+  await open(page, 'mode=composer');
+  await page.evaluate(() => {
+    const wood = Object.assign(document.createElement('canvas'), { width: 64, height: 64 }), c = wood.getContext('2d')!;
+    c.fillStyle = 'rgba(120,70,30,.3)';
+    c.fillRect(0, 0, 64, 64);
+    document.body.insertAdjacentHTML('beforeend', `<div id="panel" style="position:fixed;left:480px;top:200px;width:300px;height:300px;color:#fff;background:url(${wood.toDataURL()}),linear-gradient(#6a3419,#4c230f)">Shells`
+      + '<i style="position:absolute;left:50px;top:50px;width:200px;height:200px;background:#0ff"></i></div><button style="position:fixed;left:360px;top:600px;width:200px;height:50px">Play</button>');
+  });
+  await enterVr(page);
+  await page.evaluate(() => { document.querySelector<HTMLElement>('canvas[data-engine]')!.style.pointerEvents = 'none'; }); // on top only for the screenshot
+  const pictures = () => page.evaluate(() => (window.__tab2vr as unknown as { ui: { last: { pictures?: Array<{ w: number }> } | null } }).ui.last?.pictures?.filter((p) => p.w === 300).length ?? 0);
+  await expect.poll(pictures, { timeout: 10_000 }).toBe(1);
+  await expect.poll(async () => { const { left, right } = await eyes(page, 'cyan'); return Math.min(left.count, right.count); }).toBeGreaterThan(1000);
+});
+
 test('a gradient over the whole window is a pane where a menu stands on its dense side, and nothing without the menu', async ({ page }) => {
   await open(page, 'mode=composer');
   await page.evaluate(() => { document.body.insertAdjacentHTML('beforeend', '<div style="position:fixed;inset:0;background:linear-gradient(270deg, rgba(6,17,29,.98), rgba(9,23,35,.8) 400px, rgba(7,21,35,.1) 80%)"></div>'

@@ -104,3 +104,18 @@ it('a canvas in a button, a map to press, is painted over the colour of the butt
   expect(order(true)).toEqual(['fill', 'drawImage']);
   expect(order()).toEqual(['drawImage', 'fill']);
 });
+
+it('what lies on a panel made of a picture is painted over the picture, and the panel over what is around it (The Ninth Bell)', () => {
+  const order = (ground: boolean, more: Box[] = []) => {
+    const done: string[] = [], ctx = new Proxy({ fillStyle: '' } as Record<string, unknown>, {
+      get: (o, k: string) => k === 'fill' || k === 'fillRect' ? () => { done.push(String(o.fillStyle)); } : k === 'drawImage' ? () => { done.push('wood'); } : o[k] ?? (() => {}),
+    }) as unknown as CanvasRenderingContext2D;
+    const plate = (x: number, w: number, color: string) => ({ kind: 'plate', x, y: x, w, h: w, color }) as Box;
+    const wood = { x: 10, y: 10, w: 60, h: 60, src: 'a', back: '#432', canvas: {} as HTMLImageElement, ...(ground && { ground }) };
+    drawPageUi(ctx, { x: 0, y: 0, w: 100, h: 100 }, { state: 'hud', items: [], boxes: [plate(0, 90, '#111'), plate(10, 60, '#321'), plate(20, 10, '#f00'), ...more], pictures: [wood] }, '', 'none', { width: 100, height: 100 });
+    return done;
+  };
+  expect(order(true)).toEqual(['#111', '#321', '#432', 'wood', '#f00']);
+  expect(order(false), 'an icon').toEqual(['#111', '#321', '#f00', '#432', 'wood']);
+  expect(order(true, [{ kind: 'button', x: 5, y: 5, w: 70, h: 70, color: '#00f' } as Box]), 'the face of a button').toEqual(['#111', '#321', '#f00', '#00f', '#432', 'wood']);
+});

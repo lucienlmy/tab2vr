@@ -622,7 +622,7 @@ function quiet(color: string): string | null {
 export type ScreenState = 'menu' | 'hud' | 'empty';
 /** `clip`: the part of it that shows, when it doesn't fit its scrolling container. `src`: of an image, which looks the same until that changes.
  * `hole`: a square in the middle of a canvas that is left out, a fraction of its height. */
-export interface Picture extends Rect { canvas: HTMLCanvasElement | HTMLImageElement; clip?: Rect; src?: string; hole?: number; /** a canvas that is the face of a button (a map to press, a card with a car): the colour of the button goes behind it */ face?: true; /** parts of the page where it is not shown */ without?: Rect[]; /** the part of the image that shows, its own pixels */ from?: Rect; /** its corners, px */ round?: number; /** a canvas that has been looked at: another number, another picture */ version?: number; /** a colour over it */ shade?: string; /** the colour under it, and how the page mixes the two */ tint?: Art['tint']; /** a background: under everything else */ behind?: boolean; /** the only colour of an icon */ ink?: string; /** the page's colour behind it */ back?: string; /** how much of it the page lets show, if not all */ opacity?: number }
+export interface Picture extends Rect { canvas: HTMLCanvasElement | HTMLImageElement; clip?: Rect; src?: string; hole?: number; /** a canvas that is the face of a button (a map to press, a card with a car): the colour of the button goes behind it */ face?: true; /** what a panel is made of (wood, paper): everything on the panel goes over it */ ground?: true; /** parts of the page where it is not shown */ without?: Rect[]; /** the part of the image that shows, its own pixels */ from?: Rect; /** its corners, px */ round?: number; /** a canvas that has been looked at: another number, another picture */ version?: number; /** a colour over it */ shade?: string; /** the colour under it, and how the page mixes the two */ tint?: Art['tint']; /** a background: under everything else */ behind?: boolean; /** the only colour of an icon */ ink?: string; /** the page's colour behind it */ back?: string; /** how much of it the page lets show, if not all */ opacity?: number }
 export interface Content { state: ScreenState; items: TextItem[]; boxes: Box[]; pictures?: Picture[]; drawings?: Drawing[]; /** under everything else */ wide?: Wide[] }
 
 const VIEW_PAD = 12;
@@ -739,8 +739,8 @@ function pictureOf(el: HTMLElement, doc: Document, clips: Clips, hole?: number, 
   if (!el.checkVisibility({ visibilityProperty: true, opacityProperty: true })) return [];
   const box = el.getBoundingClientRect();
   if (el.localName !== 'canvas') {
-    const found = el.localName === 'img' ? imageOf(el as HTMLImageElement, doc) : art?.of(el);
-    return found && box.width && box.height ? clipped(el, { ...found, ...placeOf(box), ...rounded(el, box) }, clips) : [];
+    const found = el.localName === 'img' ? imageOf(el as HTMLImageElement, doc) : art?.of(el), ground = !/^(img|svg)$/.test(el.localName) && !!el.childElementCount;
+    return found && box.width && box.height ? clipped(el, { ...found, ...placeOf(box), ...rounded(el, box), ...(ground && { ground }) }, clips) : [];
   }
   const canvas = el as HTMLCanvasElement;
   if (!canvas.width || !canvas.height) return [];
@@ -1252,7 +1252,7 @@ export function drawPageUi(
   const inside = (i: Rect, b: Rect) => i.x >= b.x - 2 && i.y >= b.y - 2 && i.x + i.w <= b.x + b.w + 2 && i.y + i.h <= b.y + b.h + 2;
   const buttons = content.boxes.filter((b) => b.kind === 'button'), onButton = (d: Rect) => buttons.some((b) => inside(d, b)); // its icon: the colour of the button goes behind it
   const lighter = new Map<Rect, string>();
-  const plates = content.boxes.filter((b) => b.kind === 'plate' && !b.cut), front = content.pictures?.filter((p) => !p.behind);
+  const plates = content.boxes.filter((b) => b.kind === 'plate' && !b.cut), grounds = content.pictures?.filter((p) => p.ground && !p.behind && !onButton(p)) ?? [], front = content.pictures?.filter((p) => !p.behind && !grounds.includes(p));
   toPicture();
   ctx.globalAlpha = 1;
   ctx.clearRect(0, 0, width, height);
@@ -1268,28 +1268,36 @@ export function drawPageUi(
       if (b.color) { ctx.fillStyle = b.color; ctx.fill(); }
       if (b.edge) { ctx.strokeStyle = b.edge; ctx.lineWidth = 2 * s; ctx.stroke(); }
     });
+    const onPlate = (i: Rect) => content.drawings?.some((d) => d.solid?.some((b) => inside(i, b))) || plates.some((b) => alphaOf(b.color ?? 'transparent') > 0.6 && inside(i, b)) || content.wide?.some((b) => b.thick > 0.6 && inside(i, b));
+    // A backing behind each text, like subtitles. One big backing would turn a HUD in the corners into a grey window.
+    const texts = [...content.boxes.filter((b) => b.kind === 'text'), ...content.items.filter((t) => !t.backed)], backed = new Set<Rect>();
+    const backing = (i: Box | TextItem) => {
+      if (backed.has(i) || onPlate(i)) return;
+      backed.add(i);
+      const grey = quiet(i.color ?? '');
+      if (grey) for (const t of 'text' in i ? [i] : content.items) if (t === i || (t.backed && inside(t, i))) lighter.set(t, grey);
+      ctx.fillStyle = !grey && isDark(i.color ?? '') ? LIGHT : 'rgba(0,0,0,0.55)';
+      shape(i.x * s - pad, i.y * s - pad / 2, i.w * s + pad * 2, i.h * s + pad, 12);
+      ctx.fill();
+    };
+    const ground = (p: Picture) => { for (const i of texts) if (inside(i, p)) backing(i); paint([p]); }; // the backing only shows where the picture lets it through
     content.wide?.forEach(lay);
     paint(content.pictures?.filter((p) => p.behind));
-    plates.forEach(lay);
+    const over = grounds.map((p) => plates.findLastIndex((b) => inside(p, b))); // the plate it lies on
+    for (let i = -1; i < plates.length; i++) {
+      if (i >= 0) lay(plates[i]!);
+      grounds.forEach((p, k) => { if (over[k] === i) ground(p); });
+    }
     for (const b of content.boxes) if (b.cut && b.color) paintCut(ctx, b, b.cut, b.color, s);
     paint(front?.filter((p) => !p.src && !p.face));
     if (content.drawings) paintDrawings(ctx, content.drawings.filter((d) => !onButton(d)), s);
-    const onPlate = (i: Rect) => content.drawings?.some((d) => d.solid?.some((b) => inside(i, b))) || plates.some((b) => alphaOf(b.color ?? 'transparent') > 0.6 && inside(i, b)) || content.wide?.some((b) => b.thick > 0.6 && inside(i, b));
     for (const p of content.pictures ?? []) { // a dark icon of a light tab can't be seen against a night
       if (!p.ink || p.clip || !isDark(p.ink) || onPlate(p)) continue;
       ctx.fillStyle = LIGHT;
       shape(p.x * s - pad / 2, p.y * s - pad / 2, p.w * s + pad, p.h * s + pad, 12);
       ctx.fill();
     }
-    // A backing behind each text, like subtitles. One big backing would turn a HUD in the corners into a grey window.
-    for (const i of [...content.boxes.filter((b) => b.kind === 'text'), ...content.items.filter((t) => !t.backed)]) {
-      if (onPlate(i)) continue;
-      const grey = quiet(i.color ?? '');
-      if (grey) for (const t of 'text' in i ? [i] : content.items) if (t === i || (t.backed && inside(t, i))) lighter.set(t, grey);
-      ctx.fillStyle = !grey && isDark(i.color ?? '') ? LIGHT : 'rgba(0,0,0,0.55)';
-      shape(i.x * s - pad, i.y * s - pad / 2, i.w * s + pad * 2, i.h * s + pad, 12);
-      ctx.fill();
-    }
+    texts.forEach(backing);
   }
   toView();
   const order: Box['kind'][] = ['button', 'bar', 'range', 'selected', 'check'];
