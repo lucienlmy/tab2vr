@@ -507,8 +507,8 @@ for (const [how, query] of [['', ''], [', shown one frame later', '&pairs'], [',
   expect(errors).toEqual([]);
 });
 
-test('a world that the page draws with a flat camera, over a deep one: a window, with the player in it', async ({ page }, info) => {
-  const errors = await open(page, 'mode=window');
+for (const [when, query] of [['', ''], [', before the player has moved', '&start']] as const) test(`a world that the page draws with a flat camera, over a deep one${when}: a window, with the player in it`, async ({ page }, info) => {
+  const errors = await open(page, 'mode=window' + query);
   await expect.poll(async () => (await eyes(page, 'red')).left.count, { message: 'the page before VR', timeout: 20_000 }).toBeGreaterThan(100);
   await enterVr(page);
   await page.waitForTimeout(1500);

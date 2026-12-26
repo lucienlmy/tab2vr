@@ -17,15 +17,18 @@ const LEVEL = 0.95; // a camera that looks down shows a floor, not a window
 const along = (m: ArrayLike<number>, axis: number, v: readonly number[]): number => m[axis * 4]! * v[0]! + m[axis * 4 + 1]! * v[1]! + m[axis * 4 + 2]! * v[2]!;
 const between = (a: ArrayLike<number>, b: ArrayLike<number>): number[] => [12, 13, 14].map((k) => a[k]! - b[k]!);
 
-/** Null: these two cameras do not show one world. Gauges have a flat camera too, but one that stays where it is. */
+/** Null: these two cameras do not show one world. Gauges have a flat camera too, but one that stays in the middle and sees another size than the world has. */
 export function openingOf(flat: { matrixWorld: Numbers; projectionMatrix: Numbers }, deep: { matrixWorld: Numbers; projectionMatrix: Numbers }): Opening | null {
   const a = flat.matrixWorld.elements, b = deep.matrixWorld.elements, p = flat.projectionMatrix.elements, q = deep.projectionMatrix.elements;
   for (const k of [0, 1, 2, 4, 5, 6, 8, 9, 10]) if (!(Math.abs(a[k]! - b[k]!) < 1e-3)) return null;
   if (b[5]! < LEVEL || q[11] !== -1 || p[15] !== 1 || [p[12]!, p[13]!, q[8]!, q[9]!].some((n) => Math.abs(n) > 1e-3)) return null;
   const width = 2 / p[0]!, height = 2 / p[5]!, off = between(a, b), at = [b[12]!, b[13]!, b[14]!];
   if (!(width > 0 && height > 0) || Math.abs((width / height) * (q[0]! / q[5]!) - 1) > 0.01) return null;
-  if (Math.hypot(along(b, 0, off), along(b, 1, off)) > height * 0.005 || Math.hypot(along(b, 0, at), along(b, 1, at)) < height * 1e-6) return null;
-  return { width, height, distance: (height * q[5]!) / 2 };
+  if (Math.hypot(along(b, 0, off), along(b, 1, off)) > height * 0.005) return null;
+  const distance = (height * q[5]!) / 2;
+  // A player who has not moved yet may stand in the very middle of the world: there both see just as much of the plane that the world is laid out on.
+  if (Math.hypot(along(b, 0, at), along(b, 1, at)) < height * 1e-6 && Math.abs(along(b, 2, at) / distance - 1) > 0.01) return null;
+  return { width, height, distance };
 }
 
 /** Where an eye is before the window, in units of the page: right, up, and how far from its plane. `meter`: units in a meter where `eye` was worked out. */

@@ -16,6 +16,7 @@
 //   ?ray                                with steps: the last one draws a ball over the red box, from the way the camera looks and how wide its lens is
 //   ?sheet                              with steps: one quad for all of them, which gets another material each time
 //   ?drop                               with steps: the page finishes its picture with a drop of light blue on the glass, right in the middle of its pixels
+//   ?start                              with window: the player has not moved yet, and stands in the middle of the world
 //   ?inner                              with steps: the world goes into the buffer that three.js itself has for the canvas, asked for in every frame
 //   ?tunes                              with steps: the page works its size out from its window, and does it again in the frame after `__tune = <pixels to a px>`, or at once on `__retune(<pixels to a px>)`
 //   ?pixels                             the last step of the pipeline, or of the steps, takes its picture pixel by pixel, as sharpening does
@@ -265,7 +266,7 @@ if (mode === 'steps') {
   };
 }
 if (mode === 'window') { // a drop of water: the player's red box with a flat camera, and through the water under it a yellow one, with another camera
-  const wide = 1600, high = 900, away = 1000, at = [440, -490] as const, deep = new THREE.Scene(), top = new THREE.Scene();
+  const wide = 1600, high = 900, away = 1000, at: readonly [number, number] = params.has('start') ? [0, 0] : [440, -490], deep = new THREE.Scene(), top = new THREE.Scene();
   const thing = (color: number, size: number, x: number, z: number, to: THREE.Scene) => { const m = new THREE.Mesh(new THREE.BoxGeometry(size, size, size), new THREE.MeshBasicNodeMaterial({ color })); m.position.set(at[0] + x, at[1], z); to.add(m); };
   const depth = new THREE.PerspectiveCamera(2 * THREE.MathUtils.radToDeg(Math.atan(high / 2 / away)), wide / high, 50, 9000), lens = new THREE.OrthographicCamera(-wide / 2, wide / 2, high / 2, -high / 2, 1, 20000);
   depth.position.set(...at, away);

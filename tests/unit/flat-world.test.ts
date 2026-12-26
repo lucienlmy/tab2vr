@@ -19,7 +19,11 @@ describe('a world drawn with a flat camera', () => {
     flat.position.x += 50;
     flat.updateMatrixWorld();
     expect(openingOf(flat, deep), 'another place').toBeNull();
+    const start = pair(0, 0);
+    expect(openingOf(start.flat, start.deep)?.distance, 'before the player has moved').toBeCloseTo(1000);
     const gauges = pair(0, 0);
+    gauges.deep.position.z = 12;
+    gauges.deep.updateMatrixWorld();
     expect(openingOf(gauges.flat, gauges.deep), 'gauges').toBeNull();
   });
   it('is seen by each eye through the same window', () => {
