@@ -142,6 +142,8 @@ const QUICKER = /^\W*(?:(?:go|move|swim|walk|fly) )?faster\W*$/i;
 const COVER = /^\W*hide\W*$/i, BODY = /^(?:Space|Control|Shift)/;
 /** The head of a column of a table: what stands below is no key, whatever its letter. */
 const OTHER_DEVICE = /^\W*(?:controller|gamepad|joystick|xbox|playstation|touch(?: ?screen)?|mobile|phone|геймпад|сенсор)\W*$/iu;
+/** "Gamepad: A jump · B roll · X interact": those letters are buttons, and the keys of the same letters do something else. Up to where the keyboard has its turn. */
+const OF_PAD = /^\W*(?:gamepad|controller|joystick|xbox|playstation|геймпад|контроллер|manette|mando|controle)(?!\p{L})[^:.;]{0,20}:\s.*?(?:(?:keyboard|keys|клавиатура)(?!\p{L})[^:.;]{0,20}:\s|$)/iu;
 const NEAR = 24; // letters: what stands further on belongs to something else
 
 export function actOf(text: string): Act {
@@ -536,8 +538,8 @@ export class KeyWords {
 
   private text(raw: string, out: Array<Pair | Turns>, pressed: boolean, el: Element): Piece[] {
     // "Shift: boost &nbsp; C: brake": a wide gap ends what the first key does.
-    const plain = raw.replace(/(?:\s\u00a0|\u00a0\s)\s*(?=[^\s:]{1,10}(?: ?\/ ?[^\s:]{1,10})?: )/g, ' · ').replace(/\s+/g, ' ').trim(), text = HAN_ANY.test(plain) ? spaced(plain) : plain;
-    if (!text) return [];
+    const plain = raw.replace(/(?:\s\u00a0|\u00a0\s)\s*(?=[^\s:]{1,10}(?: ?\/ ?[^\s:]{1,10})?: )/g, ' · ').replace(/\s+/g, ' ').trim(), text = (HAN_ANY.test(plain) ? spaced(plain) : plain).replace(OF_PAD, '');
+    if (!text) return plain ? [null] : [];
     if (/^(?:or|или)$/i.test(text)) return []; // between two keys
     if (!this.dragLooks && !pressed) this.dragged(text);
     const only = KEYS_ONLY.exec(text);

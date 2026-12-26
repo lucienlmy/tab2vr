@@ -525,3 +525,11 @@ it('"X could not open the link" is about somebody of that name, not about a key'
   expect(read('<b><span>X</span> could not open the link.</b>').labelOf('KeyX')).toBeUndefined();
   expect(read('<b><span>X</span> Open the map</b>').labelOf('KeyX')).toBe('Open the map');
 });
+
+it('the buttons of a gamepad in a line of their own are no keys with the same letters', () => {
+  const keys = '<div><kbd>C</kbd><span>Roll</span></div><div><kbd>J / Click</kbd><span>Sword swing</span></div><div><kbd>E</kbd><span>Interact</span></div>';
+  const pad = 'Gamepad: A jump (twice: flip · thrice: pirouette, then hold A to fly) · B roll · X interact · Y sword · LB/RB camera · ↑ controls · ↓ hint · → map · Start pause';
+  const codes = (html: string) => read(html).words.map((w) => w.code).filter((c) => !c.startsWith('Mouse') && !c.startsWith('Button')).sort();
+  expect(codes(`<div>${keys}<p>${pad}</p></div>`)).toEqual(codes(`<div>${keys}</div>`));
+  expect(list('<p>Controller: A jump · B roll · X use. Keyboard: Space jump · C roll · E use</p>')).toEqual({ Space: 'jump', C: 'roll', E: 'use' });
+});
