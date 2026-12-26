@@ -1,5 +1,6 @@
 // What a page's menus look like besides their texts: icons, pictures in the background of elements, the plates under them.
 import type { Rect } from './page-ui';
+import { plainColors } from './plain-colors';
 
 const KEPT = 300; // pictures
 /** What the page's styles can say about a part of a drawing. The first ones go on to what is inside of it. */
@@ -11,7 +12,7 @@ const PARTS = 40; // that one drawing takes from elsewhere on the page
 /** Average colour of a CSS gradient, or null if this isn't one. */
 export function gradientColor(image: string): string | null {
   if (!/gradient\(/.test(image)) return null;
-  const sum = [0, 0, 0, 0], colors = [...image.matchAll(/rgba?\(([^)]+)\)/g)].map((m) => m[1]!.split(/[\s,/]+/).filter(Boolean).map(Number));
+  const sum = [0, 0, 0, 0], colors = [...plainColors(image).matchAll(/rgba?\(([^)]+)\)/g)].map((m) => m[1]!.split(/[\s,/]+/).filter(Boolean).map(Number));
   if (!colors.length) return null;
   for (const [r = 0, g = 0, b = 0, a = 1] of colors) [r * a, g * a, b * a, a].forEach((n, i) => { sum[i]! += n; });
   const alpha = sum[3]!;
@@ -30,7 +31,7 @@ const partsOf = (color: string): number[] => color.split(/[\s,/]+/).filter(Boole
 export function solidOf({ backgroundImage, backgroundSize, backgroundRepeat }: Pick<CSSStyleDeclaration, 'backgroundImage' | 'backgroundSize' | 'backgroundRepeat'>): string | null {
   if (!backgroundImage.includes('gradient(')) return null;
   const sizes = (backgroundSize || 'auto').split(','), repeats = (backgroundRepeat || 'repeat').split(',');
-  const layers = layersOf(backgroundImage).filter((_, i) => {
+  const layers = layersOf(plainColors(backgroundImage)).filter((_, i) => {
     const repeat = waysOf(repeats[i % repeats.length]!), size = sizes[i % sizes.length]!.trim().split(' ');
     return [0, 1].every((way) => (repeat[way] ?? repeat[0]) !== 'no-repeat' || /^(auto|cover|100%)$/.test(size[way] ?? (size[0] === 'cover' ? 'cover' : 'auto')));
   });
@@ -47,7 +48,7 @@ const DENSE = 0.6, THIN = 0.4, SIDE = [0.04, 0.6] as const; // opacity; share of
 
 /** A gradient from one side of its box that is dense there and fades towards the other: the dense part, and its colour. Null: nothing like that. */
 export function denseSide(image: string, w: number, h: number): { x: number; y: number; w: number; h: number; color: string } | null {
-  for (const layer of layersOf(image)) {
+  for (const layer of layersOf(plainColors(image))) {
     const m = /^linear-gradient\(\s*(?:(-?[\d.]+)deg\s*,|to (left|right|top|bottom)\s*,)?(.*)\)$/.exec(layer.trim());
     const turn = !m ? null : m[2] ? { top: 0, right: 90, bottom: 180, left: 270 }[m[2]]! : (((m[1] === undefined ? 180 : +m[1]) % 360) + 360) % 360;
     if (turn === null || turn % 90) continue;

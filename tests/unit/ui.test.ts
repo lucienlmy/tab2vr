@@ -286,6 +286,7 @@ describe('the black bars of a film', () => {
     ['two of different heights', [bar(0), bar(600, 120)], []],
     ['with a text on each of them', [bar(0), bar(644)], [skip, { ...skip, y: 20 }]],
     ['of a colour', [bar(0, 76, { color: 'rgb(40, 60, 90)' }), bar(644, 76, { color: 'rgb(40, 60, 90)' })], []],
+    ['white, in the words of today', [bar(0, 76, { color: 'oklch(1 0 0)' }), bar(644, 76, { color: 'oklch(1 0 0)' })], []],
     ['you can see through', [bar(0, 76, { color: 'rgba(0, 0, 0, 0.5)' }), bar(644, 76, { color: 'rgba(0, 0, 0, 0.5)' })], []],
     ['not as wide as the window', [bar(0, 76, { w: 900 }), bar(644, 76, { w: 900 })], []],
   ] as Array<[string, Layout['boxes'], TextItem[]]>)('%s: a part of the HUD', (_n, boxes, items) => {

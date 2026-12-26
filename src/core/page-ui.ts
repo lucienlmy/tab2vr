@@ -5,6 +5,7 @@ import type { Sight } from './freed-mouse';
 import { asksName } from './name-field';
 import { PageWalk } from './page-walk';
 import { denseSide, fillsOf, gradientColor, hasCut, inLetters, shownPart, solidOf, type Art, type Cut, type PageArt } from './page-art';
+import { plainColors } from './plain-colors';
 import { paintDrawings, withAlpha, type Drawing } from './page-drawings';
 import { usedOf } from './hud-extent';
 import { movedLabel } from './far-marks';
@@ -474,7 +475,7 @@ const GLASS = 'rgb(16,19,26)', FROST = 0.85;
 export function isWhole(cs: Pick<CSSStyleDeclaration, 'backgroundColor' | 'backgroundImage' | 'maskImage'>, smears = false): boolean {
   if (cs.maskImage && cs.maskImage !== 'none') return false;
   if (smears || alphaOf(cs.backgroundColor) >= FAINT) return true;
-  const stops = cs.backgroundImage.match(/rgba?\([^)]+\)|transparent/g) ?? [];
+  const stops = plainColors(cs.backgroundImage).match(/rgba?\([^)]+\)|transparent/g) ?? [];
   return stops.length > 0 && stops.every((c) => alphaOf(c) >= FAINT);
 }
 const FAINT = 0.3; // a thinner layer counts for nothing
@@ -543,7 +544,7 @@ export function cutOf(clipPath: string, w: number, h: number): number {
 const MOST = 0.7; // of its box: cut corners and slanted sides are still a button
 
 /** Nothing but a shadow that fades away, in a corner or along an edge: one colour all over would be a pane in front of the game. */
-const isShade = (el: Element, cs: CSSStyleDeclaration): boolean => !el.hasChildNodes() && alphaOf(cs.backgroundColor) <= 0.1 && /gradient\(.*rgba\([^)]*, 0\)/.test(cs.backgroundImage) && !solidOf(cs);
+const isShade = (el: Element, cs: CSSStyleDeclaration): boolean => !el.hasChildNodes() && alphaOf(cs.backgroundColor) <= 0.1 && /gradient\(.*rgba\([^)]*, 0\)/.test(plainColors(cs.backgroundImage)) && !solidOf(cs);
 
 /** A shape that is cut out can't have a border: pages lay a slightly smaller one of another colour over it, and what is left to see is an edge. */
 export function fillingOf(el: Element, cs: CSSStyleDeclaration, win: Pick<Window, 'getComputedStyle'>): string | null {
@@ -607,14 +608,14 @@ function roundOf(cs: CSSStyleDeclaration, el: Element, r: { width: number; heigh
 }
 
 function lightOf(color: string): number {
-  const m = /^rgba?\((\d+),\s*(\d+),\s*(\d+)/.exec(color);
+  const m = /^rgba?\((\d+),\s*(\d+),\s*(\d+)/.exec(plainColors(color));
   return m ? 0.3 * +m[1]! + 0.6 * +m[2]! + 0.1 * +m[3]! : 255;
 }
 /** A strong red is meant for a dark ground. */
-const isDark = (color: string): boolean => lightOf(color) < 90 && !/^rgba?\((?:1[5-9]|2\d)\d,/.test(color);
+const isDark = (color: string): boolean => lightOf(color) < 90 && !/^rgba?\((?:1[5-9]|2\d)\d,/.test(plainColors(color));
 /** Grey words straight on the game are meant to be hardly noticed. A light strip behind them would be the brightest thing in a night: they get a dark one like the others, and are a bit lighter. */
 function quiet(color: string): string | null {
-  const light = lightOf(color), [r = 0, g = 0, b = 0] = color.match(/\d+/g)?.map(Number) ?? [];
+  const light = lightOf(color), [r = 0, g = 0, b = 0] = plainColors(color).match(/\d+/g)?.map(Number) ?? [];
   if (light < 60 || light >= 90 || Math.max(r, g, b) - Math.min(r, g, b) > 40) return null;
   const k = 135 / light;
   return `rgb(${[r, g, b].map((c) => Math.min(255, Math.round(c * k))).join(',')})`;
@@ -1181,7 +1182,7 @@ export function chooseContent(l: Layout, o: { hud: boolean; settingsOpen: boolea
 
 const BAR = { least: 0.03, most: 0.25 }; // of the window's height
 
-const isBlack = (color: string): boolean => alphaOf(color) >= 0.85 && (color.match(/[\d.]+/g) ?? []).slice(0, 3).every((c) => +c <= 24);
+const isBlack = (color: string): boolean => alphaOf(color) >= 0.85 && (plainColors(color).match(/[\d.]+/g) ?? []).slice(0, 3).every((c) => +c <= 24);
 
 /** The two black bars that make a flat screen look like a film. In front of the world they would be two planks in the air. */
 export function withoutFilmBars(boxes: Box[], items: readonly TextItem[], { width, height }: { width: number; height: number }): Box[] {

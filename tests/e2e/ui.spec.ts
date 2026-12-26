@@ -688,3 +688,16 @@ test('a slider and a row of cards that hold the pointer follow the ray, and hold
   expect(await page.evaluate(() => String(Object.getOwnPropertyDescriptor(Element.prototype, 'hasPointerCapture')!.value))).toBe(native);
   expect(await errors(page)).toEqual([]);
 });
+
+test('a menu on a gradient of colours of today has its panel and the tint of its cards', async ({ page }) => {
+  await page.addInitScript(() => addEventListener('DOMContentLoaded', () => document.body.insertAdjacentHTML('beforeend', `<section style="position:fixed;inset:0;z-index:1000;text-align:center;
+    background:linear-gradient(in oklab, color-mix(in oklab, #101828 90%, transparent), oklch(0.2 0.04 265 / 0.9))"><button style="margin-top:300px;width:300px;height:60px;border:0;
+    background:linear-gradient(to right in oklab, oklch(0.627955 0.257683 29.2339), color-mix(in srgb, red 100%, blue 0%))">Play</button></section>`)));
+  await open(page, 'mode=game');
+  await enterVr(page);
+  const plates = () => page.evaluate(() => (window.__tab2vr as unknown as { ui: { last: { boxes: Array<{ own: boolean; w: number; h: number; color?: string }> } | null } }).ui.last?.boxes.filter((b) => !b.own).map((b) => [b.w, b.h, b.color]) ?? []);
+  await expect.poll(async () => (await plates()).some(([w, h, c]) => w === 300 && h === 60 && /^rgba?\(25[45], 0, 0/.test(String(c)))).toBe(true);
+  // What covers the window lies under everything else, in a list of its own.
+  const sheet = await page.evaluate(() => (window.__tab2vr as unknown as { ui: { last: { wide?: Array<{ w: number; h: number; color?: string }> } } }).ui.last.wide?.filter((b) => b.w > 1000 && b.h > 500).map((b) => b.color));
+  expect(sheet, 'the sheet').toEqual([expect.stringMatching(/^rgba\(1\d, 2\d, 4\d, 0\.9\)$/)]);
+});
