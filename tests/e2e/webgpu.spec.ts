@@ -549,6 +549,32 @@ for (const [when, query] of [['', ''], [', before the player has moved', '&start
   expect(errors).toEqual([]);
 });
 
+for (const [how, query] of [['its camera carries', ''], ['stand before its camera', '&still']] as const) test(`pictures of a menu that ${how}, laid out by the px of its words: they stay at them in VR`, async ({ page }, info) => {
+  const errors = await open(page, 'mode=cards&ui=menu' + query);
+  await expect.poll(async () => (await eyes(page, 'red')).left.count, { message: 'the page before VR', timeout: 20_000 }).toBeGreaterThan(100);
+  await enterVr(page);
+  /** How far the red picture is from being right under the cyan words, for the worse eye. */
+  const off = async () => {
+    const red = await eyes(page, 'red'), words = await eyes(page, 'cyan');
+    if (Math.min(red.left.count, red.right.count, words.left.count, words.right.count) < 50) return 1;
+    return Math.max(Math.abs(red.left.x - words.left.x), Math.abs(red.right.x - words.right.x));
+  };
+  await expect.poll(off, { timeout: 20_000 }).toBeLessThan(0.006);
+  await info.attach('vr', { body: await page.screenshot(), contentType: 'image/png' });
+  const red = await eyes(page, 'red'), yellow = await eyes(page, 'yellow');
+  expect((red.left.x - red.right.x) - (yellow.left.x - yellow.right.x), 'the yellow box is far behind the red one').toBeGreaterThan(0.005);
+  await page.evaluate(() => { window.__xrDevice.position.set(0.3, 1.5, 0.2); window.__xrDevice.quaternion.set(0, 0.05, 0, 0.99875); });
+  await page.waitForTimeout(1500);
+  await expect.poll(off, 'the head has moved').toBeLessThan(0.006);
+  const r = await report(page);
+  expect(r.log.join('\n')).toContain('under its own buttons: a window');
+  expect(r.log.filter((l) => /error/i.test(l))).toEqual([]);
+  await page.evaluate(() => window.__tab2vr.exit());
+  await expect.poll(() => page.evaluate(() => window.__tab2vr.presenting)).toBe(false);
+  await expect.poll(async () => (await eyes(page, 'red')).left.count, { message: 'the page after VR', timeout: 20_000 }).toBeGreaterThan(100);
+  expect(errors).toEqual([]);
+});
+
 for (const [mode, how] of [['steps', { frameSteps: true }], ['pipeline', { eyePipeline: true }]] as const) test(`sunlight that a page finds from its own camera falls on the same place for both eyes: ${mode}`, async ({ page }, info) => {
   const errors = await open(page, `mode=${mode}&sun`);
   await page.evaluate((how) => { (window.__tab2vr as { profile: unknown }).profile = { id: 'test', match: [], ...how }; }, how);

@@ -526,7 +526,7 @@ export class FrameSteps {
 
   private drawFor(i: number, step: Step): void {
     const eye = this.eyes[i]!, { camera } = step;
-    const back = camera ? this.through(camera, eye) : null;
+    const back = camera ? this.through(camera, eye, this.window ? step.home : null) : null;
     const { quad: sheet, look } = step.state, quad = sheet?.material, own = quad?.vertexNode, worn = look?.object.material;
     const draw = camera || !step.object ? step.draw : () => { this.middle.during(() => this.shiftOf(i, step), step.draw); };
     if (look) look.object.material = look.material;
@@ -542,8 +542,8 @@ export class FrameSteps {
     return width >= 256 && Math.abs(width * this.height - height * this.width) <= this.width + this.height + width + height ? shiftOfLens(this.eyes[i]!.projectionMatrix.elements, width, height) : null;
   }
 
-  /** The camera looks through an eye, with the page's depth and its shift by a part of a pixel. */
-  private through(camera: PerspectiveCamera, eye: Eye): () => void {
+  /** The camera looks through an eye, with the page's depth and its shift by a part of a pixel. `home`: what it carries stays where the page has the camera. */
+  private through(camera: PerspectiveCamera, eye: Eye, home: ArrayLike<number> | null): () => void {
     const { matrixWorld, matrixWorldInverse, projectionMatrix, projectionMatrixInverse } = camera;
     const all = [matrixWorld, matrixWorldInverse, projectionMatrix, projectionMatrixInverse], saved = all.map((m) => m.elements.slice());
     const set = (m: Matrix4, from: ArrayLike<number>) => { for (let k = 0; k < 16; k++) m.elements[k] = from[k]!; };
@@ -552,7 +552,7 @@ export class FrameSteps {
     set(matrixWorldInverse, eye.matrixWorld.clone().invert().elements);
     set(projectionMatrix, lens.elements);
     set(projectionMatrixInverse, lens.invert().elements);
-    const letGo = holdMatrices(camera);
+    const letGo = holdMatrices(camera, home);
     return () => {
       const asked = letGo();
       all.forEach((m, k) => set(m, saved[k]!));

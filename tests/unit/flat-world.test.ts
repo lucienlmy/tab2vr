@@ -1,6 +1,6 @@
 import { Matrix4, OrthographicCamera, PerspectiveCamera, Vector4 } from 'three';
 import { describe, expect, it } from 'vitest';
-import { depthOf, lensThrough, openingOf, placeBefore, spread } from '../../src/core/flat-world';
+import { depthOf, laidOnPage, lensThrough, openingOf, openingOfPage, placeBefore, placeBeforeHung, spread } from '../../src/core/flat-world';
 
 const pair = (x = 440, y = -490) => {
   const deep = new PerspectiveCamera((Math.atan(0.45) * 360) / Math.PI, 16 / 9, 50, 9000), flat = new OrthographicCamera(-800, 800, 450, -450, 1, 20000);
@@ -45,5 +45,29 @@ describe('a world drawn with a flat camera', () => {
       expect(at(50)).toBeCloseTo(reversed ? 1 : 0);
       expect(at(20000)).toBeCloseTo(reversed ? 0 : 1);
     }
+  });
+});
+
+describe('a world laid out by the px of its page', () => {
+  const size = { width: 1280, height: 720 }, away = 360 / Math.tan((17 * Math.PI) / 180);
+  const camera = (z: number) => { const c = new PerspectiveCamera(34, 16 / 9, 1, 60000); c.position.z = z; c.updateMatrixWorld(); return c; };
+  it('is known by how far its camera is', () => {
+    expect(laidOnPage(camera(away), size)).toBe(true);
+    expect(laidOnPage(camera(5), size), 'a usual world').toBe(false);
+    expect(laidOnPage(camera(away * 1.01), size)).toBe(false);
+    const moved = camera(away), carries = camera(300), group = new PerspectiveCamera();
+    moved.position.x = 50;
+    moved.updateMatrixWorld();
+    expect(laidOnPage(moved, size), 'it goes about').toBe(false);
+    group.position.z = -away;
+    carries.add(group);
+    expect(laidOnPage(carries, size), 'the camera carries it').toBe(true);
+    expect(laidOnPage(camera(away), { width: 1280, height: 1000 }), 'a picture of another shape').toBe(false);
+  });
+  it('is seen just as on the page from the middle, and from the side as things on the wall that its words hang on', () => {
+    const opening = openingOfPage(camera(away), size)!, frame = new Matrix4().makeRotationY(1).setPosition(4, 5, 6), hung = { frame, width: 1.6, height: 0.9, distance: 2, down: 0.15 };
+    const eye = (x: number, y: number, z: number) => ({ elements: new Matrix4().multiplyMatrices(frame, new Matrix4().makeTranslation(x, y, z)).elements });
+    placeBeforeHung(eye(0, 0, 0), hung, opening).forEach((n, i) => { expect(n).toBeCloseTo([0, 0, away][i]!); });
+    placeBeforeHung(eye(0.032, 0, -1), hung, opening).forEach((n, i) => { expect(n).toBeCloseTo([25.6, 0, away / 2][i]!); });
   });
 });

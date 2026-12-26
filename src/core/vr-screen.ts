@@ -1,4 +1,5 @@
 // The screen with the page's menus on pages with three.js, drawn over the finished VR picture. Built from the page's own three.js classes.
+import type { Hung } from './flat-world';
 import type { BufferAttribute, Matrix4, Mesh, MeshBasicMaterial, Quaternion, Texture, Vector3 } from 'three';
 import { meshesOf } from './any-mesh';
 import { CURSOR, DOT, DOWN, drawArrow, drawDot, drawRay, FlatScreen, onCpu, rayStrip, tileCanvas, TILES, type Tile } from './flat-screen';
@@ -291,6 +292,17 @@ export class VrScreen extends FlatScreen<MeshTile> {
     const { pos, quat, scl } = this.head;
     return this.local.compose(pos.set(0, -DOWN * distance, -distance), quat.set(0, 0, 0, 1), scl.set(width, height, 1)).premultiply(this.group.matrix);
   }
+
+  /** Where all of the page's window hangs in this frame, whatever part of it is shown now. Call before `draw`. */
+  hung(rig: Rig): Hung {
+    this.place(rig);
+    this.placed = true;
+    const { width, height, distance, view } = this.shape;
+    if (view.w > 0.999 && view.h > 0.999) this.whole = { width, height, distance }; // not one of our own windows
+    const { whole = { width, height, distance } } = this;
+    return { ...whole, down: DOWN * whole.distance, frame: this.group.matrix.clone() };
+  }
+  private whole?: { width: number; height: number; distance: number };
 
   private place(rig: Rig): void {
     const { distance } = this.shape;

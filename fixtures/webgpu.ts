@@ -1,5 +1,5 @@
 // Test scene on WebGPURenderer.
-//   ?mode=raf | animloop | pipeline | closed | r3f | ball | steps | window
+//   ?mode=raf | animloop | pipeline | closed | r3f | ball | steps | window | cards
 //       pipeline: the page draws through a RenderPipeline with bloom; closed: the same, with a transparent sky,
 //       a camera on its own layer and a pipeline that hides its nodes in a function; r3f: like React Three Fiber,
 //       hands its loop to renderer.xr when a session starts, and keeps the usual one; ball: the pipeline draws a ball
@@ -298,6 +298,18 @@ if (mode === 'window') { // a drop of water: the player's red box with a flat ca
     renderer.setRenderTarget(null);
     renderer.render(top, lens);
   };
+}
+if (mode === 'cards') { // a menu: red pictures stand by the page's cyan words, px by px, and a yellow box is far behind them. The camera carries them, or (&still) stands before them
+  const world = new THREE.Scene(), high = innerHeight, away = high / 2 / Math.tan(THREE.MathUtils.degToRad(17)), lens = new THREE.PerspectiveCamera(34, innerWidth / high, 1, 60000), held = new THREE.Group();
+  const thing = (color: number, w: number, h: number, x: number, y: number, z: number, to: THREE.Object3D) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicNodeMaterial({ color })); m.position.set(x - innerWidth / 2, high / 2 - y, z); to.add(m); };
+  world.background = new THREE.Color(0x000040);
+  world.add(lens, held);
+  thing(0xa00000, 144, 60, 632, 400, 0, held);
+  for (let i = 0; i < 3; i++) thing(0x00a000, 20, 20, 300 + 40 * i, 600, 0, held);
+  thing(0xa0a000, 500, 500, 1000, 300, -2000, world);
+  lens.position.z = away;
+  if (!params.has('still')) { lens.add(held); held.position.z = -away; lens.rotation.y = 0.05; }
+  steps = () => { renderer.render(world, lens); };
 }
 if (mode === 'closed') {
   scene.background = null;

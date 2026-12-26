@@ -15,7 +15,7 @@ import { FirstPose } from './first-pose';
 import { WayBack } from './way-back';
 import { NextPage, lentTo, type Lent } from './next-page';
 import { FreshStart } from './fresh-start';
-import { FlatWorld, openingOf } from './flat-world';
+import { FlatWorld, laidOnPage, openingOf } from './flat-world';
 import { FrameSteps } from './frame-steps';
 import { GameFrame } from './game-frame';
 import { Film, findUniform, needsFilm, type PageQuad } from './film';
@@ -192,7 +192,7 @@ interface View {
   /** it has shown a scene without depth, see `startAdvice` */
   flat: boolean;
   /** WebGPU: its world as a flat camera shows it, over the one that `camera` sees, and when that was last drawn */
-  window: { scene: Scene; camera: OrthographicCamera; at: number } | null;
+  window: { scene: Scene; /** null: its world lies on the page's window, under the page's buttons */ camera: OrthographicCamera | null; at: number } | null;
   /** WebGPU: the device is gone, and three.js can't draw until the page is loaded again */
   lost: boolean;
   /** WebGL: the page is done with it */
@@ -1148,7 +1148,7 @@ export class Tab2VR {
     if (!v.gpu) await entry.wait(this.adapt(v), limits.connect, `the graphics card was not ready in ${limits.connect / 1000} s`);
     if (this.picksPicture) {
       this.finish = v.finish?.find() ?? null;
-      this.choose(choosePicture({ gpu: !!v.gpu, buffered: v.buffered, inside: v.inside, window: this.windowed(v), recolored: !!this.finish, apart: v.chain?.apart || v.chain?.layered, copied: v.copied }, this.settings.fullPicture, this.autoTrouble));
+      this.choose(choosePicture({ gpu: !!v.gpu, buffered: v.buffered, inside: v.inside, window: this.windowed(v), page: !v.window?.camera, recolored: !!this.finish, apart: v.chain?.apart || v.chain?.layered, copied: v.copied }, this.settings.fullPicture, this.autoTrouble));
       this.autoWatch = new AutoWatch();
       this.log.info(`picture: ${this.auto!.mode}, ${this.auto!.why}`);
     }
@@ -1619,18 +1619,25 @@ export class Tab2VR {
       if (what === 'world') this.rig!.keep();
       v.renderer.xr.updateCamera(this.rig!.eye);
       return v.renderer.xr.getCamera().cameras;
-    }, () => this.settings.framebufferScale, () => this.ownLens(camera), this.lensMiddle, seen && new FlatWorld(seen.scene, seen.camera, camera, () => this.rig!.meter));
+    }, () => this.settings.framebufferScale, () => this.ownLens(camera), this.lensMiddle, seen && new FlatWorld(seen.scene, seen.camera, camera, () => this.rig!.meter, seen.camera ? undefined : { size: () => this.pageSize(), hung: () => this.ui.hung(this.rig!) }));
   }
 
   /** On its way to the screen, before the page's renderer has drawn it. */
   private seeWindow(v: View, scene: Scene, camera: PerspectiveCamera | OrthographicCamera): void {
     const now = this.win.performance.now();
-    if ((camera as PerspectiveCamera).isPerspectiveCamera) { if (scene === v.selector.main) v.window = null; return; }
+    if ((camera as PerspectiveCamera).isPerspectiveCamera) {
+      if (scene !== v.selector.main) return;
+      const known = !!v.window && !v.window.camera && v.window.scene === scene;
+      v.window = camera === v.camera && (known || laidOnPage(camera as PerspectiveCamera, this.pageSize())) ? { scene, camera: null, at: now } : null;
+      return;
+    }
     if (!(camera as OrthographicCamera).isOrthographicCamera || !v.camera || scene.children.length <= 2 || now - v.drawnAt > WINDOW_AGE) return;
     if (v.window?.camera === camera && v.window.scene === scene) { v.window.at = now; return; }
     if (!camera.parent) camera.updateMatrixWorld();
     if (openingOf(camera, v.camera)) v.window = { scene, camera: camera as OrthographicCamera, at: now };
   }
+
+  private pageSize(): { width: number; height: number } { return { width: this.win.innerWidth, height: this.win.innerHeight }; }
 
   private windowed(v: View): boolean { return !!v.window && !!v.camera && this.win.performance.now() - v.window.at < WINDOW_AGE; }
 
@@ -1641,7 +1648,7 @@ export class Tab2VR {
     if (now === was && (!now || (frameSteps!.window!.scene === v.window!.scene && frameSteps!.window!.camera === v.window!.camera))) return;
     // The page has only stopped for a while: a menu, a level that loads.
     if (!now && this.win.performance.now() - v.drawnAt > WINDOW_AGE) return;
-    const next = choosePicture({ gpu: true, buffered: v.buffered, inside: v.inside, window: now }, this.settings.fullPicture, this.autoTrouble);
+    const next = choosePicture({ gpu: true, buffered: v.buffered, inside: v.inside, window: now, page: !v.window?.camera }, this.settings.fullPicture, this.autoTrouble);
     if (now && !next.profile) return;
     this.frameSteps = null;
     if (frameSteps) { this.attempt('frame steps', () => frameSteps.dispose()); this.win.setTimeout(() => frameSteps.leave()); }

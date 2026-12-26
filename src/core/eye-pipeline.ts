@@ -37,13 +37,18 @@ export function solidColor(css: string): Rgb | null {
  * The matrices of the camera stay as they are until the returned function is called, whoever wants to make them anew. three.js itself
  * does that in the middle of a draw, if the camera is not yet marked as one for WebGPU: a page that copies one camera to another
  * takes that mark away in every frame, and the first eye would get the lens of the page's window.
- * That function tells whether the lens was to be made anew.
+ * That function tells whether the lens was to be made anew. `home`: what the camera carries is there, not at the eye.
  */
-export function holdMatrices(camera: PerspectiveCamera): () => boolean {
+export function holdMatrices(camera: PerspectiveCamera, home: ArrayLike<number> | null = null): () => boolean {
   const names = ['updateMatrixWorld', 'updateProjectionMatrix'] as const;
   const own = names.map((n) => Object.getOwnPropertyDescriptor(camera, n)), lens = camera.projectionMatrix.clone();
   let asked = false;
-  camera.updateMatrixWorld = () => { for (const c of camera.children) c.updateMatrixWorld(true); };
+  camera.updateMatrixWorld = () => {
+    const eye = home && camera.matrixWorld.clone();
+    if (home) camera.matrixWorld.fromArray(home);
+    for (const c of camera.children) c.updateMatrixWorld(true);
+    if (eye) camera.matrixWorld.copy(eye);
+  };
   camera.updateProjectionMatrix = () => { asked = true; camera.projectionMatrix.copy(lens); camera.projectionMatrixInverse.copy(lens).invert(); };
   return () => {
     names.forEach((n, i) => { if (own[i]) Object.defineProperty(camera, n, own[i]!); else delete (camera as Partial<PerspectiveCamera>)[n]; });

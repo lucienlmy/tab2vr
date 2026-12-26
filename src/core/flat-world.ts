@@ -7,6 +7,8 @@ import type { Eye } from './eye-pipeline';
 type Numbers = { elements: ArrayLike<number> };
 /** In units of the page. `distance`: from its camera with perspective. */
 export interface Opening { width: number; height: number; distance: number }
+/** Where the page's own words and buttons hang, all of its window: `frame` puts meters into the world, the window is that far in front of its middle and `down` below it. */
+export interface Hung { frame: Matrix4; width: number; height: number; distance: number; down: number }
 /** Clip space of an eye: x, y, z, w of the upper left corner, the lower left, the upper right and the lower right. */
 export type Corners = readonly number[];
 
@@ -29,6 +31,32 @@ export function openingOf(flat: { matrixWorld: Numbers; projectionMatrix: Number
   // A player who has not moved yet may stand in the very middle of the world: there both see just as much of the plane that the world is laid out on.
   if (Math.hypot(along(b, 0, at), along(b, 1, at)) < height * 1e-6 && Math.abs(along(b, 2, at) / distance - 1) > 0.01) return null;
   return { width, height, distance };
+}
+
+/** The plane in which a unit of the world is a px of the page's window. */
+export function openingOfPage(camera: { projectionMatrix: Numbers }, page: { width: number; height: number }): Opening | null {
+  const p = camera.projectionMatrix.elements;
+  if (p[11] !== -1 || !(page.width > 0 && page.height > 0) || [p[8]!, p[9]!].some((n) => Math.abs(n) > 1e-3) || Math.abs((page.width / page.height) * (p[0]! / p[5]!) - 1) > 0.01) return null;
+  return { ...page, distance: (page.height * p[5]!) / 2 };
+}
+
+/**
+ * Pages that lay things of their world out by the px of their buttons and cards, to stand right behind them: the camera is just as far from a plane as
+ * makes a unit there a px. Either it stands so before the middle of the world, or it carries that plane with it. Hundreds of units, to a thousandth: no chance.
+ */
+export function laidOnPage(camera: PerspectiveCamera, page: { width: number; height: number }): boolean {
+  const opening = openingOfPage(camera, page);
+  if (!opening) return false;
+  const { distance } = opening, near = (n: number) => Math.abs(n) < distance * 1e-3, straight = (e: ArrayLike<number>) => e[0]! > 0.9999 && e[5]! > 0.9999 && e[10]! > 0.9999;
+  if (camera.children.some((o) => near(o.position.z + distance) && Math.abs(o.quaternion.w) > 0.9999)) return true;
+  const e = camera.matrixWorld.elements;
+  return straight(e) && near(e[12]!) && near(e[13]!) && near(e[14]! - distance);
+}
+
+/** The same before a window that hangs where the page's words do. From its middle the picture is just the page's, however near it hangs. */
+export function placeBeforeHung(eye: Numbers, { frame, width, distance }: Hung, opening: Opening): [number, number, number] {
+  const [x, y, z] = frame.clone().invert().multiply(frame.clone().setPosition(eye.elements[12]!, eye.elements[13]!, eye.elements[14]!)).elements.slice(12, 15) as [number, number, number], k = opening.width / width;
+  return [x * k, y * k, Math.max(opening.distance * 0.2, opening.distance * (1 + z / distance))];
 }
 
 /** Where an eye is before the window, in units of the page: right, up, and how far from its plane. `meter`: units in a meter where `eye` was worked out. */
@@ -65,18 +93,20 @@ export class FlatWorld {
   private places: Array<[number, number, number]> = [];
   private corners: Corners[] = [];
 
-  /** `meter`: units of the page in a meter, as the eyes are placed now. */
-  constructor(readonly scene: Scene, readonly camera: OrthographicCamera, private readonly deep: PerspectiveCamera, private readonly meter: () => number) {}
+  private hung: Hung | null = null;
+
+  /** `camera`: null when the page lays its world on its window, see `laidOnPage`; `page` then tells of that. `meter`: units of the page in a meter, as the eyes are placed now. */
+  constructor(readonly scene: Scene, readonly camera: OrthographicCamera | null, private readonly deep: PerspectiveCamera, private readonly meter: () => number, private readonly page?: { size(): { width: number; height: number }; hung(): Hung | null }) {}
 
   /** What the eyes see of the page's world. The way they really look is only needed for the window as a whole. */
   look(eyes: readonly Eye[]): readonly Eye[] {
-    const { camera, deep } = this;
-    if (!camera.parent) camera.updateMatrixWorld();
+    const { camera, deep, page } = this;
+    if (camera && !camera.parent) camera.updateMatrixWorld();
     if (!deep.parent) deep.updateMatrixWorld();
-    const opening = this.opening = openingOf(camera, deep) ?? this.opening;
+    const opening = this.opening = (camera ? openingOf(camera, deep) : page ? openingOfPage(deep, page.size()) : null) ?? this.opening, hung = this.hung = page?.hung() ?? null;
     if (!opening) return eyes;
     const home = this.home = deep.matrixWorld.clone();
-    this.places = eyes.map((e) => placeBefore(e.matrixWorld, home, this.meter(), opening));
+    this.places = eyes.map((e) => (hung ? placeBeforeHung(e.matrixWorld, hung, opening) : placeBefore(e.matrixWorld, home, this.meter(), opening)));
     this.corners = eyes.map((e, i) => this.cornersFor(e, this.places[i]!, opening));
     return eyes.map((e, i) => ({ matrixWorld: this.standing(this.places[i]!), projectionMatrix: lensThrough(e.projectionMatrix.clone(), this.places[i]!, opening) }));
   }
@@ -85,9 +115,9 @@ export class FlatWorld {
 
   /** How large the page's picture has to be to be as sharp as the eye's, in pixels. */
   sizeIn(width: number, height: number, eye: Numbers): [number, number] | null {
-    const { opening } = this;
+    const { opening, hung } = this;
     if (!opening) return null;
-    const h = Math.min(height * 1.5, (height * eye.elements[5]! * opening.height) / opening.distance / 2);
+    const h = Math.min(height * 1.5, (height * eye.elements[5]! * (hung ? hung.height / hung.distance : opening.height / opening.distance)) / 2);
     const shrink = Math.min(1, (width * 2) / ((h * opening.width) / opening.height));
     return [Math.round(((h * opening.width) / opening.height) * shrink), Math.round(h * shrink)];
   }
@@ -95,7 +125,7 @@ export class FlatWorld {
   /** `draw` draws the flat scene: its camera is in the eye, with perspective, and what fills the page's picture fills the window. */
   through(i: number, draw: () => void): void {
     const { camera, scene, deep, opening, home } = this, place = this.places[i];
-    if (!opening || !home || !place) return draw();
+    if (!camera || !opening || !home || !place) return draw();
     const [x, y, z] = place, h = home.elements;
     if (!camera.parent) camera.updateMatrixWorld();
     if (scene.matrixWorldAutoUpdate) scene.updateMatrixWorld();
@@ -106,7 +136,7 @@ export class FlatWorld {
     const axes = home.clone();
     for (let k = 0; k < 3; k++) axes.elements[12 + k]! -= h[8 + k]! * distance;
     const inverse = axes.clone().invert();
-    const moved = this.fills().map((o) => {
+    const moved = this.fills(camera).map((o) => {
       const own = o.matrixWorld.clone(), at = inverse.clone().multiply(own).elements;
       o.matrixWorld.premultiply(inverse).premultiply(spread(own.clone(), [x, y, z], -at[14]!)).premultiply(axes);
       return () => { o.matrixWorld.copy(own); };
@@ -133,9 +163,11 @@ export class FlatWorld {
   }
 
   private cornersFor(eye: Eye, place: readonly [number, number, number], { width, height, distance }: Opening): Corners {
-    const at = this.standing(place), { elements: e } = eye.matrixWorld, p = eye.projectionMatrix.elements, h = this.home!.elements, out: number[] = [];
+    const { hung } = this, at = this.standing(place), { elements: e } = eye.matrixWorld, p = eye.projectionMatrix.elements, h = this.home!.elements, out: number[] = [];
     for (const x of [-0.5, 0.5]) for (const y of [0.5, -0.5]) {
-      const off = [0, 1, 2].map((k) => h[12 + k]! + h[k]! * x * width + h[4 + k]! * y * height - h[8 + k]! * distance - at.elements[12 + k]!);
+      const f = hung?.frame.elements;
+      const off = [0, 1, 2].map((k) => (f ? f[12 + k]! + f[k]! * x * hung!.width + f[4 + k]! * (y * hung!.height - hung!.down) - f[8 + k]! * hung!.distance - e[12 + k]!
+        : h[12 + k]! + h[k]! * x * width + h[4 + k]! * y * height - h[8 + k]! * distance - at.elements[12 + k]!));
       const v = [0, 1, 2].map((axis) => along(e, axis, off)), w = -v[2]!;
       out.push(p[0]! * v[0]! + p[8]! * v[2]!, p[5]! * v[1]! + p[9]! * v[2]!, w / 2, w);
     }
@@ -143,8 +175,8 @@ export class FlatWorld {
   }
 
   /** Flat things that cover the whole of the page's picture: water, a sky, dark corners. */
-  private fills(): Object3D[] {
-    const { camera, scene } = this, found: Object3D[] = [];
+  private fills(camera: OrthographicCamera): Object3D[] {
+    const { scene } = this, found: Object3D[] = [];
     scene.traverseVisible((o) => {
       const { isMesh, isInstancedMesh, geometry } = o as Mesh & { isInstancedMesh?: boolean };
       if (!isMesh || isInstancedMesh || !geometry?.attributes['position']) return;

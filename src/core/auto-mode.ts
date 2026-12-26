@@ -18,6 +18,8 @@ export interface PictureFacts {
   copied?: boolean;
   /** WebGPU: its world is drawn with a flat camera, over a deep one that another camera sees from the same place */
   window?: boolean;
+  /** ...or it lies on the page's window, laid out by the px of the page's own buttons */
+  page?: boolean;
 }
 export interface Choice { profile: Profile | null; mode: 'full' | 'simple'; why: string }
 
@@ -31,6 +33,7 @@ export function choosePicture(f: PictureFacts, wanted: boolean, trouble: string 
   const simple = (why: string): Choice => ({ profile: null, mode: 'simple', why });
   if (!wanted) return simple('chosen in the settings');
   if (trouble) return simple(trouble);
+  if (f.gpu && f.window && f.page) return { profile: STEPS, mode: 'full', why: 'the page lays its world out under its own buttons: a window' };
   if (f.gpu && f.window) return { profile: STEPS, mode: 'full', why: 'the page draws its world with a flat camera over a deep one: a window' };
   if (f.gpu && f.inside) return { profile: PIPELINE, mode: 'full', why: 'the page has a pipeline' };
   if (f.recolored && !f.gpu) return { profile: EYES, mode: 'full', why: 'the page finishes its picture on another canvas' };

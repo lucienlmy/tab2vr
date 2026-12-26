@@ -1,4 +1,7 @@
 // Keeps the screen in VR in step with the page's menus and HUD.
+import { VrScreen } from './vr-screen';
+import type { Hung } from './flat-world';
+import type { Rig } from './rig';
 import { shapeOf, type FlatScreen, type Part } from './flat-screen';
 import type { Log } from './log';
 import { MenuFitter } from './fit-menus';
@@ -280,6 +283,9 @@ export class UiMirror {
     this.screen ??= this.create(host);
     return this.enabled() ? this.screen as S | null : null;
   }
+
+  /** Where the page's window hangs, for a world that belongs to it. Null: there is no screen for it yet. */
+  hung(rig: Rig): Hung | null { return this.screen instanceof VrScreen ? this.screen.hung(rig) : null; }
 
   /** Call once per headset frame, after the scene has been drawn. */
   draw<S extends FlatScreen>(host: ScreenHost<S>): void {
