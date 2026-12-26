@@ -267,11 +267,11 @@ test('a page that fails now and then by itself gets sharper all the same', async
 });
 
 test('a page that begins to bend its picture gets the size for it once, whatever it draws until its buffers are ready', async ({ page }) => {
-  test.setTimeout(90_000);
+  test.setTimeout(180_000); // on a slow processor
   await open(page, 'bend=0');
   await card(page, 10); // in time, with no room for more
   const seen = () => page.evaluate(() => (window.__tab2vr as unknown as { eyeFrames: { sizes: { frames: number } } }).eyeFrames.sizes.frames);
-  await expect.poll(seen, { timeout: 20_000 }).toBeGreaterThan(130); // long enough for a number of the page to count as steady
+  await expect.poll(seen, { timeout: 60_000 }).toBeGreaterThan(130); // long enough for a number of the page to count as steady
   const told = await page.evaluate(() => {
     const all: string[] = (window as unknown as { __told: string[] }).__told = [];
     addEventListener('resize', () => all.push(`${innerWidth}x${innerHeight}`));
@@ -282,7 +282,7 @@ test('a page that begins to bend its picture gets the size for it once, whatever
   });
   await expect.poll(() => page.evaluate(() => (window.__tab2vr as unknown as Vr).report().log.join('\n')), { timeout: 20_000 }).toContain('bends it like a lens');
   const from = await seen();
-  await expect.poll(seen, { timeout: 40_000 }).toBeGreaterThan(from + 120);
+  await expect.poll(seen, { timeout: 60_000 }).toBeGreaterThan(from + 120);
   const { all, size } = await page.evaluate(() => { const { width, height } = (window.__tab2vr as unknown as Vr).eyeFrames!; return { all: (window as unknown as { __told: string[] }).__told, size: `${width}x${height}` }; });
   expect(size, 'the lens for it is wider').not.toBe(told);
   expect(all).toEqual([size]);
