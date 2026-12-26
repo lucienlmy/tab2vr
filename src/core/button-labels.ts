@@ -292,7 +292,9 @@ export class PadNames {
     for (const { id, what } of [...mine.filter(inRow), ...mine]) if (!found.has(id)) found.set(id, what);
     // The gas and the brake on the triggers are enough: a page names the others only once it has been asked to.
     const pedals = /gas|faster/.test(actOf(found.get('7') ?? '')) && /brake/.test(actOf(found.get('6') ?? ''));
-    if (!pedals && (found.size < 5 || mine.filter((f) => f.sure).length < 3)) return false;
+    // A row that has told the names before needs no more proof when it tells others: on foot it may have no more than RT and RB, beside A, B, X and Y.
+    const known = new Set(this.rows.values()), again = mine.some((f) => inRow(f) && known.has(f.own.parentElement!));
+    if (!pedals && (found.size < 5 || !again && mine.filter((f) => f.sure).length < 3)) return false;
     for (const { own } of mine) { const spot = own.parentElement; if (spot && spot !== root && this.spots.size < 12 && spot.childElementCount < 12 && seen(spot)) this.spots.set(spot, ''); }
     for (const [id, what] of found) if (!this.now.has(id) && !(air && (this.shown.has(id) || this.table[Number(id)]))) this.shown.set(id, what);
     // Also a row that has faded away has the words of this moment. One hint that comes and goes says nothing of the others: only a row of them does.
