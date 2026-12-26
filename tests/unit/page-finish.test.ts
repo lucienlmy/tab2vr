@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyFinish, distance, findFinish, findFinishOf, lightAround, lookAt, swatches, type Swatch } from '../../src/core/page-finish';
+import { applyFinish, distance, findFinish, findFinishOf, lightAround, looksOf, lookAt, swatches, type Swatch } from '../../src/core/page-finish';
 
 const page = (change: (c: number[]) => number[], top = 1): Swatch[] => {
   const list: Swatch[] = [];
@@ -67,6 +67,18 @@ describe('what a page does with its colours on another canvas', () => {
     }
     return lookAt(raw, seen, W, H);
   };
+  it('a blur with looks between the pixels is the same as one that looks at every pixel', () => {
+    for (const wide of [0.3, 1.2, 2.5]) {
+      const { looks, middle } = looksOf(wide), share = Array.from({ length: 7 }, (_, i) => Math.exp(-((i / wide) ** 2) / 2)), all = share.reduce((s, v, i) => s + (i ? 2 : 1) * v, 0);
+      expect(middle).toBeCloseTo(1 / all, 6);
+      for (let i = 0; i < 3; i++) {
+        const far = looks[2 * i]! - (2 * i + 1), much = looks[2 * i + 1]!;
+        expect(much * (1 - far)).toBeCloseTo(share[2 * i + 1]! / all, 6);
+        expect(much * far).toBeCloseTo(share[2 * i + 2]! / all, 6);
+      }
+    }
+  });
+
   it('the light around lamps is found, and the dark places keep their own colours', () => {
     const f = findFinishOf([lamps(1.5)])!;
     for (const c of [0, 1, 2]) expect(f.glow!.reduce((s, w) => s + w[c]!, 0)).toBeGreaterThan(1);

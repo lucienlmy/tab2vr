@@ -401,7 +401,10 @@ ${glow ? `  vec2 uv = (gl_FragCoord.xy - place.xy) / place.zw;
   color.rgb += lit * (1.0 - color.rgb);
   color.rgb += noise / 255.0 * step(0.002, lit);` : ''}
 }`;
-/** A quarter of the picture's size: only how bright its places are. No other eye gets in at the edge. */
+/**
+ * A quarter of the picture's size: only how bright its places are. No other eye gets in at the edge.
+ * Every other pixel, like the black squares of a chessboard: a small lamp has as many of them wherever it is, or its light would flicker as the head turns.
+ */
 const BRIGHTER = `#version 300 es
 precision highp float;
 uniform sampler2D picture;
@@ -410,11 +413,11 @@ out vec4 color;
 void main() {
   ivec2 at = ivec2(gl_FragCoord.xy) * 4;
   vec3 sum = vec3(0.0);
-  for (int y = 0; y < 4; y++) for (int x = 0; x < 4; x++) {
+  for (int y = 0; y < 4; y++) for (int x = y & 1; x < 4; x += 2) {
     vec3 c = clamp(texelFetch(picture, place.xy + min(at + ivec2(x, y), place.zw - 1), 0).rgb, 0.0, 1.0);
     sum += ${Array.from({ length: BRIGHT }, () => 'c').join(' * ')};
   }
-  color = vec4(sum / 16.0, 1.0);
+  color = vec4(sum / 8.0, 1.0);
 }`;
 /** All of the light in one picture, as strong as it has to be: the large picture then needs one look at it for each of its pixels. */
 const TOGETHER = `#version 300 es
@@ -427,25 +430,30 @@ void main() {
   vec2 uv = gl_FragCoord.xy / size;
   color = vec4(min(${WIDTHS.map((_, i) => `texture(light[${i}], uv).rgb * strong[${i}]`).join(' + ')}, 0.9), 1.0);
 }`;
-/** Blurs along `way`, one pixel of the source long; `wide` 0 only makes it smaller. */
+const LOOKS = 3;
+/** Blurs along `way`, one pixel of the source long. Each look between two pixels stands for both: how far it is, and how much it counts. None: it only makes the picture smaller. */
 const BLUR = `#version 300 es
 precision highp float;
 uniform sampler2D picture;
 uniform vec2 way;
-uniform float wide;
+uniform vec2 looks[${LOOKS}];
+uniform float middle;
 uniform vec2 size;
 out vec4 color;
 void main() {
   vec2 uv = gl_FragCoord.xy / size;
-  vec3 sum = texture(picture, uv).rgb;
-  float all = 1.0;
-  if (wide > 0.0) for (int i = 1; i <= ${2.7 * 2.5 | 0}; i++) {
-    float share = exp(-float(i * i) / (2.0 * wide * wide));
-    sum += share * (texture(picture, uv + float(i) * way).rgb + texture(picture, uv - float(i) * way).rgb);
-    all += 2.0 * share;
-  }
-  color = vec4(sum / all, 1.0);
+  vec3 sum = middle * texture(picture, uv).rgb;
+  if (middle < 1.0) for (int i = 0; i < ${LOOKS}; i++)
+    sum += looks[i].y * (texture(picture, uv + looks[i].x * way).rgb + texture(picture, uv - looks[i].x * way).rgb);
+  color = vec4(sum, 1.0);
 }`;
+
+/** The looks of a blur `wide` pixels wide, and how much the pixel in the middle counts. */
+export function looksOf(wide: number): { looks: number[]; middle: number } {
+  const share = (i: number): number => Math.exp(-((i / wide) ** 2) / 2), pairs = Array.from({ length: LOOKS }, (_, i) => [share(2 * i + 1), share(2 * i + 2)] as const);
+  const all = 1 + 2 * pairs.reduce((s, [a, b]) => s + a + b, 0);
+  return { looks: pairs.flatMap(([a, b], i) => [2 * i + 1 + (a + b ? b / (a + b) : 0), (a + b) / all]), middle: 1 / all };
+}
 
 interface Pane { texture: WebGLTexture; frame: WebGLFramebuffer; width: number; height: number }
 
@@ -455,7 +463,7 @@ class Light {
   private readonly blur: WebGLProgram;
   private readonly together: WebGLProgram;
   private readonly whole: WebGLUniformLocation | null;
-  private readonly at: Record<'way' | 'wide' | 'size', WebGLUniformLocation | null>;
+  private readonly at: Record<'way' | 'looks' | 'middle' | 'size', WebGLUniformLocation | null>;
   private readonly place: WebGLUniformLocation | null;
   private panes = new Map<string, Pane>();
   private size = '';
@@ -469,7 +477,7 @@ class Light {
     gl.uniform3fv(gl.getUniformLocation(this.together, 'strong'), glow.flat());
     this.whole = gl.getUniformLocation(this.together, 'size');
     this.place = gl.getUniformLocation(this.brighter, 'place');
-    this.at = { way: gl.getUniformLocation(this.blur, 'way'), wide: gl.getUniformLocation(this.blur, 'wide'), size: gl.getUniformLocation(this.blur, 'size') };
+    this.at = { way: gl.getUniformLocation(this.blur, 'way'), looks: gl.getUniformLocation(this.blur, 'looks'), middle: gl.getUniformLocation(this.blur, 'middle'), size: gl.getUniformLocation(this.blur, 'size') };
   }
 
   /** `tall`: the height of the page's picture, in pixels of this one. */
@@ -479,16 +487,18 @@ class Light {
     gl.activeTexture(gl.TEXTURE0);
     gl.useProgram(this.brighter);
     gl.uniform4i(this.place, x, y, w, h);
-    const all = this.pane('all', w, h, 4);
     let from = this.pane('0', w, h, 4), level = 4;
     gl.bindTexture(gl.TEXTURE_2D, picture); // a new pane has taken its place
     this.fill(from);
     gl.useProgram(this.blur);
+    let finest = 0;
     const lights = WIDTHS.map((width, i) => {
       while (width * tall / level > 2.5 && from.width > 8 && from.height > 8) from = this.step(from, this.pane('s' + (level *= 2), w, h, level), 0, 0, 0);
+      finest ||= level;
       const wide = Math.max(0.3, Math.min(2.5, width * tall / level));
       return this.step(this.step(from, this.pane('h' + i, w, h, level), wide, 1, 0), this.pane('v' + i, w, h, level), wide, 0, 1).texture;
     });
+    const all = this.pane('all', w, h, finest); // nothing in it is finer than its narrowest light
     lights.forEach((t, i) => {
       gl.activeTexture(gl.TEXTURE2 + i);
       gl.bindTexture(gl.TEXTURE_2D, t);
@@ -511,7 +521,9 @@ class Light {
     const { gl, at } = this;
     gl.bindTexture(gl.TEXTURE_2D, from.texture);
     gl.uniform2f(at.way, x / from.width, y / from.height);
-    gl.uniform1f(at.wide, wide);
+    const { looks, middle } = wide ? looksOf(wide) : { looks: null, middle: 1 };
+    if (looks) gl.uniform2fv(at.looks, looks);
+    gl.uniform1f(at.middle, middle);
     gl.uniform2f(at.size, to.width, to.height);
     this.fill(to);
     return to;
