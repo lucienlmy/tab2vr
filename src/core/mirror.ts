@@ -6,7 +6,7 @@ import { reflectsBelow } from './passes';
 
 interface Uniform { value: unknown }
 /** What the page has drawn for the first eye. */
-interface Pose { world: Matrix4; lens: Matrix4 }
+export interface Pose { world: Matrix4; lens: Matrix4 }
 
 const poseOf = ({ matrixWorld, projectionMatrix }: PerspectiveCamera): Pose => ({ world: matrixWorld.clone(), lens: projectionMatrix.clone() });
 const close = (a: ArrayLike<number>, b: ArrayLike<number>, by: number): boolean => { for (let i = 0; i < a.length; i++) if (Math.abs(a[i]! - b[i]!) > by * Math.max(1, Math.abs(b[i]!))) return false; return true; };
@@ -63,6 +63,7 @@ export class Mirror {
   private views: { first: Matrix4; second: Matrix4 } | null = null;
   /** The same for the first eye, in this frame: the page has drawn it from where its own camera stands. */
   private mine: Matrix4 | null = null;
+  private drawn: Pose | null = null;
 
   constructor(readonly camera: PerspectiveCamera) {}
 
@@ -70,14 +71,27 @@ export class Mirror {
   note(player: PerspectiveCamera, page: Matrix4 | null = null): void {
     this.page = poseOf(this.camera);
     this.player = { world: takenFrom(player.matrixWorld, page, this.page.world).clone(), lens: player.projectionMatrix.clone() };
-    this.mine = null;
+    this.mine = this.drawn = null;
+  }
+
+  /** Where the camera is for that eye. The water is where it was, also when the other eye is higher than the first one. */
+  private poseFor(player: PerspectiveCamera): Pose {
+    const { page } = this, world = across(this.player.world, page.world).multiply(player.matrixWorld).multiply(flipOf(this.player.world, page.world));
+    return { world, lens: lensFor(page, this.player.lens, player.projectionMatrix, world) };
+  }
+
+  /** `by` makes the picture for the other eye from that of the first one, which must be from this frame. False: it cannot. */
+  moves(player: PerspectiveCamera, by: (from: Pose, to: Pose) => boolean): boolean {
+    if (!this.drawn) return false;
+    const to = this.poseFor(player);
+    if (!by(this.drawn, to)) return false;
+    this.views = { first: viewOf(this.page), second: viewOf(to) };
+    return true;
   }
 
   /** `draw` runs with the camera where it is for the other eye: `player` is there already. */
   during(player: PerspectiveCamera, draw: () => void, first = false): void {
-    const { camera: c, page } = this, still = c as unknown as Record<string, unknown>, flip = flipOf(this.player.world, page.world);
-    // The water is where it was, also when the other eye is higher than the first one.
-    const world = across(this.player.world, page.world).multiply(player.matrixWorld).multiply(flip), lens = lensFor(page, this.player.lens, player.projectionMatrix, world);
+    const { camera: c, page } = this, still = c as unknown as Record<string, unknown>, { world, lens } = this.poseFor(player);
     const own = [c.matrix, c.matrixWorld, c.matrixWorldInverse, c.projectionMatrix, c.projectionMatrixInverse].map((m) => [m, m.clone()] as const), place = [c.position.clone(), c.quaternion.clone(), c.scale.clone()] as const;
     const asks = ['matrixAutoUpdate', 'matrixWorldAutoUpdate'].filter((k) => still[k] === true);
     for (const k of asks) still[k] = false;
@@ -91,7 +105,7 @@ export class Mirror {
     try {
       draw();
       const view = viewOf({ world, lens });
-      if (first) this.mine = view; else this.views = { first: viewOf(page), second: view };
+      if (first) { this.mine = view; this.drawn = { world, lens }; } else this.views = { first: viewOf(page), second: view };
     } finally {
       for (const [m, was] of own) m.copy(was);
       c.position.copy(place[0]); c.quaternion.copy(place[1]); c.scale.copy(place[2]);

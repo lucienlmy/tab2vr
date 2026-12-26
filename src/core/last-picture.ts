@@ -5,6 +5,7 @@ import { ownDepth, turnDepth, type OwnDepth } from './reversed-depth';
 import type { Matrix4, Texture, Vector3 } from 'three';
 import type { HeadBlur, Ways } from './head-blur';
 import { type Mirror, Mirrors, switchesIn } from './mirror';
+import { MirrorShift } from './mirror-shift';
 import { Poses } from './poses';
 import type { Material, Mesh, Object3D, PerspectiveCamera, Scene, WebGLRenderer, WebGLRenderTarget } from './three';
 
@@ -337,6 +338,7 @@ export class LastPicture {
   private range: Range = [0, 1];
   private setRange: ((...range: Range) => void) | null = null;
   private readonly mirrors = new Mirrors();
+  private readonly shift: MirrorShift;
   /** Where the page has its camera, when that is somewhere else than what it draws for. */
   pagePlace: (() => Matrix4 | null) | null = null;
   /** Buffers with what the water shows, and those of them that something in the world shows in a way that is understood: the second eye gets its own. */
@@ -347,6 +349,7 @@ export class LastPicture {
 
   /** `drawing`: the renderer is in the middle of a draw, and clears for itself. */
   constructor(private readonly renderer: WebGLRenderer, private readonly camera: PerspectiveCamera, private readonly drawing: () => boolean) {
+    this.shift = new MirrorShift(renderer);
     const own = Object.getOwnPropertyDescriptor(renderer, 'clear'), { clear } = renderer, self = this;
     const mine: WebGLRenderer['clear'] = function (this: WebGLRenderer, ...args) {
       if (self.noted && !self.playing && !drawing() && renderer.getRenderTarget()) self.noted.push(self.call(null, args, false));
@@ -442,7 +445,7 @@ export class LastPicture {
   first(draw: () => void): void {
     const call = this.now as Call | null;
     if (!call || this.playing || !this.noted || !this.always) return draw();
-    if (call.mirror) { if (this.wet.has(call.target!)) call.mirror.during(this.camera, draw, true); else draw(); return; }
+    if (call.mirror) { if (this.wet.has(call.target!)) call.mirror.during(this.camera, () => this.shift.keep(call.target!, draw), true); else draw(); return; }
     const own: Array<[Uniform, unknown]> = [];
     for (const { places } of call.shows) for (const { uniform, first } of places ?? []) { const to = first(); if (to) { own.push([uniform, uniform.value]); uniform.value = to; } }
     try { draw(); } finally { for (const [uniform, value] of own.reverse()) uniform.value = value; }
@@ -511,7 +514,7 @@ export class LastPicture {
         this.set(c);
         this.now = apart ? c : null; // else the page has gone on since
         const again = () => this.redo(c), draw = c.args && this.steps ? () => { this.steps!(c.args![0], c.args![1] as PerspectiveCamera, c.target, again); } : again;
-        if (c.follows) stand(c.args![1] as PerspectiveCamera, draw); else if (apart && c.mirror && this.wet.has(c.target!)) c.mirror.during(this.camera, draw); else draw();
+        if (c.follows) stand(c.args![1] as PerspectiveCamera, draw); else if (apart && c.mirror && this.wet.has(c.target!)) this.mirrored(c, draw); else draw();
       }
     } finally {
       this.playing = this.apart = false;
@@ -584,6 +587,14 @@ export class LastPicture {
     const kept = [...before].filter((t) => calls.every((c) => c.target !== t || (!c.args && !c.blit && !c.copy)));
     for (const t of new Set([...kept, ...[...same].map((c) => c.target!)])) if (!common.has(t)) { common.add(t); this.forget(t); }
     return done;
+  }
+
+  /** What the water shows, for the other eye: that of the first one, moved, or all of it once more. */
+  private mirrored(c: Call, draw: () => void): void {
+    const target = c.target!, all = this.calls.filter((o) => o.target === target && (o.args || o.blit || o.copy)), twin = this.renderer.getRenderTarget() as WebGLRenderTarget;
+    const whole = all.every((o) => o.mirror === c.mirror), moved = whole && isFlat(target) && texturesOf(target).length === 1;
+    if (moved && c.mirror!.moves(this.camera, (from, to) => this.shift.move(target, twin, from, to))) return;
+    c.mirror!.during(this.camera, draw);
   }
 
   private redo(c: Call): void {
@@ -670,6 +681,7 @@ export class LastPicture {
 
   private forget(target: WebGLRenderTarget): void {
     this.wet.delete(target);
+    this.shift.drop(target);
     this.waters.delete(target);
     this.twins.get(target)?.twin.dispose();
     this.twins.delete(target);
@@ -703,6 +715,7 @@ export class LastPicture {
 
   dispose(): void {
     this.restore();
+    this.shift.dispose();
     this.heads?.blur.dispose();
     this.poses.dispose();
     for (const t of [...this.twins.keys()]) this.forget(t);

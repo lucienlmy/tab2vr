@@ -47,6 +47,37 @@ void main() {
 interface Kit { program: WebGLProgram; vao: WebGLVertexArrayObject; out: WebGLFramebuffer; color: WebGLTexture; pack: WebGLBuffer; at: Record<string, WebGLUniformLocation | null> }
 interface Copy { frame: WebGLFramebuffer; texture: WebGLTexture; width: number; height: number }
 
+/** The internal format of the depth that is bound for reading, or 0. A copy must have the same. */
+export function kindOf(gl: WebGL2RenderingContext): number {
+  const ask = (at: number, what: number) => gl.getFramebufferAttachmentParameter(gl.READ_FRAMEBUFFER, at, what) as number;
+  if (!ask(gl.DEPTH_ATTACHMENT, gl.FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE)) return 0;
+  const bits = ask(gl.DEPTH_ATTACHMENT, gl.FRAMEBUFFER_ATTACHMENT_DEPTH_SIZE), stencil = !!ask(gl.STENCIL_ATTACHMENT, gl.FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE);
+  return bits === 16 ? gl.DEPTH_COMPONENT16 : bits === 24 ? (stencil ? gl.DEPTH24_STENCIL8 : gl.DEPTH_COMPONENT24) : bits === 32 ? (stencil ? gl.DEPTH32F_STENCIL8 : gl.DEPTH_COMPONENT32F) : 0;
+}
+
+/** three.js knows what it has set last and must find it like that. Its own `resetState` also drops the page's clear color. Only what the browser knows without asking the card. */
+export function remember(gl: WebGL2RenderingContext): () => void {
+  const get = <T>(what: number) => gl.getParameter(what) as T;
+  const program = get<WebGLProgram | null>(gl.CURRENT_PROGRAM), vao = get<WebGLVertexArrayObject | null>(gl.VERTEX_ARRAY_BINDING), unit = get<number>(gl.ACTIVE_TEXTURE);
+  const draw = get<WebGLFramebuffer | null>(gl.DRAW_FRAMEBUFFER_BINDING), read = get<WebGLFramebuffer | null>(gl.READ_FRAMEBUFFER_BINDING);
+  const view = get<Int32Array>(gl.VIEWPORT);
+  const on = [gl.DEPTH_TEST, gl.BLEND, gl.CULL_FACE, gl.SCISSOR_TEST, gl.STENCIL_TEST].filter((c) => gl.isEnabled(c));
+  gl.activeTexture(gl.TEXTURE0);
+  const texture = get<WebGLTexture | null>(gl.TEXTURE_BINDING_2D), sampler = get<WebGLSampler | null>(gl.SAMPLER_BINDING);
+  return () => {
+    gl.useProgram(program);
+    gl.bindVertexArray(vao);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.bindSampler(0, sampler);
+    gl.activeTexture(unit);
+    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, draw);
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, read);
+    gl.viewport(view[0]!, view[1]!, view[2]!, view[3]!);
+    for (const c of on) gl.enable(c);
+  };
+}
+
 export class AimDepth {
   /** Scene units along the line of fire. Null: not known yet. */
   distance: number | null = null;
@@ -136,7 +167,7 @@ export class AimDepth {
     const { gl } = this, source = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
     if (!source) return;
     let kind = this.kinds.get(source);
-    if (kind === undefined) this.kinds.set(source, kind = this.kindOf());
+    if (kind === undefined) this.kinds.set(source, kind = kindOf(gl));
     // The far end is what matters: near ones are further off to the side.
     const ends = [FAR, from * 2].map((t) => this.pixel(target, camera, origin, dir, t)), [a, b] = [ends[0], ends[1] ?? ends[0]];
     if (!a || !b) return;
@@ -165,14 +196,6 @@ export class AimDepth {
     return [v.x + (p.x * 0.5 + 0.5) * v.z, v.y + (p.y * 0.5 + 0.5) * v.w];
   }
 
-  /** The internal format of the depth that is bound for reading, or 0. A copy must have the same. */
-  private kindOf(): number {
-    const { gl } = this, ask = (at: number, what: number) => gl.getFramebufferAttachmentParameter(gl.READ_FRAMEBUFFER, at, what) as number;
-    if (!ask(gl.DEPTH_ATTACHMENT, gl.FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE)) return 0;
-    const bits = ask(gl.DEPTH_ATTACHMENT, gl.FRAMEBUFFER_ATTACHMENT_DEPTH_SIZE), stencil = !!ask(gl.STENCIL_ATTACHMENT, gl.FRAMEBUFFER_ATTACHMENT_OBJECT_TYPE);
-    return bits === 16 ? gl.DEPTH_COMPONENT16 : bits === 24 ? (stencil ? gl.DEPTH24_STENCIL8 : gl.DEPTH_COMPONENT24) : bits === 32 ? (stencil ? gl.DEPTH32F_STENCIL8 : gl.DEPTH_COMPONENT32F) : 0;
-  }
-
   private copyOf(kind: number, width: number, height: number): Copy | null {
     const { gl, copies } = this, old = copies.get(kind);
     if (old === null || (old && old.width === width && old.height === height)) return old;
@@ -193,7 +216,7 @@ export class AimDepth {
   }
 
   private walk(target: WebGLRenderTarget, camera: PerspectiveCamera, origin: V3, dir: V3, from: number): void {
-    const { gl, renderer: r } = this, back = this.remember(), kit = this.kit ??= this.make(), { at } = kit;
+    const { gl, renderer: r } = this, back = remember(gl), kit = this.kit ??= this.make(), { at } = kit;
     const inv = camera.matrixWorldInverse, o = camera.position.clone().set(...origin).applyMatrix4(inv), d = camera.position.clone().set(...dir).transformDirection(inv);
     const { x, y, z, w } = target.viewport;
     gl.useProgram(kit.program);
@@ -220,29 +243,6 @@ export class AimDepth {
     gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pack);
     this.waits = { sync: gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)!, from };
     back();
-  }
-
-  /** three.js knows what it has set last and must find it like that. Its own `resetState` also drops the page's clear color. Only what the browser knows without asking the card. */
-  private remember(): () => void {
-    const { gl } = this, get = <T>(what: number) => gl.getParameter(what) as T;
-    const program = get<WebGLProgram | null>(gl.CURRENT_PROGRAM), vao = get<WebGLVertexArrayObject | null>(gl.VERTEX_ARRAY_BINDING), unit = get<number>(gl.ACTIVE_TEXTURE);
-    const draw = get<WebGLFramebuffer | null>(gl.DRAW_FRAMEBUFFER_BINDING), read = get<WebGLFramebuffer | null>(gl.READ_FRAMEBUFFER_BINDING);
-    const view = get<Int32Array>(gl.VIEWPORT);
-    const on = [gl.DEPTH_TEST, gl.BLEND, gl.CULL_FACE, gl.SCISSOR_TEST, gl.STENCIL_TEST].filter((c) => gl.isEnabled(c));
-    gl.activeTexture(gl.TEXTURE0);
-    const texture = get<WebGLTexture | null>(gl.TEXTURE_BINDING_2D), sampler = get<WebGLSampler | null>(gl.SAMPLER_BINDING);
-    return () => {
-      gl.useProgram(program);
-      gl.bindVertexArray(vao);
-      gl.activeTexture(gl.TEXTURE0);
-      gl.bindTexture(gl.TEXTURE_2D, texture);
-      gl.bindSampler(0, sampler);
-      gl.activeTexture(unit);
-      gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, draw);
-      gl.bindFramebuffer(gl.READ_FRAMEBUFFER, read);
-      gl.viewport(view[0]!, view[1]!, view[2]!, view[3]!);
-      for (const c of on) gl.enable(c);
-    };
   }
 
   private compile(): WebGLProgram {
