@@ -302,7 +302,8 @@ it('a step drawn with the camera of the player reads what it read, like any othe
 describe('a page that smooths its picture with the one of the frame before', () => {
   const eye = new OrthographicCamera();
   /** What each draw reads and where it goes, by eye: the page's own frame, then the same for the second eye. */
-  function run(frames: number, size = 64) {
+  function run(frames: number, size = 64, news = -1) {
+    const every: string[][] = [];
     const [first, second, world] = [0, 1, 2].map(() => new WebGLRenderTarget(size, size)) as [WebGLRenderTarget, WebGLRenderTarget, WebGLRenderTarget];
     const now = { value: null as Texture | null }, past = { value: null as Texture | null }, blend = new Mesh(new PlaneGeometry(), new ShaderMaterial({ uniforms: { now, past } }));
     const shown = { value: null as Texture | null }, show = new Mesh(new PlaneGeometry(), new ShaderMaterial({ uniforms: { shown } }));
@@ -318,6 +319,7 @@ describe('a page that smooths its picture with the one of the frame before', () 
     let [a, b] = [first, second];
     for (let frame = 0; frame < frames; frame++) {
       who = 'left'; log.length = 0;
+      if (frame === news) for (const t of [first, second]) { t.setSize(size + 8, size + 8); holds.delete(t.texture); }
       last.begin(frame, true);
       on(b); now.value = world.texture; past.value = a.texture;
       last.note([blend, eye] as never, false); renderer.render(blend, eye);
@@ -327,12 +329,17 @@ describe('a page that smooths its picture with the one of the frame before', () 
       last.end(true);
       who = 'right';
       last.play((_, d) => d(), 1, true);
+      every.push([...log]);
     }
-    return { log: [...log], last, targets: [first, second] };
+    return { log: [...log], every, last, targets: [first, second] };
   }
 
   it('each eye reads what it has seen itself, and sees its own', () => {
     expect(run(6).log).toEqual(['left left', 'left shows left', 'right right', 'right shows right']);
+  });
+  it('also in the frames after the page has given its pictures another size: the first eye never gets what the second one saw', () => {
+    const { every } = run(10, 64, 6), steps = every.slice(6).map((f) => [f[0], f[2]]);
+    expect(steps.slice(1)).toEqual(Array(3).fill(['left left', 'right right']));
   });
   it('a window in front of the player\'s camera shows each eye what that eye sees behind it', () => {
     const [a, b, screen] = [0, 1, 2].map(() => new WebGLRenderTarget(64, 64)) as [WebGLRenderTarget, WebGLRenderTarget, WebGLRenderTarget];

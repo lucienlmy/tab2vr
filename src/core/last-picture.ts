@@ -318,6 +318,8 @@ export class LastPicture {
   private readonly owners = new WeakMap<object, WebGLRenderTarget>();
   /** Buffers with the picture of the frame before, and one like that for the second eye: smoothed with what the other eye has seen, edges would tear. */
   private readonly twins = new Map<WebGLRenderTarget, { twin: WebGLRenderTarget; drawn: boolean } | null>();
+  /** Buffers that had one until the page gave them another size: they need it from their first picture on. Later, the first eye would find the other's there. */
+  private readonly resized = new WeakSet<WebGLRenderTarget>();
   /** Buffers whose picture is the same for both eyes, also while nothing new is drawn there: a map of the ground from above, what steps have made of it, prints in the snow. */
   private readonly common = new WeakSet<WebGLRenderTarget>();
   /** Does something of ours give each eye its own value of this? */
@@ -536,7 +538,7 @@ export class LastPicture {
       // Read before it was drawn, it was the picture of an earlier frame, and that one is gone.
       if (lasts) for (let i = 0; i < first && lasts; i++) { const { uniforms, shows } = calls[i]!; lasts = ![...uniforms, ...shows].some(({ value }) => this.owners.get(value as object) === target); }
       if (!lasts) common.delete(target);
-      else if (!common.has(target)) { common.add(target); if (this.twins.get(target)) this.forget(target); }
+      else if (!common.has(target)) { common.add(target); if (this.twins.has(target)) this.forget(target); }
       return lasts;
     });
   }
@@ -768,7 +770,8 @@ export class LastPicture {
     if (target && !this.known.has(target)) { // the page has thrown this picture away, with all that was made for it
       this.known.add(target);
       if (isFlat(target)) for (const t of [...texturesOf(target), target.depthTexture]) if (t) this.owners.set(t, target);
-      target.addEventListener('dispose', () => { this.known.delete(target); this.common.delete(target); this.forget(target); if (this.calls.some((c) => c.target === target)) this.calls = []; });
+      if (this.resized.delete(target)) this.twins.set(target, null);
+      target.addEventListener('dispose', () => { if (this.twins.has(target)) this.resized.add(target); this.known.delete(target); this.common.delete(target); this.forget(target); if (this.calls.some((c) => c.target === target)) this.calls = []; });
     }
     const [object, camera] = (args ?? []) as [Object3D?, PerspectiveCamera?], scene = object as Scene | undefined;
     const often = scene?.isScene && (!this.ready || this.shared.has(rootOf(scene)));
