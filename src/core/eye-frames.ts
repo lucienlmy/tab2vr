@@ -8,6 +8,7 @@ import { withSize } from './eye-pipeline';
 import type { EyeNumbers } from './eye-numbers';
 import type { FrameQueue } from './loop';
 import type { FinishPass } from './page-finish';
+import { isMirrored } from './mirror';
 import { reflectsBelow } from './passes';
 import type { LastPicture } from './last-picture';
 import { drawAim, drawMarks, type Mark } from './marks';
@@ -717,7 +718,13 @@ export class EyeFrames {
   /** Where the page has its camera, while that one tells where the eye is. */
   get pagePlace(): Matrix4 | null { return this.seen ? this.kept : this.applied ? this.pageWorld : null; }
   noteReflection(camera: PerspectiveCamera): void {
-    if (this.applied || this.poses !== 'matrices' || !camera.isPerspectiveCamera || camera === this.camera || this.mirrors.has(camera)) return;
+    if (!camera.isPerspectiveCamera || camera === this.camera || this.mirrors.has(camera)) return;
+    if (this.applied) {
+      // The page has copied the lens of the eye: a mirror sees the other way round with it, and misses the outer side of the floor.
+      if (!this.holds(camera) && isMirrored(this.camera.matrixWorld, this.pagePlace, camera.matrixWorld)) this.evenOut(camera);
+      return;
+    }
+    if (this.poses !== 'matrices') return;
     if (!reflectsBelow(camera, { matrixWorld: this.kept }) && !(this.mirrored && reflectsBelow(camera, this.camera))) return;
     this.mirrored = true;
     this.evenOut(camera);

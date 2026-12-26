@@ -1,7 +1,8 @@
 import { Matrix4, Mesh, PerspectiveCamera, Plane, PlaneGeometry, Quaternion, Scene, ShaderMaterial, Vector3, Vector4, type Texture, WebGLRenderTarget } from 'three';
 import { describe, expect, it } from 'vitest';
 import { LastPicture } from '../../src/core/last-picture';
-import { Mirrors } from '../../src/core/mirror';
+import { evenLens } from '../../src/core/eye-frames';
+import { isMirrored, Mirrors } from '../../src/core/mirror';
 
 const WATER = -8.2;
 /** A player's eye with an uneven lens, looking down, to the side, and with the head a little on one side. */
@@ -60,6 +61,19 @@ describe('a mirror on the ground for the other eye', () => {
     same(c.matrixWorld, before[0], 'the page has its own back');
     same(c.projectionMatrix, before[1]);
     expect([c.matrixAutoUpdate, c.matrixWorldAutoUpdate]).toEqual([true, true]);
+  });
+
+  for (const clips of [false, true]) it(`with the even lens that holds both sides, the other eye gets its own even one${clips ? ', cut off at the water' : ''}`, () => {
+    const c = new PerspectiveCamera(), [left, right] = [eye(0), eye(0.05, 1.69, -0.2, 0.1, 0.25)], should = new PerspectiveCamera();
+    for (const [by, player] of [[c, left], [should, right]] as const) { below(by, player); evenLens(by.projectionMatrix, player.projectionMatrix); if (clips) cut(by); }
+    new Mirrors().of(c, left)!.during(right, () => { same(c.matrixWorld, should.matrixWorld, 'place'); same(c.projectionMatrix, should.projectionMatrix, 'lens'); });
+  });
+
+  it('a mirrored picture of the player is told from a camera beside him', () => {
+    const player = eye(0), c = new PerspectiveCamera();
+    below(c, player);
+    expect(isMirrored(player.matrixWorld, null, c.matrixWorld)).toBe(true);
+    expect(isMirrored(player.matrixWorld, null, eye(1).matrixWorld)).toBe(false);
   });
 
   it('a page that takes the look of the eye, but the place of its own camera, gets it from the eye', () => {

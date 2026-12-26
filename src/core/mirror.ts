@@ -2,6 +2,7 @@
 // flat for the two of them, like a sticker on the water. This works out where that camera is for the other eye, and what the water has to know then.
 import type { Matrix4, Object3D } from 'three';
 import type { Material, Mesh, PerspectiveCamera } from './three';
+import { evenLens } from './eye-frames';
 import { reflectsBelow } from './passes';
 
 interface Uniform { value: unknown }
@@ -40,10 +41,19 @@ function takenFrom(eye: Matrix4, page: Matrix4 | null, below: Matrix4): Matrix4 
   return [page, placed(eye, page), placed(page, eye)].find((m) => isUpsideDown(m, below)) ?? eye;
 }
 
+/** Is this camera the player's mirrored picture? Left and right have changed places in what it sees then, but not in its lens. */
+export const isMirrored = (eye: Matrix4, page: Matrix4 | null, below: Matrix4): boolean => isUpsideDown(takenFrom(eye, page, below), below);
+
 /** The lens of the page's camera for the other eye. Many pages cut off at the surface with it: that has to be the same surface from there. */
 function lensFor(page: Pose, first: Matrix4, second: Matrix4, world: Matrix4): Matrix4 {
-  const p = page.lens.elements, f = first.elements, rest = [0, 1, 3, 4, 5, 7, 8, 9, 11, 12, 13, 15];
-  if (!rest.every((i) => Math.abs(p[i]! - f[i]!) < 1e-5)) return page.lens.clone(); // a lens of its own
+  const p = page.lens.elements, rest = [0, 1, 3, 4, 5, 7, 8, 9, 11, 12, 13, 15], has = (lens: Matrix4) => rest.every((i) => Math.abs(p[i]! - lens.elements[i]!) < 1e-5);
+  if (!has(first)) {
+    const even = evenLens(first.clone(), first); // what a mirror gets from us
+    if (!has(even)) return page.lens.clone(); // a lens of its own
+    first = even;
+    second = evenLens(second.clone(), second);
+  }
+  const f = first.elements;
   const out = second.clone(), o = out.elements;
   if ([2, 6, 10, 14].every((i) => Math.abs(p[i]! - f[i]!) < 1e-5 * Math.max(1, Math.abs(f[i]!)))) return out;
   // The near plane is the third row and the fourth together. From the page's camera into the world, and from there to the new one.
