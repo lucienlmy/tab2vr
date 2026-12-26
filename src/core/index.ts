@@ -957,7 +957,7 @@ export class Tab2VR {
     const draw = () => {
       const scene = args[0] as Scene, camera = args[1] as PerspectiveCamera, eyes = main && v.depth === 1 ? eyeFrames!.firstOf(camera) : null;
       const plain = () => { v.render.apply(r, args); }, tape = main && v.depth === 1 && eyeFrames!.repeats ? this.tape : null, both = tape && eyeFrames!.firstSoon(camera), shown = eyeFrames?.last ?? null;
-      const said = !tape ? plain : both ? () => { tape.record(scene, camera, () => forBoth(camera, both), plain); } : eyeFrames!.isSecond ? () => { tape.second(scene, camera, plain, (eyeFrames!.numbers?.parted ?? 0) + (shown?.swapped ?? 0)); } : plain;
+      const said = !tape ? plain : both ? () => { tape.record(scene, camera, () => forBoth(camera, both), plain, shown?.turns); } : eyeFrames!.isSecond ? () => { tape.second(scene, camera, plain, (eyeFrames!.numbers?.parted ?? 0) + (shown?.swapped ?? 0)); } : plain;
       const own = shown && v.depth === 1 && !eyeFrames!.isSecond ? () => shown.first(said) : said;
       if (this.lean && !eyes && !eyeFrames!.isSecond) this.unseenShadows?.noteReuse(scene);
       const run = this.lean ? () => { this.lean!.draw(scene, v.depth === 1 ? eyeFrames!.last?.now ?? null : null, own, eyes && { camera, eyes }); } : own;

@@ -523,15 +523,19 @@ export class LastPicture {
 
   /** How many pictures the first eye was last given that are not the page's own: the second eye does not see those. */
   swapped = 0;
+  /** The matrices of the water that are made for each eye. */
+  turns: Uniform[] = [];
 
   /** `draw`: what was noted just now, by the page itself, for the first eye. What the water shows is drawn from that eye too, not from between the two. */
   first(draw: () => void): void {
     const call = this.now as Call | null;
+    this.turns = [];
     if (!call || this.playing || !this.noted || !this.always) return draw();
     if (call.mirror) { if (this.wet.has(call.target!)) call.mirror.during(this.camera, () => this.shift.keep(call.target!, draw), true); else draw(); return; }
     const own: Array<[Uniform, unknown]> = [];
     for (const { places } of call.shows) for (const { uniform, first } of places ?? []) { const to = first(); if (to) { own.push([uniform, uniform.value]); uniform.value = to; } }
     this.swapped = own.length;
+    this.turns = call.shows.flatMap(({ places }) => places?.map(({ uniform }) => uniform) ?? []);
     try { draw(); } finally { for (const [uniform, value] of own.reverse()) uniform.value = value; }
   }
 
