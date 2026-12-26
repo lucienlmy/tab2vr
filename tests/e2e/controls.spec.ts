@@ -513,7 +513,7 @@ for (const by of ['hand', 'stick'] as const) test(`a bird that flies to the curs
     c.quaternion.set(Math.cos(a) * Math.sin(b), Math.sin(a) * Math.cos(b), -Math.sin(a) * Math.sin(b), Math.cos(a) * Math.cos(b));
   }, [x, y, by === 'hand'] as const);
   await lead(0, 0);
-  await page.mouse.move(900, 500); // where the menu was pressed last
+  // The press that entered VR has left the mouse near the top of the page: nobody but the core brings it back to the middle.
   await expect.poll(() => channel(page)).toBe('keys');
   await expect.poll(async () => { const { x, y } = await cursor(); return Math.hypot(x, y); }, 'straight on').toBeLessThan(0.01);
   await page.waitForTimeout(1500); // the hand comes to rest
