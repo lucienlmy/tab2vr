@@ -1,3 +1,5 @@
+import { alphaOf, PANEL_TAG } from './page-ui';
+
 // "Click anywhere to start", "Press SPACE to begin": many pages begin with such words and no button at all.
 const VERB = 'start|play|begin|continue|resume|proceed|enter|ride|race|drive|fly|launch';
 // "To start", "to start the game" and no more: "to start the engine", "to play music", "to enter the car" are said in the middle of a game.
@@ -19,7 +21,19 @@ export function startAsk(text: string): StartAsk | null {
   return click || code ? { click, key: code } : null;
 }
 
-/** The element that asks, where the player sees it: not at the edges, where a game keeps its hints. */
+/** Does it stand on a sheet that keeps the mouse from the game? Such a page is no HUD, and has no edges for hints. */
+function onSheet(win: Window & typeof globalThis, el: Element): boolean {
+  const { document: doc, innerWidth: width, innerHeight: height } = win;
+  for (const over of doc.elementsFromPoint(width / 2, height / 2)) {
+    if (over.localName === PANEL_TAG) continue;
+    if (over.localName === 'canvas' || over === doc.body || over === doc.documentElement) return false;
+    const r = over.getBoundingClientRect(), { backgroundColor, backgroundImage } = win.getComputedStyle(over);
+    if (over.contains(el) && r.width >= width * 0.9 && r.height >= height * 0.9 && (alphaOf(backgroundColor) > 0.2 || backgroundImage !== 'none')) return !over.querySelector('canvas');
+  }
+  return false;
+}
+
+/** The element that asks, where the player sees it: over the game not at the edges, where a game keeps its hints. */
 export function findStartAsk(win: Window & typeof globalThis): { el: HTMLElement; ask: StartAsk } | null {
   const { document: doc, innerWidth: width, innerHeight: height } = win;
   if (!doc.body) return null;
@@ -35,7 +49,8 @@ export function findStartAsk(win: Window & typeof globalThis): { el: HTMLElement
       const ask = startAsk(text);
       if (!ask) continue;
       const r = el.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2;
-      if (r.width && x > width * 0.25 && x < width * 0.75 && y > height * 0.15 && y < height * 0.95) return { el: el as HTMLElement, ask };
+      const inside = x > 0 && x < width && y > 0 && y < height, middle = x > width * 0.25 && x < width * 0.75 && y > height * 0.15 && y < height * 0.95;
+      if (r.width && (middle || (inside && onSheet(win, el)))) return { el: el as HTMLElement, ask };
       break;
     }
   }
