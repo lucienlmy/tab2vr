@@ -15,6 +15,16 @@ test('everything else stays as the page has written it', () => {
     expect(plainShadowReads(s)).toBe(s);
 });
 
+test('the graphics card is not asked about a shader that needs no change', () => {
+  let asked = 0;
+  const gl = { texStorage2D() {}, SHADER_TYPE: 1, VERTEX_SHADER: 2, getShaderParameter: () => { asked++; return 2; }, shaderSource() {} } as unknown as WebGL2RenderingContext;
+  keepVertexShadows(gl);
+  gl.shaderSource({} as never, 'uniform sampler2DShadow s;uniform sampler2D map;float a=texture(s,p);vec4 b=textureLod(map,uv,0.);');
+  expect(asked).toBe(0);
+  gl.shaderSource({} as never, 'uniform sampler2DShadow s;float a=textureLod(s,p,0.);');
+  expect(asked).toBe(1);
+});
+
 test('only vertex shaders are changed', () => {
   const given: string[] = [], gl = { texStorage2D() {}, SHADER_TYPE: 1, VERTEX_SHADER: 2, getShaderParameter: (shader: { type: number }) => shader.type, shaderSource: (_: unknown, text: string) => { given.push(text); } } as unknown as WebGL2RenderingContext;
   keepVertexShadows(gl);

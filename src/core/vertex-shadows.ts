@@ -53,8 +53,10 @@ export function keepVertexShadows(gl: RenderingContext | null): void {
   };
   g.shaderSource = function (this: WebGL2RenderingContext, shader, source) {
     let text = source;
+    // The kind is asked for last: the page stands still until the graphics card has answered, and hardly any shader needs it.
     try {
-      if (typeof source === 'string' && source.includes('sampler2DShadow') && (types.get(shader) ?? this.getShaderParameter(shader, this.SHADER_TYPE)) === this.VERTEX_SHADER) text = plainShadowReads(source);
+      const plain = typeof source === 'string' ? plainShadowReads(source) : source;
+      if (plain !== source && (types.get(shader) ?? this.getShaderParameter(shader, this.SHADER_TYPE)) === this.VERTEX_SHADER) text = plain;
     } catch { text = source; }
     return before.call(this, shader, text);
   };
