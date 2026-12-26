@@ -2,7 +2,7 @@
 // the shapes are compared from update to update like the texts, nothing has to be loaded, and they are sharp at any size.
 import { flat, isOverWorld, movedLabel, over, piecesOf, undo, type FarMark, type FarText, type Flat, type Shadow } from './far-marks';
 import type { PageArt } from './page-art';
-import { alphaOf, hungOn, isHidden, PANEL_TAG, type Panels, type Picture, type Rect } from './page-ui';
+import { alphaOf, coveredBy, hungOn, isGone, isHidden, PANEL_TAG, type Panels, type Picture, type Rect } from './page-ui';
 
 const SHAPES = 'path,circle,ellipse,rect,line,polyline,polygon';
 /** What isn't there itself, only what it is used for. */
@@ -187,8 +187,10 @@ export class PageDrawings {
       yield;
       const place = { x: Math.round(box.left), y: Math.round(box.top), w: Math.round(box.width), h: Math.round(box.height) };
       if (this.isComplex(svg)) {
-        const found = this.opacityOf(svg, opacities) > 0.5 ? this.art.of(svg) : null;
-        if (found) pictures.push({ ...found, ...place });
+        // An icon of the HUD is not on top of the menu that opened over it.
+        if (panels && isGone(win, panels, svg, place)) continue;
+        const found = this.opacityOf(svg, opacities) > 0.5 ? this.art.of(svg) : null, over = found && panels ? coveredBy(win, panels, svg, place) : [];
+        if (found) pictures.push({ ...found, ...place, ...(over.length && { without: over }) });
         continue;
       }
       const shapes: Shape[] = [], solid: Rect[] = [], texts = !!svg.querySelector('text'), open = win.getComputedStyle(svg).overflowX === 'visible';

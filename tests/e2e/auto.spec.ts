@@ -226,6 +226,23 @@ test('a ring that the page draws with SVG and a bar that is only a colour are on
   expect(errors).toEqual([]);
 });
 
+test('an icon of the HUD that takes its drawing from elsewhere on the page is under the menu that opens over it', async ({ page }) => {
+  const errors = await open(page, 'mode=composer&ui=drawings');
+  await enterVr(page);
+  await page.evaluate(() => document.body.insertAdjacentHTML('beforeend', `<svg style="display:none"><symbol id="mark" viewBox="0 0 10 10"><path d="M0 0h10v10H0z"/></symbol></svg>
+    <svg id="icon" style="position:fixed;left:40px;top:500px;width:60px;height:60px;fill:#fff;pointer-events:none"><use href="#mark"/></svg>`));
+  const icon = () => page.evaluate(() => {
+    const { last } = (window.__tab2vr as unknown as { ui: { last: { pictures?: Array<{ x: number; y: number; w: number }> } } }).ui;
+    return (last.pictures ?? []).some((p) => p.x === 40 && p.y === 500 && p.w === 60);
+  });
+  await expect.poll(icon, 'on the HUD').toBe(true);
+  await page.evaluate(() => document.body.insertAdjacentHTML('beforeend', '<div id="paused" style="position:fixed;inset:0;z-index:5;background:#04111ab0;backdrop-filter:blur(13px);color:#fff;font-size:40px"><button style="font-size:40px">Resume</button> Paused</div>'));
+  await expect.poll(icon, 'under the menu').toBe(false);
+  await page.evaluate(() => document.getElementById('paused')!.remove());
+  await expect.poll(icon, 'back again').toBe(true);
+  expect(errors).toEqual([]);
+});
+
 for (const px of ['window', 'eye'] as const) test(`a ring that the page draws around something in its world is around it for each eye, placed by px of the ${px}`, async ({ page }) => {
   const errors = await open(page, `mode=game&ring=${px}`);
   await enterVr(page);
