@@ -19,20 +19,25 @@ const CERTAIN = 0.03; // rain on a windscreen bends the picture too: the same le
 const ENOUGH = 5; // looks for a smaller difference than that: the one in the middle counts
 const TRIES = 5; // to see spots in a picture that is made straight
 const BENT = 0.012; // less than this can't be told from the pixels
+const CORE = 0.8; // of its middle. A page lets what is bright glow, further to one side than to the other and up to 0.8 of the spot itself: only what is above that tells where the spot is
+const MIDDLE = 56; // pixels: most of a spot, 8 x 8 of them if the page leaves it as it is. As bright as the darkest of these is bright enough: water or a wiper may cover a part of the spot
 
 interface Lens { strength: number; bend: Bend }
 
 /** Where the light has come to, -1..1 from the middle, near `x`, `y`. `lit` and `dark`: RGBA with and without the spots. */
 export function comesTo(lit: ArrayLike<number>, dark: ArrayLike<number>, side: number, x: number, y: number, reach: number): { x: number; y: number } | null {
   const px = (n: number) => ((n + 1) / 2) * side, [cx, cy, r] = [px(x), px(y), (reach * side) / 2];
-  let sum = 0, sx = 0, sy = 0, most = 0;
+  let sum = 0, sx = 0, sy = 0;
   const at = (i: number) => Math.max(0, lit[i]! + lit[i + 1]! + lit[i + 2]! - dark[i]! - dark[i + 1]! - dark[i + 2]!);
   const each = (f: (v: number, i: number, j: number) => void) => {
     for (let j = Math.max(0, Math.floor(cy - r)); j < Math.min(side, cy + r); j++) for (let i = Math.max(0, Math.floor(cx - r)); i < Math.min(side, cx + r); i++) f(at((j * side + i) * 4), i, j);
   };
-  each((v) => { most = Math.max(most, v); });
+  const all: number[] = [];
+  each((v) => all.push(v));
+  all.sort((p, q) => q - p);
+  const most = all[0] ?? 0, full = Math.max(most / 3, all[MIDDLE - 1] ?? 0);
   if (most < 60) return null;
-  each((v, i, j) => { if (v > most / 3) { sum += v; sx += v * (i + 0.5); sy += v * (j + 0.5); } });
+  each((v, i, j) => { const w = Math.min(v, full) - full * CORE; if (w > 0) { sum += w; sx += w * (i + 0.5); sy += w * (j + 0.5); } });
   return { x: ((sx / sum) / side) * 2 - 1, y: ((sy / sum) / side) * 2 - 1 };
 }
 
