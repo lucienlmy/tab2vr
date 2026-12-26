@@ -1,6 +1,7 @@
 // Pages that show their board or their hero from above. On the screen that is the middle of the picture; in the headset the horizon is level, and
 // it would lie at the player's feet, with nothing before his eyes. The horizon stays level: it is the player who stands lower and further back,
 // just as far from what the page looks at, where he sees it a little below straight ahead.
+import type { Matrix4 } from 'three';
 import type { Mesh, Object3D, Vector3 } from './three';
 
 type V3 = [number, number, number];
@@ -24,18 +25,43 @@ const CLEAR = 0.8;
 const BUDGET = 1; // ms in a frame
 const GLIDE = 1200; // ms: from where he stood to where he is to stand
 const MANY = 20000, HEAVY = 6e6; // copies of a mesh, corners
+/** Corners a ray goes through at one go, about a tenth of a millisecond, and copies it may pass by meanwhile. */
+const BITE = 6000, PASSED = 200;
 
 interface Hit { distance: number; point: Vector3; object: Object3D }
-type Shape = Mesh & { isInstancedMesh?: boolean; isSkinnedMesh?: boolean };
+interface Ball { center: Vector3; radius: number; clone(): Ball; applyMatrix4(m: Matrix4): Ball }
+type Shape = Mesh & { isInstancedMesh?: boolean; isSkinnedMesh?: boolean; isBatchedMesh?: boolean; count?: number; getMatrixAt?(i: number, to: Matrix4): void };
+
+/** A mesh bite by bite, for a ray: a big one takes many frames' worth of time in one go. A bite is an object of ours that has all from the page's
+ * mesh but what it says itself; the page's own stays as it is. Null: nothing here for the ray, only time to look at the clock.
+ * `near`: whether the ray comes by there at all. */
+function* bites(mesh: Shape, count: number, near: (ball: Ball) => boolean): Generator<Shape | null> {
+  const shape = mesh.geometry, all = (shape.index ?? shape.attributes.position!).count, { start, count: told } = shape.drawRange, end = Math.min(all, start + told);
+  // Where the page has a search of its own for it, that is quick, and knows nothing of bites.
+  if (count * all <= BITE || mesh.isBatchedMesh || (shape as { boundsTree?: unknown }).boundsTree || Object.hasOwn(mesh, 'raycast')) { yield mesh; return; }
+  if (!shape.boundingSphere) shape.computeBoundingSphere();
+  const ball = shape.boundingSphere as Ball, at = mesh.matrixWorld.clone();
+  let passed = 0;
+  for (let i = 0; i < count; i++) {
+    if (mesh.isInstancedMesh) { mesh.getMatrixAt!(i, at); at.premultiply(mesh.matrixWorld); }
+    if (!near(ball.clone().applyMatrix4(at))) { if (++passed % PASSED === 0) yield null; continue; }
+    for (let from = start; from < end; from += BITE) {
+      const part = Object.create(shape, { drawRange: { value: { start: from, count: Math.min(BITE, end - from) } } }) as Mesh['geometry'];
+      yield Object.create(mesh, { geometry: { value: part }, ...(mesh.isInstancedMesh && { count: { value: 1 }, getMatrixAt: { value: (_: number, to: Matrix4) => mesh.getMatrixAt!(i, to) } }) }) as Shape;
+    }
+  }
+}
 
 /** What a ray meets first. One mesh at a time: the page has many. What has a skeleton is left out: it goes about, so it is neither the ground nor
- * in the way for long, and three.js works out where every corner of it is anew for a ray. `solid`: only what hides the things behind it. */
-export function* meets(scene: Object3D, from: V3, dir: V3, far: number, solid: boolean, layers: number, V: new (x: number, y: number, z: number) => Vector3): Generator<void, V3 | null> {
+ * in the way for long, and three.js works out where every corner of it is anew for a ray. `solid`: only what hides the things behind it.
+ * `any`: whatever it meets will do, the first one found. */
+export function* meets(scene: Object3D, from: V3, dir: V3, far: number, solid: boolean, layers: number, V: new (x: number, y: number, z: number) => Vector3, any = false): Generator<void, V3 | null> {
   const origin = new V(...from), direction = new V(...dir), todo: Object3D[] = [scene];
   // Only what three's own meshes ask of a Raycaster.
   const intersectsSphere = (s: { center: Vector3; radius: number }) => { const to = s.center.clone().sub(origin); return to.addScaledVector(direction, -Math.max(0, to.dot(direction))).length() <= s.radius; };
   const caster = { ray: { origin, direction, intersectsSphere }, near: 0, far, camera: null, params: { Mesh: {}, Line: { threshold: 0 }, LOD: {}, Points: { threshold: 0 }, Sprite: {} } };
   let best: Hit | null = null;
+  const near = (b: Ball) => b.center.distanceTo(origin) - b.radius < caster.far && intersectsSphere(b);
   for (let o = todo.pop(); o; o = todo.pop()) {
     if (!o.visible) continue;
     todo.push(...o.children);
@@ -44,10 +70,15 @@ export function* meets(scene: Object3D, from: V3, dir: V3, far: number, solid: b
     if (count > MANY || count * (mesh.geometry.index ?? mesh.geometry.attributes.position).count > HEAVY && !mesh.isInstancedMesh) continue;
     const looks = ([] as Mesh['material'][]).concat(mesh.material).flat();
     if (!looks.some((m) => m?.visible && (!solid || (m.depthWrite && !(m.transparent && m.opacity < 0.9))))) continue;
-    const hits: Hit[] = [];
-    try { mesh.raycast(caster as never, hits as never); } catch { /* a mesh of its own kind */ }
-    for (const h of hits) if (h.distance < (best?.distance ?? far)) best = h;
-    yield;
+    try {
+      for (const bite of bites(mesh, mesh.isInstancedMesh ? count : 1, near)) {
+        const hits: Hit[] = [];
+        bite?.raycast(caster as never, hits as never);
+        for (const h of hits) if (h.distance < caster.far) { best = h; caster.far = h.distance; } // what is further off need not be looked at
+        if (best && any) return [best.point.x, best.point.y, best.point.z];
+        yield;
+      }
+    } catch { /* a mesh of its own kind */ }
   }
   return best && [best.point.x, best.point.y, best.point.z];
 }
@@ -109,7 +140,7 @@ export class FromAbove {
   private *look(pos: V3, down: number, ahead: { x: number; z: number }, meter: number, view: { far: number; layers: number; /** the tangent of half the height of its picture */ lens?: number }, V: new (x: number, y: number, z: number) => Vector3): Generator<void, void> {
     const scene = this.scene();
     if (!scene) return;
-    const c = Math.cos(down), ray = (from: V3, dir: V3, far: number, solid = true) => meets(scene, from, dir, far, solid, view.layers, V);
+    const c = Math.cos(down), ray = (from: V3, dir: V3, far: number, solid = true, any = false) => meets(scene, from, dir, far, solid, view.layers, V, any);
     const middle = yield* ray(pos, [ahead.x * c, -Math.sin(down), ahead.z * c], view.far, false);
     const far = middle && Math.hypot(middle[0] - pos[0], middle[1] - pos[1], middle[2] - pos[2]);
     if (!far || far < (this.still() ? TABLE : NEAR) * meter) { this.found = null; return; }
@@ -117,12 +148,12 @@ export class FromAbove {
     for (const angle of [first, ...STEPS.filter((s) => s > first)]) {
       if (angle >= down) break;
       const at = standing(pos, down, ahead, far, angle, reach);
-      const above = yield* ray([at[0], pos[1], at[2]], [0, -1, 0], pos[1] - at[1] + room); // not in the ground, nor in a tree
+      const above = yield* ray([at[0], pos[1], at[2]], [0, -1, 0], pos[1] - at[1] + room, true, true); // not in the ground, nor in a tree
       let clear = !above;
       for (const side of [0, -0.15, 0.15]) {
         if (!clear) break;
         const d: V3 = [middle[0] - ahead.z * side * far - at[0], middle[1] - at[1], middle[2] + ahead.x * side * far - at[2]], l = Math.hypot(...d);
-        clear = !(yield* ray(at, [d[0] / l, d[1] / l, d[2] / l], l * CLEAR));
+        clear = !(yield* ray(at, [d[0] / l, d[1] / l, d[2] / l], l * CLEAR, true, true));
       }
       if (clear) { this.found = { far, angle, reach }; return; }
     }

@@ -79,6 +79,21 @@ describe('a page that looks from above', () => {
     expect(asked).toBe(0);
   });
 
+  it('goes through a big mesh, and many big copies, bit by bit, and finds the same as in one go', () => {
+    const fine = () => new PlaneGeometry(400, 400, 300, 300).rotateX(-Math.PI / 2), bits = (m: Mesh) => { let most = 0, asked = 0; const was = Object.getPrototypeOf(m).raycast; // what one frame may cost: corners in one go
+      const own = m.geometry.index!.count; m.constructor.prototype.raycast = function (this: Mesh, ...a: unknown[]) { if (this.geometry && (this === m || Object.getPrototypeOf(this) === m)) { asked++; most = Math.max(most, Math.min(own, this.geometry.drawRange.count) * ((this as unknown as InstancedMesh).count ?? 1)); } return was.apply(this, a); };
+      return () => { m.constructor.prototype.raycast = was; return { most, asked }; }; };
+    const ground = new Mesh(fine(), new MeshBasicMaterial()), s = stage(60, 23, ground), done = bits(ground); s.scene.remove(s.ground);
+    const range = ground.geometry.drawRange, r = s.run(6000), seen = done();
+    expect(r.down).toBeCloseTo(40, 1); expect(seen.asked).toBeGreaterThan(10); expect(seen.most).toBeLessThanOrEqual(6000);
+    expect(ground.geometry.drawRange).toBe(range); expect(range).toEqual({ start: 0, count: Infinity });
+    const tiles = new InstancedMesh(fine(), new MeshBasicMaterial(), 9), t = stage(60, 23, tiles); t.scene.remove(t.ground);
+    for (let i = 0; i < 9; i++) tiles.setMatrixAt(i, new Matrix4().makeTranslation((i - 4) * 400, 0, 0));
+    const over = bits(tiles), u = t.run(6000), told = over();
+    expect(u.down).toBeCloseTo(40, 1); expect(told.most).toBeLessThanOrEqual(6000);
+    expect(tiles.count).toBe(9); expect(Object.hasOwn(tiles, 'getMatrixAt')).toBe(false);
+  });
+
   it('stays where the page put it when nothing is clear', () => {
     expect(stage(60, 23, box(200, 12.5, 1, 0, 6.25, 8)).run().down).toBeCloseTo(60, 1);
   });
