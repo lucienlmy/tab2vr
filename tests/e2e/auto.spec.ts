@@ -246,12 +246,13 @@ test('an icon of the HUD that takes its drawing from elsewhere on the page is un
 test('icons, drawings and pictures of the page do not stay around a dialog that has it out of reach', async ({ page }) => {
   const errors = await open(page, 'mode=composer&ui=drawings');
   await enterVr(page);
+  // The emulator puts the game over the page: so high up.
   await page.evaluate(() => {
     const c = Object.assign(document.createElement('canvas'), { width: 80, height: 80 }), ctx = c.getContext('2d')!;
     ctx.fillStyle = '#f80'; ctx.fillRect(0, 0, 80, 80);
     const at = (x: number) => `position:absolute;left:${x}px;top:200px;width:80px;height:80px;fill:#fff`;
     document.body.insertAdjacentHTML('beforeend', `<svg style="display:none"><symbol id="mark" viewBox="0 0 10 10"><path d="M0 0h10v10H0z"/></symbol></svg>
-      <div style="position:fixed;inset:0;z-index:5;background:#04111a;color:#fff;font-size:40px"><button style="font-size:40px">Resume</button> Paused
+      <div style="position:fixed;inset:0;z-index:1000;background:#04111a;color:#fff;font-size:40px"><button style="font-size:40px">Resume</button> Paused
         <svg style="${at(20)}"><use href="#mark"/></svg><svg viewBox="0 0 10 10" style="${at(120)}"><path d="M0 0h10v10H0z"/></svg><img src="${c.toDataURL()}" style="${at(220)}"></div>
       <dialog id="saves" style="font-size:30px"><button style="font-size:30px">Close</button> Saves <svg width="70" height="70" fill="#000"><use href="#mark"/></svg></dialog>`);
   });
