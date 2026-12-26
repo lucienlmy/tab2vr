@@ -15,6 +15,7 @@ const LINEAR_FILTER = 1006, SRGB_ENCODING = 3001, DOUBLE_SIDE = 2;
 const FAR = 30; // meters: marks of the world are at least this far for the eyes, as most of what they are on
 const POINT = 0.024; // meters at a distance of 1 m
 const BEAM = 5, BEAM_WIDTH = 0.006; // meters
+const PAST_NEAR = 1.5; // from the eyes: the near plane is flat, and to the sides it is further away
 type Vec = [number, number, number];
 const SHARP = 2.5, LARGEST = 1024; // pixels for a px of the page, and of one piece
 
@@ -60,10 +61,12 @@ export function borrow(renderer: WebGLRenderer, pageScene: Scene, target: WebGLR
   return { quad, SceneC, GroupC };
 }
 
-/** The ray from the hand towards `to`, as far as it can still be seen; `head`: the eyes' place, a matrix. */
-export function beamTo(hand: Vec, to: Vec, head: ArrayLike<number>, meter: number): number[] {
-  const way = to.map((v, i) => v - hand[i]!), long = Math.hypot(...way) || 1, k = Math.min(1, (BEAM * meter) / long);
-  const from = hand.map((v, i) => v - head[12 + i]!) as Vec, m = rayStrip({ from, to: from.map((v, i) => v + way[i]! * k) as Vec }, BEAM_WIDTH * meter);
+/** The ray from the hand towards `to`, as far as it can still be seen; `head`: the eyes' place, a matrix; `near`: nothing nearer to them is drawn, so it begins past that and is not cut off there. */
+export function beamTo(hand: Vec, to: Vec, head: ArrayLike<number>, meter: number, near = 0): number[] {
+  const from = hand.map((v, i) => v - head[12 + i]!) as Vec, way = to.map((v, i) => v - hand[i]!), long = Math.hypot(...way) || 1;
+  const along = from.reduce((n, v, i) => n + (v * way[i]!) / long, 0), short = (near * PAST_NEAR) ** 2 - from.reduce((n, v) => n + v * v, 0);
+  const a = short > 0 ? Math.min(Math.sqrt(along * along + short) - along, long * 0.9) : 0, b = Math.min(long, a + BEAM * meter);
+  const at = (d: number) => from.map((v, i) => v + (way[i]! * d) / long) as Vec, m = rayStrip({ from: at(a), to: at(b) }, BEAM_WIDTH * meter);
   for (let i = 0; i < 3; i++) m[12 + i]! += head[12 + i]!;
   return m;
 }
@@ -245,7 +248,7 @@ export class VrScreen extends FlatScreen<MeshTile> {
     const r = (POINT * world.page.lens[5]! * size.h * (point.takes ? 1.35 : 1) * (point.pressed ? 0.65 : 1)) / 4; // half of it, px
     const at = placeFar([1, 0, 0, 1, point.x, point.y], { x: -r, y: -r, w: 2 * r, h: 2 * r }, size, world.page, point.far ? inside(point.far) : distance);
     this.put(point.takes ? this.takes : this.aimed, at);
-    if (point.hand) this.put(this.beam, beamTo(point.hand, [0, 1, 2].map((i) => at[12 + i]! + (at[i]! + at[4 + i]!) / 2) as Vec, world.page.world, meter));
+    if (point.hand) this.put(this.beam, beamTo(point.hand, [0, 1, 2].map((i) => at[12 + i]! + (at[i]! + at[4 + i]!) / 2) as Vec, world.page.world, meter, eye.near));
   }
 
   private put(mesh: Mesh, to: number[]): void {

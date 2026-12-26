@@ -142,6 +142,8 @@ describe('pages in which nothing can walk', () => {
     expect(ends(beamTo([100.2, 9.6, 49.7], [100.2, 9.6, 46.7], head, 1))).toEqual([close([100.2, 9.6, 49.7]), close([100.2, 9.6, 46.7])]);
     const [from, to] = ends(beamTo([100.2, 9.6, 49.7], [100.2, 9.6, 9.7], head, 2));
     expect([from, to], 'five meters of a world where a meter is two').toEqual([close([100.2, 9.6, 49.7]), close([100.2, 9.6, 39.7])]);
+    const [begins, stops] = ends(beamTo([100, 10, 49.9], [100, 10, 9.9], head, 1, 0.4));
+    expect([begins, stops], 'a hand nearer than anything is drawn').toEqual([close([100, 10, 49.4]), close([100, 10, 44.4])]);
   });
   it('a page that looks again in its own frames finds the same', () => {
     const cam = new PerspectiveCamera(), other = new PerspectiveCamera(), pick = new HandPick(), ray = new Raycaster(), hooks = hookMath(cam as never);
