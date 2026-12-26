@@ -633,6 +633,8 @@ export class OwnAim {
   shotAt = -Infinity;
   private since = new Map<string, number>();
   private readonly known = new Set<string>();
+  /** The page has something to aim with there at the moment, and it was left out. */
+  found = false;
 
   /** `hole`: a square in the middle, a fraction of the height. */
   without(c: Content, page: { width: number; height: number }, hole: number, now: number): Content {
@@ -655,6 +657,7 @@ export class OwnAim {
       ...(c.drawings && { drawings: c.drawings.filter((d) => !aims(d, 'drawing')) }),
     };
     this.since = seen;
+    this.found = [...seen.keys()].some((key) => this.known.has(key));
     return without;
   }
 }

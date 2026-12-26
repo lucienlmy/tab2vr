@@ -379,6 +379,21 @@ test('a ship: the page says what its keys do, the sticks steer it, the hand does
   expect(await page.evaluate(() => window.__tab2vr.settings.levelHorizon), 'it rolls').toBe(false);
 });
 
+test('a ship with a crosshair in the middle of its page: it is out in the world, on the line of its nose, as long as the page shows one', async ({ page }) => {
+  await page.addInitScript(() => addEventListener('DOMContentLoaded', () => document.body.insertAdjacentHTML('beforeend', '<p style="display:none">WASD/QE — fly · Space — fire · Mouse — aim</p><style>#cross{position:absolute;left:50%;top:50%;width:2px;height:2px;margin:-1px 0 0 -1px;background:#7df}#cross::before,#cross::after{content:"";position:absolute;background:#7df;top:0;width:14px;height:2px}#cross::before{left:-22px}#cross::after{left:10px}</style><div id="cross"></div>')));
+  await open(page, 'mode=game&pad=off&drive=plane');
+  await page.evaluate(() => { void document.querySelector<HTMLElement>('canvas[data-engine]')!.requestPointerLock(); });
+  await expect.poll(() => report(page).then((r) => r.controls)).toMatchObject({ channel: 'mouse', flies: true });
+  const now = () => page.evaluate(() => {
+    const t = window.__tab2vr as unknown as { aims: boolean; eyeFrames: { aiming: string | null } | null; ui: { last: { boxes: Array<{ x: number; y: number; w: number; h: number }> } | null } };
+    const flat = t.ui.last?.boxes.filter((b) => b.w < 20 && Math.abs(b.x + b.w / 2 - innerWidth / 2) < 30 && Math.abs(b.y + b.h / 2 - innerHeight / 2) < 10).length;
+    return [t.eyeFrames ? t.eyeFrames.aiming : t.aims ? 'page' : null, flat];
+  });
+  await expect.poll(now).toEqual(['page', 0]);
+  await page.evaluate(() => { document.getElementById('cross')!.style.display = 'none'; });
+  await expect.poll(now, 'the page shows none: neither do we').toEqual([null, 0]);
+});
+
 test('the window is not in front any more: the game goes on in VR, and hears of it again after that', async ({ page }) => {
   await open(page, 'mode=game&pad=off');
   const lost = () => page.evaluate(() => {

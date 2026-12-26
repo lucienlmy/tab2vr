@@ -1262,7 +1262,9 @@ export class Tab2VR {
     this.keys.use(controls.keys);
     if (controls.wheel && this.keys.smooth === 'none') this.log.note('controls: the left stick is a wheel');
     this.keys.smooth = controls.smooth;
-    this.ui.hole = controls.channel === 'mouse' ? AIM_HOLE : 0;
+    // Shots of a ship go where its nose points, not where the hand does: its page's own crosshair, if it has one, is replaced by ours on that line.
+    this.ui.hole = controls.channel === 'mouse' && !controls.flies ? AIM_HOLE : 0;
+    this.ui.marksHole = controls.flies && !this.active?.gpu ? AIM_HOLE : 0;
     this.ui.setControls({ keys: controls.keys, mouse: controls.mouse ?? (controls.cursor.steers || controls.drag.works ? { turn: controls.turn } : undefined), ...(controls.channel === 'gamepad' && { padDoes: (act) => this.help?.names.doer(act, controls.words), padNames: { ...CAREFUL_NAMES, ...pedalNames(this.help?.names.pedals(controls.words) ?? {}) } }) });
     if (controls.rolls && !rolls) this.goAlong();
     if (channel === controls.channel && person === controls.person && flies === controls.flies && looks === !!controls.mouse) return;
@@ -1809,7 +1811,9 @@ export class Tab2VR {
 
   private pollMouse(v: View, pad: Gamepad | undefined): void {
     const { mouseAim: aim, stickLook, rig, lock } = this;
-    this.aims = false;
+    const ahead = !this.own && !!this.controls?.flies && this.ui.aim.found && this.playing;
+    this.aims = ahead;
+    if (this.eyeFrames && this.controls?.flies) this.eyeFrames.aiming = ahead ? 'page' : null;
     if (!(aim || stickLook) || !rig || !lock || !v.camera) return;
     const playing = !!lock.element;
     const ray = this.aimRay && anglesOfRay(this.aimRay.dir);
@@ -1819,8 +1823,8 @@ export class Tab2VR {
       stickLook!.poll(stick, this.win.performance.now(), stickLook!.goesBack ? anglesOfRay(placeOf(v.camera, rig.zUp).dir) : undefined);
       if (!this.own && !stickLook!.goesBack) rig.heading = null;
       const { sight, aims } = this.mouse ?? {};
-      this.aims = !!aims && playing;
-      if (this.eyeFrames) this.eyeFrames.aiming = aims && playing ? 'page' : playing && sight && this.keys.holds(sight) ? 'head' : null;
+      this.aims = ahead || (!!aims && playing);
+      if (this.eyeFrames) this.eyeFrames.aiming = this.aims ? 'page' : playing && sight && this.keys.holds(sight) ? 'head' : null;
       return;
     }
     const { sight } = this.mouse ?? {};

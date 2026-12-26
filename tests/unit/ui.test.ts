@@ -216,6 +216,9 @@ describe('the page aims with pieces of its own, and ours is in the world', () =>
     const aim = new OwnAim();
     still(aim);
     expect(look(aim, 800, [...cross(), ...rest]).boxes).toEqual(rest);
+    expect(aim.found).toBe(true);
+    look(aim, 850, rest);
+    expect(aim.found, 'the page shows none any more').toBe(false);
     aim.shotAt = 900;
     expect(look(aim, 900, [...cross(6, '#f00'), ...rest]).boxes).toEqual(rest);
     for (let t = 1500; t <= 2200; t += 100) look(aim, t, [], [text('+', 634), text('8', 640), text('+', 100)]);

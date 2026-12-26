@@ -111,6 +111,8 @@ export class UiMirror {
   other: ((c: HTMLCanvasElement) => boolean) | null = null;
   /** … a part of the middle of a large one that is left out: our own crosshair is in the world. */
   hole = 0;
+  /** … or only small marks there are left out, and canvases stay whole: ours is there while the page has one (`aim.found`). */
+  marksHole = 0;
   readonly aim = new OwnAim();
   /** What was on the screen at the last update. */
   last: Content | null = null;
@@ -386,7 +388,10 @@ export class UiMirror {
       }
       if (content.state === 'empty' && (content.drawings?.length || content.pictures?.length)) Object.assign(content, { state: 'hud', boxes: layout.boxes.filter((b) => !b.own) });
     }
-    if (this.hole && !this.page.pictures && content.state === 'hud') content = this.aim.without(content, layout, this.hole, this.now());
+    const middle = this.hole || this.marksHole;
+    if (middle && !this.page.pictures && content.state === 'hud') content = this.aim.without(content, layout, middle, this.now());
+    else if (middle && !this.page.pictures && content.state === 'empty') this.aim.without({ state: 'hud', items: layout.items, boxes: layout.boxes }, layout, middle, this.now()); // a page without a word may have one
+    else this.aim.found = false;
     const far = content.state !== 'menu' && !settingsOpen && settings.hud;
     this.far = [...(far && world.length ? yield* this.drawings.marks(world) : []), ...(far && names.length ? yield* this.drawings.labels(names) : [])];
     if (this.page.picturesRedrawn) {
