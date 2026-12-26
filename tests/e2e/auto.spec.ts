@@ -325,7 +325,7 @@ test('a name in the world that can be pressed is on its thing while no laser rea
   await reach(false);
   await expect.poll(far).toEqual([false, 1]);
   // A menu has the laser: what can be pressed is in it.
-  await page.evaluate(() => document.body.insertAdjacentHTML('beforeend', '<div id="pause" style="position:fixed;inset:0;background:#000c;color:#fff"><button style="width:300px;height:60px">Resume</button></div>'));
+  await page.evaluate(() => document.body.insertAdjacentHTML('beforeend', '<div id="pause" style="position:fixed;inset:0;z-index:1000;background:#000c;color:#fff"><button style="width:300px;height:60px">Resume</button></div>'));
   await expect.poll(far).toEqual([true, 0]);
   await expect.poll(() => page.evaluate(() => (window.__tab2vr as unknown as { ui: { state: string } }).ui.state)).toBe('menu');
   expect(errors).toEqual([]);
