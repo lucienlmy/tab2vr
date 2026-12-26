@@ -9,6 +9,7 @@ const OVER = 0.98;
 /** How long the way back to the page's camera takes at least, ms, and how fast he turns on it at most on average, radians a second. */
 const BACK = 1200, BACK_TURN = 0.9;
 const EASE_MS = 1500; // from a level horizon to one that goes along: over the top of a loop that is most of half a turn
+const EASE_STEP = 50; // so much of it at most in one frame: after a hitch the view goes on from where it was
 
 export class Rig {
   /** Camera to render with: three.js replaces it with the stereo pair, relative to its parent (the rig). */
@@ -52,7 +53,7 @@ export class Rig {
   /** Where the body stood when the page drew its world last. */
   private kept: Matrix4 | null = null;
   /** The horizon has just begun to go along with the page's camera, or no longer does: how the player still stands to where he will. */
-  private easing: { from: Quaternion; at: number } | null = null;
+  private easing: { from: Quaternion; at: number; done: number } | null = null;
   private level: boolean | null = null;
   private readonly faced: Quaternion;
   /** From a world with y up to one with z up. */
@@ -113,12 +114,13 @@ export class Rig {
   private ease(level: boolean, now: number): void {
     const { quat, turned } = this;
     if (this.heading !== null) { this.level = this.easing = null; return; }
-    if (this.level !== null && level !== this.level) this.easing = { from: quat.clone().invert().multiply(this.faced), at: now };
+    if (this.level !== null && level !== this.level) this.easing = { from: quat.clone().invert().multiply(this.faced), at: now, done: 0 };
     this.level = level;
     if (this.easing) {
-      const k = (now - this.easing.at) / EASE_MS;
+      const e = this.easing, k = (e.done += Math.min(EASE_STEP, now - e.at)) / EASE_MS;
+      e.at = now;
       if (k >= 1) this.easing = null;
-      else quat.multiply(turned.identity().slerp(this.easing.from, 1 - k * k * (3 - 2 * k)));
+      else quat.multiply(turned.identity().slerp(e.from, 1 - k * k * (3 - 2 * k)));
     }
     this.faced.copy(quat);
   }

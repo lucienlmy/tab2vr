@@ -33,7 +33,7 @@ it('when the horizon begins to go along in a loop, the view turns over smoothly 
     const turn = 1.2, step = 1 / 72; // radians and seconds
     let most = 0, a = 1.2, level = true;
     for (let k = 0; k < 260; k++, a += turn * step) {
-      now.mockReturnValue(k * step * 1000);
+      now.mockReturnValue(k * step * 1000 + (k > 60 ? 700 : 0)); // on the way over the game stands still for 0.7 s
       if (a > Math.PI / 2 + 0.2) level = false;
       cam.rotation.set(a, 0, 0); cam.updateMatrixWorld(true);
       rig.follow(cam as never, { ...SETTINGS, levelHorizon: level } as never);
@@ -41,7 +41,7 @@ it('when the horizon begins to go along in a loop, the view turns over smoothly 
       if (k) most = Math.max(most, front.angleTo(was[0]), up.angleTo(was[1]));
       was[0].copy(front); was[1].copy(up);
     }
-    expect(most * 180 / Math.PI, 'degrees in a frame').toBeLessThan(4);
+    expect(most * 180 / Math.PI, 'degrees in a frame').toBeLessThan(10);
     expect(level).toBe(false);
     expect(front.angleTo(new Vector3().setFromMatrixColumn(cam.matrixWorld, 2)), 'as the page has it').toBeLessThan(1e-3);
   } finally { now.mockRestore(); }
