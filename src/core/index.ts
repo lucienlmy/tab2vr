@@ -38,6 +38,7 @@ import { Stroll } from './stroll';
 import { CursorHand, CursorRay, CursorSender, type Area } from './cursor-stick';
 import { DragSender } from './drag-turn';
 import { isWheel, KeySender } from './keys';
+import { keepOver } from './kept-hooks';
 import { LaserPointer, rayOf, type Laser, type LaserMode } from './laser';
 import { LateReads } from './late-reads';
 import { LayerParts, withEyeLayers } from './layers';
@@ -608,18 +609,22 @@ export class Tab2VR {
     };
 
     const self = this;
-    renderer.render = function (this: WebGLRenderer, ...args: Parameters<RenderFn>) {
+    const render: RenderFn = function (this: WebGLRenderer, ...args) {
       const scenes = (args[0] as Scene)?.isScene ? 1 : 0;
       v.depth++;
       v.scenes += scenes;
       try { if (self.quiet && self.active === v) self.quiet.draw(() => self.onRender(v, args)); else self.onRender(v, args); } finally { v.depth--; v.scenes -= scenes; }
       if (self.active && self.active !== v && !v.depth) self.ui.drewBeside(renderer.domElement);
     };
-    renderer.setAnimationLoop = (cb) => {
+    const setAnimationLoop: WebGLRenderer['setAnimationLoop'] = (cb) => {
       v.pageLoop = cb;
       if (this.active !== v) return v.setAnimationLoop.call(renderer, cb);
       return (gpu ? Promise.resolve() : undefined) as void; // WebGPURenderer: a page may wait for it
     };
+    // A page that stops its loop for a while asks first which one it was: in VR that is not ours, or it would give us our own.
+    const asked = gpu?.getAnimationLoop;
+    const getAnimationLoop = asked && (() => (this.active === v ? v.pageLoop : asked.call(gpu)));
+    keepOver(renderer as WebGLRenderer & Pick<GpuRenderer, 'getAnimationLoop'>, { render, setAnimationLoop, ...(getAnimationLoop && { getAnimationLoop }) });
   }
 
   /** The device exists from the page's first draw on. */

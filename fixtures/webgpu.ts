@@ -28,6 +28,8 @@
 //   ?told                               rows of boxes, each told by the page where the camera is: upper row all the same, lower row how far it is
 //                                       from that box. Magenta: that is not where the camera of the picture is
 //   ?aside                              the page has its shaders built aside, and leaves out what waits for its own
+//   ?listed                             the page puts its own method over the renderer's to list what it draws, then deletes it; with animloop
+//                                       `__fixture.pauseLoop()` stops its loop and gives the renderer back the one it had
 //   ?webgl                              WebGPURenderer without WebGPU
 import * as THREE from 'three/webgpu';
 import { Fn, cameraPosition, float, getViewPosition, ivec2, length, mix, modelWorldMatrix, mrt, normalize, output, velocity, pass, positionView, reflector, rtt, screenCoordinate, screenSize, screenUV, texture, uniform, uv, vec2, vec4 } from 'three/tsl';
@@ -319,6 +321,12 @@ if (params.has('aside')) {
   const list = (renderer as unknown as { _pipelines: { updateForRender(o: object): void; getForRender(o: object, promises: Array<Promise<void>>): void } })._pipelines;
   list.updateForRender = (o) => { list.getForRender(o, []); };
 }
+if (params.has('listed')) {
+  renderer.render = () => {};
+  frame(0);
+  delete (renderer as Partial<THREE.WebGPURenderer>).render;
+}
+state.pauseLoop = () => { const loop = renderer.getAnimationLoop(); void renderer.setAnimationLoop(null); void renderer.setAnimationLoop(loop); };
 if (mode === 'animloop') void renderer.setAnimationLoop(frame);
 else {
   const tick = (time: number) => { requestAnimationFrame(tick); frame(time); };

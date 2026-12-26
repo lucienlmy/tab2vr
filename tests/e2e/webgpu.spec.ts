@@ -107,6 +107,29 @@ test('a page whose renderer we have found late goes on in VR and after it', asyn
   expect(errors).toEqual([]);
 });
 
+for (const mode of ['animloop', 'pipeline']) test(`${mode}: a page that has put its own draw over that of three.js for a while, and deleted it: its world is there in VR`, async ({ page }) => {
+  const errors = await open(page, `mode=${mode}&listed`);
+  await enterVr(page);
+  await page.waitForTimeout(800);
+  const red = await eyes(page, 'red');
+  expect(red.left.count).toBeGreaterThan(100);
+  expect(red.left.x - red.right.x, 'a near object is further right for the left eye').toBeGreaterThan(0.01);
+  expect(errors).toEqual([]);
+});
+
+test('a page that stops its loop in VR, and gives the renderer back the one it had, goes on in VR and after it', async ({ page }) => {
+  const errors = await open(page, 'mode=animloop');
+  await enterVr(page);
+  await page.evaluate(() => (window.__fixture as unknown as { pauseLoop(): void }).pauseLoop());
+  const before = await frames(page);
+  await expect.poll(() => frames(page), 'in VR').toBeGreaterThan(before + 5);
+  await page.getByRole('button', { name: 'Exit VR' }).click();
+  await expect(enter(page)).toBeVisible();
+  const after = await frames(page);
+  await expect.poll(() => frames(page), 'after VR').toBeGreaterThan(after + 5);
+  expect(errors).toEqual([]);
+});
+
 for (const mode of ['raf', 'pipeline']) test(`${mode}: colours that the canvas itself finishes are the same in VR, and after it`, async ({ page }) => {
   const errors = await open(page, `mode=${mode}&hardware`);
   const sky = async () => { // the background, above everything
