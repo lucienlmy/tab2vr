@@ -208,6 +208,9 @@ export class PadNames {
   /** Buttons that a row of hints has named, and what a lone letter said of each before that: that is the key of the same letter, not news of the button. */
   private readonly told = new Set<string>();
   private readonly lone = new Map<string, string>();
+  /** What a lone letter with no hints of a gamepad around it said before the page had any row of them: of the keyboard, too. */
+  private readonly early = new Map<string, string>();
+  private isKey(id: string, what: string): boolean { return this.told.has(id) && this.lone.get(id) === what || this.told.size > 0 && this.early.get(id) === what; }
   /** What the page has said of a button; what its hints said and say no more gives way to what its scripts have for the button. */
   private saidOf(id: string): string | undefined { return this.gone.has(id) && this.table[Number(id)] ? undefined : this.shown.get(id); }
   /** The button that stands for a key. */
@@ -294,7 +297,12 @@ export class PadNames {
     const inRow = ({ own }: { own: Element }) => (row.get(own.parentElement!)?.size ?? 0) >= 3;
     for (const f of mine) if (!f.sure && !inRow(f) && !this.told.has(f.id)) this.lone.set(f.id, f.what);
     for (const f of mine) if (inRow(f)) this.told.add(f.id);
-    for (const { id, what } of [...mine.filter(inRow), ...mine]) if (!found.has(id)) found.set(id, what);
+    if (!this.told.size) for (const f of all) if (!f.sure && !mine.includes(f)) this.early.set(f.id, f.what);
+    // Also where the row names no B, at the wheel of a car: nothing is on the button, and the key is still not it.
+    const key = (f: { id: string; what: string; sure: boolean; own: Element }) => !f.sure && !inRow(f) && this.isKey(f.id, f.what);
+    const keys = new Set(mine.filter(key)), named = mine.filter((f) => !keys.has(f));
+    for (const f of keys) row.get(f.own.parentElement!)?.delete(f.id);
+    for (const f of [...named.filter(inRow), ...named]) if (!found.has(f.id)) found.set(f.id, f.what);
     // The gas and the brake on the triggers are enough: a page names the others only once it has been asked to.
     const pedals = /gas|faster/.test(actOf(found.get('7') ?? '')) && /brake/.test(actOf(found.get('6') ?? ''));
     // A row that has told the names before needs no more proof when it tells others: on foot it may have no more than RT and RB, beside A, B, X and Y.
@@ -354,7 +362,7 @@ export class PadNames {
     const before = [...this.now].join();
     this.now.clear();
     this.live.clear();
-    for (const el of this.spots.keys()) if (seen(el)) for (const { id, what, own } of this.find(el)) if (seen(own) && !(this.told.has(id) && this.lone.get(id) === what && this.shown.get(id) !== what)) { this.live.set(id, what); if (this.shown.has(id) && this.shown.get(id) !== what) this.now.set(id, what); }
+    for (const el of this.spots.keys()) if (seen(el)) for (const { id, what, own } of this.find(el)) if (seen(own) && !(this.isKey(id, what) && this.shown.get(id) !== what)) { this.live.set(id, what); if (this.shown.has(id) && this.shown.get(id) !== what) this.now.set(id, what); }
     return [...this.now].join() !== before;
   }
 

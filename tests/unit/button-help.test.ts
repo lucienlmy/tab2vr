@@ -619,6 +619,27 @@ describe('a hint for a button that a headset lacks', () => {
     p.readNow();
     expect(b(0)).toBe('JUMP');
   });
+  it('a lone "B Feedback" is not the button at the wheel either, where the row names no B, also when he is in the car from the start', () => {
+    for (const first of ['foot', 'car']) {
+    const hint = (k: string, does: string) => el('span', el('b', k), does), row = el('div'), key = el('div', hint('B', 'Feedback')), body = el('body', el('div', key, row)) as unknown as Element, p = new PadNames();
+    const said = (off: boolean, of: string[][]) => {
+      const { childNodes, children, childElementCount, textContent } = el('div', ...of.map(([k, does]) => hint(k!, does!)));
+      for (const c of children) c.parentElement = row;
+      Object.assign(row, { childNodes, children, childElementCount, textContent, off });
+      p.read(body); p.readNow();
+      return [1, 6].map((b) => p.of(b, false, new KeyWords())?.text);
+    };
+    const foot = [['RT', 'PUNCH'], ['LT', 'AIM'], ['RB', 'FIRE'], ['A', 'JUMP'], ['B', 'PUT AWAY']], car = [['RT', 'GAS'], ['LT', 'BRAKE'], ['RB', 'FIRE'], ['A', 'HANDBRAKE'], ['Y', 'GET OUT']];
+    p.take({ 1: { name: 'swap' } });
+    const none = p.of(1, false, new KeyWords())?.text;
+    expect(said(false, [])[0]).toBe(none);
+    if (first === 'car') { expect(said(false, car)).toEqual([none, 'BRAKE']); expect([...p.live.keys()]).not.toContain('1'); }
+    expect(said(false, foot)).toEqual(['PUT AWAY', 'AIM']);
+    expect(said(false, car)).toEqual([none, 'BRAKE']);
+    expect(said(true, car)).toEqual([none, 'BRAKE']);
+    expect(said(false, foot)).toEqual(['PUT AWAY', 'AIM']);
+    }
+  });
   it('one sentence is enough; a key, an arrow and a menu are none', () => {
     const asked = (text: string) => { const p = pad(); p.read(el('body', el('div', el('p', text))) as unknown as Element); p.readNow(); return [...p.asked]; };
     expect(asked('Press D-pad up to call the crew')).toEqual([[12, { what: 'Call the crew', held: false }]]);

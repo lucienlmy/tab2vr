@@ -259,4 +259,6 @@ test('hints of a car do not stay on the buttons once the hero has got out of it,
   expect(await rows()).not.toContain('BRAKE');
   await sit(true);
   await expect.poll(rows, { timeout: 15000 }).toContain('LEFT TRIGGER BRAKE');
+  // Nothing is on B at the wheel, and the key of the same letter is still not it.
+  expect(await rows()).not.toContain('FEEDBACK');
 });
