@@ -55,9 +55,9 @@ import { FrameQueue, withClock, withLateClock } from './loop';
 import { keepPicturesNear, patchPageScripts } from './page-scripts';
 import { applyPageSettings } from './page-settings';
 import { PagePointer, isOwn } from './page-pointer';
-import { PANEL_TAG, guessMenu, sightOf } from './page-ui';
+import { PANEL_TAG, guessMenu, saysGo, sightOf } from './page-ui';
 import { FreedMouse, Walk } from './freed-mouse';
-import { startAsk } from './start-ask';
+import { findStartAsk, isLeaving } from './start-ask';
 import { stayAwake } from './stay-awake';
 import { TouchScreen } from './touch-screen';
 import { anglesOf, anglesOfRay, MouseAim, PointerLock, Probe, StickLook, type MouseLook } from './mouse-look';
@@ -1829,10 +1829,10 @@ export class Tab2VR {
    * by the mouse or a key only. The game keeps the trigger as well.
    */
   private pressAnywhere(el: Element): void {
-    const { win, keys } = this, asks = () => startAsk(win.document.body?.innerText ?? ''), ask = asks();
-    if (el.localName === 'canvas' && !ask?.click) return; // the picture of the game: a click there may shoot
-    if (this.controls?.channel !== 'keys') keys.tap('Button0');
-    if (ask?.key) win.setTimeout(() => { if (this.ui.state === 'menu' && asks()?.key === ask.key) keys.tap(ask.key!); }, ASK_MS);
+    const { win, keys } = this, asks = findStartAsk(win), key = asks?.ask.key;
+    // Only what the page asks for, or its own "PLAY": any other click may be a shot or an order in the game behind.
+    if ((asks?.ask.click || (el.localName !== 'canvas' && saysGo(el))) && this.controls?.channel !== 'keys') keys.tap('Button0');
+    if (key) win.setTimeout(() => { const now = this.ui.state === 'menu' && findStartAsk(win); if (now && now.ask.key === key && !isLeaving(now.el)) keys.tap(key); }, asks!.ask.click ? ASK_MS : 0);
   }
 
   private laserMode(): LaserMode {

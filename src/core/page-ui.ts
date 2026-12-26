@@ -11,7 +11,7 @@ import { movedLabel } from './far-marks';
 import { overlap } from './hud-pieces';
 import { hasNumber, liveNumber, tidy, type LiveNumber } from './live-numbers';
 import { isLikelyKey, keyCapOf, makeRoom, type Edit, type Hints } from './hints';
-import { startAsk } from './start-ask';
+import { findStartAsk } from './start-ask';
 
 export const PANEL_TAG = 'tab2vr-panel';
 /** The attribute of what is under the mouse or the ray on our panel. */
@@ -854,6 +854,8 @@ const BACK = /^\s*(?:[×✕✖⨯]|(?:close|back|done|return|cancel|apply|save|o
 
 const GO = /^\s*(?:start|play|resume|continue|new game|begin|enter|deploy|старт|начать|играть|продолжить|новая игра|в игру|spielen|starten|weiter|fortsetzen|jouer|commencer|continuer|reprendre|jugar|empezar|comenzar|continuar|iniciar|jogar)(?![\p{L}])/iu;
 const WORD = /\p{L}{2}/u;
+/** It is no button to the browser, but the word on it starts the game. */
+export function saysGo(el: Element): boolean { const says = saysOf(el); return says.length < 40 && GO.test(says); }
 /** What a button says, without the key of a pad or a keyboard that the page has drawn in front of it in a piece of its own: "A" and "Start from here". */
 function saysOf(b: Element): string {
   const all = b.textContent ?? '';
@@ -997,7 +999,7 @@ export function guessMenu(win: Window & typeof globalThis, l: Layout): boolean |
   });
   const n = covered.filter(Boolean).length;
   if (covered[0] || n >= 4) return true;
-  if (startAsk(l.items.filter((i) => !i.own).map((i) => i.text).join(' '))) return true;
+  if (findStartAsk(win)) return true;
   if (hasPanel(win, width, height)) return true;
   if (hasChoice(win) || hasList(win, width, height) || hasTitledButton(win, width, height)) return true;
   if (SIDES.some(([x, points]) => points.every((i) => covered[i]) && hasRows(win, x * width, height, width))) return true;
