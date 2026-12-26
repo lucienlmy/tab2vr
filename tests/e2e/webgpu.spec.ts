@@ -130,11 +130,12 @@ test('a page that stops its loop in VR, and gives the renderer back the one it h
   expect(errors).toEqual([]);
 });
 
-test('a page that stops its loop to build its pipeline anew: its last picture stays in the world until it draws again', async ({ page }) => {
+for (const small of [false, true]) test(`a page that stops its loop to build its pipeline anew${small ? ', drawn smaller than the eye' : ''}: its last picture stays in the world until it draws again`, async ({ page }) => {
   await page.addInitScript(() => { localStorage.setItem('tab2vr.settings', JSON.stringify({ fullPicture: true })); });
-  const errors = await open(page, 'mode=pipeline&rebuilds'), rebuild = (on: boolean) => page.evaluate((on) => (window.__fixture as unknown as { rebuild(on: boolean): void }).rebuild(on), on);
+  const errors = await open(page, 'mode=pipeline&rebuilds' + (small ? '&pixels' : '')), rebuild = (on: boolean) => page.evaluate((on) => (window.__fixture as unknown as { rebuild(on: boolean): void }).rebuild(on), on);
   await enterVr(page);
   await keepSize(page);
+  if (small) await page.evaluate(() => { (window.__tab2vr as unknown as { detail: { told: object } }).detail.told = { scale: 0.6, free: false }; });
   await page.waitForTimeout(800);
   const before = await eyes(page, 'red');
   expect(before.left.count).toBeGreaterThan(100);

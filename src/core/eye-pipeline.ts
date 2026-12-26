@@ -168,7 +168,10 @@ export class EyePipeline {
   hold(camera: PerspectiveCamera, eyes: readonly Eye[], target: WebGLRenderTarget): void {
     const { last } = this, world = this.world();
     if (!last || !world || this.heldBy || this.skipped > MAX_REPEATS) return;
-    this.held.take(eyes, target, (all, into) => { this.drawQuad(last.quad, last.camera, camera, all, into); });
+    this.held.take(eyes, target, (all, into) => {
+      this.toEyes(all, into, () => this.clear(null)); // so that three.js creates the buffer: `GpuCanvas` only copies into one that is there
+      this.drawQuad(last.quad, last.camera, camera, all, into);
+    });
     this.heldBy = this.madeOf(last.quad);
     this.resting.note(world);
   }
