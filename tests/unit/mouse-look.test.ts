@@ -45,6 +45,17 @@ describe('MouseAim', () => {
       expect(g.sent.length).toBeLessThan(20);
     }
   });
+  it('does not go past the hand: when it stops, the page is there at once', () => {
+    let now = 1000;
+    const view = { yaw: 0, pitch: 0 }, aim = new MouseAim({ turn: 0.002 }, (x, y) => { view.yaw -= x * 0.002; view.pitch -= y * 0.002; });
+    const at = (yaw: number) => aim.poll({ ...view }, { yaw, pitch: -yaw / 2 }, { x: 0, y: 0 }, true, now += 1000 / 72, 0);
+    for (let i = 0; i < 10; i++) at(0);
+    for (let i = 1; i <= 20; i++) {
+      at(i * 0.02); // 80 degrees a second
+      expect(Math.abs(view.yaw - i * 0.02)).toBeLessThan(0.0002);
+      expect(Math.abs(view.pitch + i * 0.01)).toBeLessThan(0.0002);
+    }
+  });
   it('the stick turns the body once for each push', () => {
     const g = game();
     const ray = { yaw: 0, pitch: 0 };

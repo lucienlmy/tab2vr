@@ -195,7 +195,10 @@ export class MouseAim {
     const from = this.hand ?? to;
     this.hand = to;
     const k = sight ? SIGHT_CORRECT : CORRECT;
-    this.send(wrap(to.yaw - from.yaw) + wrap(to.yaw - view.yaw) * k, to.pitch - from.pitch + (to.pitch - view.pitch) * k);
+    // The view is of the page's last frame: it is held against where the hand was then, or each move would go too far by a share of it, and
+    // come back only slowly. A page that turns less while the player takes aim needs that much more.
+    const due = sight ? to : from;
+    this.send(wrap(to.yaw - from.yaw) + wrap(due.yaw - view.yaw) * k, to.pitch - from.pitch + (due.pitch - view.pitch) * k);
   }
 
   private letGo(): void {
