@@ -190,6 +190,25 @@ describe('keys on a canvas', () => {
       box(400, 'R');
       expect(texts().slice(2)).toEqual(['fillText AMMO 370 10', 'fillText RIGHT GRIP 436 10']);
     });
+    it('between another key and a number that is drawn already, it grows to the left, and the other key gives way', () => {
+      const { box, texts, log, ctx } = plain(2);
+      const picture = (amount = true) => { // the number first, then two keys, the second with its amount
+        log.length = 0;
+        ctx.clearRect(0, 0, 500, 500);
+        if (amount) ctx.fillText('07', 445, 10);
+        box(340, 'R');
+        box(400, 'R');
+        ctx.fillText('2', 425, 10);
+        return texts();
+      };
+      picture(); picture();
+      const boxes = () => log.filter((l) => /^roundRect/.test(l)).map((l) => l.split(' ').slice(1, 4).map(Number));
+      expect(picture()).toEqual(['fillText 07 445 10', 'fillText RIGHT GRIP 307 10', 'fillText RIGHT GRIP 384 10', 'fillText 2 425 10']);
+      expect(boxes().map(([x, , w]) => [x, x! + w!]), 'apart').toEqual([[271, 343], [348, 420]]);
+      expect(picture(), 'and it stays there').toEqual(['fillText 07 445 10', 'fillText RIGHT GRIP 307 10', 'fillText RIGHT GRIP 384 10', 'fillText 2 425 10']);
+      picture(false); picture(false);
+      expect(picture(false).at(-1), 'nothing in the way any more').toBe('fillText 2 477 10');
+    });
     it('keys and what they do in columns of one text', () => {
       const { ctx, texts } = plain();
       ctx.fillText('WASD   MOVE      E   USE      Z   NOTHING', 10, 10);
