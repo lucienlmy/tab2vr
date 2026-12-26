@@ -339,7 +339,7 @@ if (hdr && params.get('river') === 'on') {
   river = { water, box: plain(0xffff00, -0.5, 0.8), twin: plain(0x00ffff, 0.5, -0.8), mirror };
   (river.twin.material as THREE.Material).depthTest = false;
   (river.twin.material as THREE.Material).transparent = true; // after the water
-  river.box.onBeforeRender = () => { state.reflected = (state.reflected ?? 0) + 1; }; // it is in the reflection alone
+  river.box.onBeforeRender = (_r, _s, seen) => { if (seen === hdr.below) state.reflected = (state.reflected ?? 0) + 1; }; // the scene has a mirror of its own, too
   scene.add(water);
 }
 function reflect(): void {
