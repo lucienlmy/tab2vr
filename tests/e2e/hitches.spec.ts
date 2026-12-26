@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { enterVr, expectReadyMenu, frames, noteShaders } from './helpers';
 
 // A shader that is asked for in the middle of the game stops everything until the driver has made it.
@@ -54,6 +54,27 @@ for (const three of ['three', 'three-r150']) test(`${three}: the first menu in V
   await expectReadyMenu(page);
 });
 
+/** The headset's picture in a buffer of its own, as with a real one: the emulator of the tests draws on the canvas. */
+const headsetBuffer = (page: Page) => page.addInitScript(() => {
+  const win = window as unknown as { XRWebGLLayer: typeof XRWebGLLayer }, make = win.XRWebGLLayer, { prototype } = make, made = new WeakMap<object, WebGLFramebuffer>(), contexts = new WeakMap<object, WebGL2RenderingContext>();
+  win.XRWebGLLayer = new Proxy(make, { construct: (c, args, as) => { const layer = Reflect.construct(c, args, as) as object; contexts.set(layer, args[1] as WebGL2RenderingContext); return layer; } });
+  Object.defineProperty(prototype, 'framebuffer', { configurable: true, get(this: XRWebGLLayer) {
+    const gl = contexts.get(this);
+    if (!gl) return null;
+    if (!made.has(this)) {
+      const held = gl.getParameter(gl.FRAMEBUFFER_BINDING), store = gl.getParameter(gl.RENDERBUFFER_BINDING), frame = gl.createFramebuffer()!, w = this.framebufferWidth, h = this.framebufferHeight;
+      gl.bindFramebuffer(gl.FRAMEBUFFER, frame);
+      for (const [format, at] of [[gl.RGBA8, gl.COLOR_ATTACHMENT0], [gl.DEPTH24_STENCIL8, gl.DEPTH_STENCIL_ATTACHMENT]] as const) {
+        const pixels = gl.createRenderbuffer();
+        gl.bindRenderbuffer(gl.RENDERBUFFER, pixels); gl.renderbufferStorage(gl.RENDERBUFFER, format, w, h); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, at, gl.RENDERBUFFER, pixels);
+      }
+      gl.bindRenderbuffer(gl.RENDERBUFFER, store); gl.bindFramebuffer(gl.FRAMEBUFFER, held);
+      made.set(this, frame);
+    }
+    return made.get(this)!;
+  } });
+});
+
 // A game keeps the last seconds for a replay: it copies its canvas into a small buffer after each of its frames. In a headset the canvas stays
 // empty, the picture is in the headset's own buffer; the emulator of the tests draws on the canvas, so one is made for it here.
 for (const mode of ['composer', 'raf']) for (const where of ['a buffer of the headset', 'the canvas']) test(`${mode}: a page that copies its screen gets its picture in VR, too, with the headset's in ${where}`, async ({ page }) => {
@@ -62,25 +83,7 @@ for (const mode of ['composer', 'raf']) for (const where of ['a buffer of the he
     HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, kind: string, set?: object) { return getContext.call(this, kind, kind === 'webgl2' ? { ...set, antialias: false } : set); } as never;
   });
   await page.addInitScript({ path: 'dist/test/emulator.js' });
-  if (where !== 'the canvas') await page.addInitScript(() => {
-    const win = window as unknown as { XRWebGLLayer: typeof XRWebGLLayer }, make = win.XRWebGLLayer, { prototype } = make, made = new WeakMap<object, WebGLFramebuffer>(), contexts = new WeakMap<object, WebGL2RenderingContext>();
-    win.XRWebGLLayer = new Proxy(make, { construct: (c, args, as) => { const layer = Reflect.construct(c, args, as) as object; contexts.set(layer, args[1] as WebGL2RenderingContext); return layer; } });
-    Object.defineProperty(prototype, 'framebuffer', { configurable: true, get(this: XRWebGLLayer) {
-      const gl = contexts.get(this);
-      if (!gl) return null;
-      if (!made.has(this)) {
-        const held = gl.getParameter(gl.FRAMEBUFFER_BINDING), store = gl.getParameter(gl.RENDERBUFFER_BINDING), frame = gl.createFramebuffer()!, w = this.framebufferWidth, h = this.framebufferHeight;
-        gl.bindFramebuffer(gl.FRAMEBUFFER, frame);
-        for (const [format, at] of [[gl.RGBA8, gl.COLOR_ATTACHMENT0], [gl.DEPTH24_STENCIL8, gl.DEPTH_STENCIL_ATTACHMENT]] as const) {
-          const pixels = gl.createRenderbuffer();
-          gl.bindRenderbuffer(gl.RENDERBUFFER, pixels); gl.renderbufferStorage(gl.RENDERBUFFER, format, w, h); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, at, gl.RENDERBUFFER, pixels);
-        }
-        gl.bindRenderbuffer(gl.RENDERBUFFER, store); gl.bindFramebuffer(gl.FRAMEBUFFER, held);
-        made.set(this, frame);
-      }
-      return made.get(this)!;
-    } });
-  });
+  if (where !== 'the canvas') await headsetBuffer(page);
   await page.addInitScript({ path: 'dist/tab2vr.user.js' });
   await page.goto(`/?mode=${mode}`);
   await expect.poll(() => frames(page)).toBeGreaterThan(3);
@@ -115,4 +118,46 @@ for (const mode of ['composer', 'raf']) for (const where of ['a buffer of the he
   expect(Math.abs(vr.shape / flat.shape - 1), 'neither stretched nor squeezed').toBeLessThan(0.25);
   const before = await page.evaluate(() => window.__tab2vr.frameStats.frames);
   await expect.poll(() => page.evaluate(() => window.__tab2vr.frameStats.frames)).toBeGreaterThan(before + 5);
+});
+
+// A game's own camera: it draws its canvas on a small one and saves it, both within its frame.
+test('a photo that a page takes of its screen has its picture in VR, the right way up', async ({ page }) => {
+  await page.addInitScript({ path: 'dist/test/emulator.js' });
+  await headsetBuffer(page);
+  await page.addInitScript({ path: 'dist/tab2vr.user.js' });
+  await page.goto('/?mode=raf');
+  await expect.poll(() => frames(page)).toBeGreaterThan(3);
+  /** Where the red is in what was drawn and in what was saved, 0..1 across, and how bright each line is, from the top. */
+  const photo = () => page.evaluate(() => new Promise<Array<{ red: number; x: number; lines: number[] }>>((done) => {
+    const look = (from: CanvasImageSource) => {
+      const W = 320, H = 180, c = Object.assign(document.createElement('canvas'), { width: W, height: H }), to = c.getContext('2d')!, w = (from as HTMLCanvasElement).width, h = (from as HTMLCanvasElement).height, cw = Math.min(w, (h * 16) / 9), ch = (cw * 9) / 16;
+      to.drawImage(from, (w - cw) / 2, (h - ch) / 2, cw, ch, 0, 0, W, H);
+      const { data } = to.getImageData(0, 0, W, H);
+      const lines = new Array<number>(H).fill(0);
+      let red = 0, x = 0;
+      for (let i = 0; i < W * H; i++) {
+        lines[(i / W) | 0]! += data[i * 4 + 1]! / W;
+        if (data[i * 4]! > 110 && data[i * 4 + 1]! < 60 && data[i * 4 + 2]! < 60) { red++; x += i % W; }
+      }
+      return { red, x: x / red / W, lines };
+    };
+    let n = 0;
+    const take = () => {
+      if (++n < 5) return void requestAnimationFrame(take);
+      const canvas = document.querySelector('canvas')!, drawn = look(canvas), saved = new Image();
+      saved.onload = () => done([drawn, look(saved)]);
+      saved.src = canvas.toDataURL();
+    };
+    requestAnimationFrame(take);
+  }));
+  await expect.poll(async () => (await photo())[0]!.red, { timeout: 20000 }).toBeGreaterThan(80);
+  const [flat] = await photo();
+  await enterVr(page);
+  const far = (a: number[], b: number[]) => a.reduce((sum, v, i) => sum + Math.abs(v - b[i]!), 0) / a.length;
+  for (const vr of await photo()) {
+    expect(vr.red, 'not a black picture').toBeGreaterThan(80);
+    expect(Math.abs(vr.x - flat!.x)).toBeLessThan(0.12);
+    console.log('LINES', far(vr.lines, flat!.lines), far([...vr.lines].reverse(), flat!.lines));
+    expect(far(vr.lines, flat!.lines), 'the right way up').toBeLessThan(far([...vr.lines].reverse(), flat!.lines) * 0.8);
+  }
 });
