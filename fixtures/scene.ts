@@ -735,7 +735,10 @@ function play(time: number): void {
   const p = red.position.clone().project(camera);
   const size = renderer.getSize(new THREE.Vector2());
   // Names over things as most pages have them: HTML, moved to where three.js says the thing is.
-  if (tag?.localName === 'button') tag.style.transform = `translate(${(((p.x + 1) / 2) * innerWidth - tag.offsetWidth / 2).toFixed(1)}px, ${(((1 - p.y) / 2) * innerHeight - tag.offsetHeight / 2).toFixed(1)}px)`;
+  if (tag?.localName === 'button') { // out of sight, it stays in the window
+    const inside = (v: number, most: number) => Math.min(Math.max(v, 130), most - 130).toFixed(1);
+    tag.style.transform = `translate(${inside(((p.x + 1) / 2) * innerWidth - tag.offsetWidth / 2, innerWidth - tag.offsetWidth)}px, ${inside(((1 - p.y) / 2) * innerHeight - tag.offsetHeight / 2, innerHeight - tag.offsetHeight)}px)`;
+  }
   else if (tag) tag.style.transform = `translate(-50%, -300%) translate(${(((p.x + 1) / 2) * innerWidth).toFixed(1)}px, ${(((1 - p.y) / 2) * innerHeight).toFixed(1)}px)`;
   if (ring) { const s = params.get('ring') === 'eye' ? size : { x: innerWidth, y: innerHeight }; ring.setAttribute('transform', `translate(${((p.x + 1) / 2) * s.x} ${((1 - p.y) / 2) * s.y})`); }
   game.mark.style.transform = `translate3d(${((p.x + 1) / 2) * size.x}px, ${((1 - p.y) / 2) * size.y}px, 0)`;

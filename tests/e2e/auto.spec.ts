@@ -304,7 +304,10 @@ test('a name in the world that can be pressed is on its thing while no laser rea
   const reach = (on: boolean) => page.evaluate((on) => { (window.__tab2vr as unknown as { ui: { unreached: () => boolean } }).ui.unreached = () => !on; }, on);
   const far = () => page.evaluate(() => { const { ui } = window.__tab2vr as unknown as { ui: { far: unknown[]; state: string } }; return [ui.state === 'menu', ui.far.length]; });
   expect(await page.evaluate(() => (window.__tab2vr as unknown as { ui: { unreached: () => boolean } }).ui.unreached())).toBe(true);
-  await expect.poll(far, { timeout: 20_000 }).toEqual([false, 1]);
+  const move = (x: number) => page.evaluate((x) => { (window.__fixture as unknown as { red: { position: { x: number } } }).red.position.x = x; }, x);
+  // With its middle there, it is known by following its thing: what stands still may be there by chance.
+  let step = 0;
+  await expect.poll(async () => { await move((step++ % 5) * 0.06); return far(); }, { timeout: 20_000 }).toEqual([false, 1]);
   for (const x of [0.15, -0.2]) {
     await page.evaluate((x) => { const { red } = window.__fixture as unknown as { red: { position: { x: number } } }; red.position.x = x; }, x);
     await expect.poll(async () => {
@@ -312,6 +315,11 @@ test('a name in the world that can be pressed is on its thing while no laser rea
       return Math.max(Math.abs(off('left') + off('right')) / 5, Math.abs(off('left') - off('right')));
     }, { message: `the box at ${x}`, timeout: 10_000 }).toBeLessThan(0.012);
   }
+  // Its thing is out of sight, and the page keeps the name in the window: it says where to look, and stays on the screen.
+  await move(9);
+  await expect.poll(far).toEqual([false, 0]);
+  await move(0);
+  await expect.poll(far).toEqual([false, 1]);
   await reach(true);
   await expect.poll(far).toEqual([false, 0]);
   await reach(false);
