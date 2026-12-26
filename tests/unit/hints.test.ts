@@ -312,6 +312,12 @@ it('keys that go together, and what a browser sends for a button of the mouse', 
 
 describe('a game played with a gamepad whose signs name keys', () => {
   const pad = new Hints({ padNames: CAREFUL_NAMES, padDoes: (act) => ({ gas: 7, brake: 6, handbrake: 0, camera: 3 } as Record<string, number>)[act] });
+  it('what is done as the key is let go is what it is for', () => {
+    const board = new Hints({ padNames: CAREFUL_NAMES, padDoes: (act) => (act === 'jump' ? 0 : undefined), ring: () => ['KeyR', 'KeyQ'] });
+    expect(says(board, 'A / D CARVE · HOLD SPACE, RELEASE TO JUMP')).toContain('Hold A, RELEASE TO JUMP');
+    expect(says(board, 'Hold Space and let go to jump')).toBe('Hold A and let go to jump');
+    expect(says(board, 'Hold Space, release to fire')).not.toContain('Hold A');
+  });
   it.each([
     ['W · Accelerate', 'Right trigger · Accelerate'], ['W · Accelerate  |  S · Brake', 'Right trigger · Accelerate  |  Left trigger · Brake'],
     ['W · газ', 'Right trigger · газ'], ['W · вперёд', 'Right trigger · вперёд'], ['S · задний ход', 'Left trigger · задний ход'], ['S · Rückwärts', 'Left trigger · Rückwärts'],

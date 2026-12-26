@@ -160,10 +160,11 @@ export function choicesOf(s: State): Choice[] {
     for (const c of pad.codes) there.add(c);
   }
   const drives = s.channel === 'gamepad' && (s.drives || drivesPad(s));
-  const names = new Set([...out.map((c) => c.text), ...rowsOf(s).map((r) => r.text)]);
+  const same = (text: string): string => text.toLowerCase(); // "JUMP" on a sign is the "Jump" that a button has already
+  const names = new Set([...out.map((c) => c.text), ...rowsOf(s).map((r) => r.text)].map(same));
   for (const [code, label] of words.offered) {
-    if (there.has(code) || names.has(label)) continue;
-    names.add(label);
+    if (there.has(code) || names.has(same(label))) continue;
+    names.add(same(label));
     there.add(code);
     out.push({ code, icon: named(actIn(label), label)[0], text: label });
   }
@@ -171,8 +172,8 @@ export function choicesOf(s: State): Choice[] {
     if (drives && (/^Arrow/.test(code) || act === 'gas' || act === 'brake')) continue; // on the stick and the triggers: they took the place of what is on no button
     if (there.has(code) || words.ofMenu(code) || /^(?:none|pause)$/.test(act) || /^(?:Button|Wheel)/.test(code)) continue;
     const { icon, text } = nameOf(words, code, act, words.labelOf(code) ?? (act === 'other' ? code.replace(/^Shift:Key/, '⇧').replace(/^Key|^Digit/, '') : undefined));
-    if (names.has(text)) continue;
-    names.add(text);
+    if (names.has(same(text))) continue;
+    names.add(same(text));
     out.push({ code, icon, text, ...(held && { held }) });
   }
   for (const { keys, does } of words.scripted.spare ?? []) {

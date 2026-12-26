@@ -43,7 +43,7 @@ const SIGN = new RegExp(`(^\\s*|[,;•|·]\\s*)(${KEY}|[↑↓])(?=\\s*[·•|]\
 /** Nothing else is called that. */
 const SURE = /^(?:[lr]mb|(?:left|right)[ -]click|(?:left )?shift|(?:left )?ctrl|esc)$/i;
 const OR_ARROW = /^\s*(?:or|\/)\s*[↑↓]/i;
-const DEED = /^\s*(?:(?:or|\/)\s*[↑↓]\s*)?(?:(?:to|for)\s|[·•|:—–\]](?!\s*(?:and|or|to|for)\s)|\]\s*(?:to|for)\s)\s*(\p{L}[^·•|,;:.!—–]*)/iu;
+const DEED = /^\s*(?:(?:or|\/)\s*[↑↓]\s*)?(?:(?:(?:,|and|then|—)\s*(?:and\s+|then\s+)*(?:release|let go)(?: it)?\s+)?(?:to|for)\s|[·•|:—–\]](?!\s*(?:and|or|to|for)\s)|\]\s*(?:to|for)\s)\s*(\p{L}[^·•|,;:.!—–]*)/iu;
 const JOINED = /^\s*(?:or|and|\/)\s*(?:the\s+)?$/;
 
 export class Hints {

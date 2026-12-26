@@ -693,4 +693,11 @@ describe('the buttons of a gamepad, where a script reads them itself', () => {
   it('a table of keys in backticks, as the newest tools write them', () => {
     expect(padIn('for(let[e,t]of Object.entries({0:`Space`,1:`KeyC`,2:`KeyE`,3:`KeyJ`,9:`Escape`,4:`KeyZ`,12:`F1`}))')).toEqual({ 0: { code: 'Space' }, 1: { code: 'KeyC' }, 2: { code: 'KeyE' }, 3: { code: 'KeyJ' }, 4: { code: 'KeyZ' }, 9: { code: 'Escape' } });
   });
+  it('what a button does already is not on the ring again, however the sign on the page is written', () => {
+    const w = Object.assign(new KeyWords(), { offered: new Map([['Space', 'JUMP'], ['KeyR', 'RESTART']]) }), pad = new PadNames();
+    pad.take(readsIn(sled));
+    const s = state({ channel: 'gamepad', words: w, pad });
+    expect(rowsOf(s).map((r) => r.text)).toContain('Jump');
+    expect(choicesOf(s).map((c) => c.text)).toEqual(['Restart run', 'RESTART']);
+  });
 });
