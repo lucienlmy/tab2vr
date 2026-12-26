@@ -40,6 +40,10 @@ describe('PagePull', () => {
     const w = (t: number) => (t < 0.7 ? 0.62 : t > 3 && t < 5 ? 0.62 * (1 - Math.exp(-(t - 3) * 14)) : 0);
     expect(play({ camera: (look, t) => look + (-0.237 - look) * w(t) }).worst(3.8, 5, 'look')).toBeLessThan(1);
   });
+  it('at a few frames a second, where the page itself goes slower, a long pull is still not made up for', () => {
+    const w = (t: number) => (t < 3 ? 0 : t < 14 ? 0.78 * (1 - Math.exp(-(t - 3) * 5)) : 0.78 * Math.exp(-(t - 14) * 5));
+    expect(play({ hz: 8, seconds: 16, sway: 1 * DEG, camera: (look, t) => look + (-0.237 - look) * w(t) }).worst(7, 14, 'look')).toBeLessThan(2);
+  });
   it('the kick of a gun is pulled back to the hand as before', () => {
     for (const late of [0, 0.04]) for (const spring of [false, true]) {
       // ten shots a second, a degree each, in three frames; with `spring` the page brings half of it back

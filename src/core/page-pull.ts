@@ -13,7 +13,8 @@ const EVEN = 0.15; // the usual answers differ by this share at most, or the pag
 const ENOUGH = 40; // moves: no end of it, and no even answers
 const WEAK = 0.75, FULL = 0.9;
 const BACK = 0.01, RESTED = 5; // frames
-const LONGEST = 6000; // ms
+const LONGEST = 6000; // ms by the page's own clock:
+const STEP = 50; // it goes this much a frame at most, as pages do that would not jump after a slow one
 
 export class PagePull {
   private last: number | null = null;
@@ -26,6 +27,8 @@ export class PagePull {
   private alone = 0;
   private near = 0;
   private moves = 0;
+  private time = 0;
+  private now = 0;
   private until = 0;
   /** It is certain that the camera answers the mouse only in part. */
   private certain = false;
@@ -39,6 +42,8 @@ export class PagePull {
   poll(view: number, sent: number, now: number): number {
     const by = view - (this.last ?? view), first = this.last === null;
     this.last = view;
+    this.time += Math.min(STEP, now - this.now);
+    this.now = now;
     if (first) return this.meant = view;
     if (Math.abs(sent) >= FELT) { this.answers = [...this.answers.slice(1 - LOOKS), by / sent]; this.moves++; }
     const { usual } = this, full = this.answers.length === LOOKS;
@@ -61,7 +66,7 @@ export class PagePull {
       const told = this.answers.length >= AGAIN && this.even(usual), full = told && this.share(0.5) > usual * FULL;
       this.certain ||= told && this.weak(usual);
       this.still = Math.abs(sent) < FELT && Math.abs(by) < FELT ? this.still + 1 : 0;
-      if (this.near >= RESTED || now >= this.until || full) this.calm();
+      if (this.near >= RESTED || this.time >= this.until || full) this.calm();
       else if (this.certain || this.still < RESTED) return this.meant;
       else { this.held = false; this.answers = []; this.moves = 0; } // it stands there: bringing it back to the hand will tell
     } else if (this.answers.length === LOOKS && (this.even(usual) || this.weak(usual) || this.moves > ENOUGH)) {
@@ -71,7 +76,7 @@ export class PagePull {
         this.near = this.still = 0;
         this.certain = false;
         this.answers = [];
-        this.until = now + LONGEST;
+        this.until = this.time + LONGEST;
         return this.meant;
       }
       // It turns less from now on, that is all; or more: what was taken for usual was learnt while the page pulled.
