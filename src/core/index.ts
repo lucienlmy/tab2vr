@@ -617,6 +617,7 @@ export class Tab2VR {
       if (self.active && self.active !== v && !v.depth) self.ui.drewBeside(renderer.domElement);
     };
     const setAnimationLoop: WebGLRenderer['setAnimationLoop'] = (cb) => {
+      if (!cb && v.pageLoop && this.active === v) this.holdPicture(v);
       v.pageLoop = cb;
       if (this.active !== v) return v.setAnimationLoop.call(renderer, cb);
       return (gpu ? Promise.resolve() : undefined) as void; // WebGPURenderer: a page may wait for it
@@ -855,6 +856,15 @@ export class Tab2VR {
     try {
       if (draw(this.eyePipeline, v.camera, v.renderer.xr.getCamera().cameras, target)) this.mainDrawn = true;
     } finally { this.drawingEyes = false; }
+  }
+
+  /** The page stops its loop: the picture it has now is the last one for as long as it likes. */
+  private holdPicture(v: View): void {
+    const { eyePipeline, eyeSize } = this, { cameras } = v.renderer.xr.getCamera();
+    if (!eyePipeline || !eyeSize || !v.camera || this.drawingEyes || !cameras.length) return;
+    this.drawingEyes = true;
+    this.attempt('last picture', () => { eyePipeline.hold(v.camera!, cameras, eyeSize); });
+    this.drawingEyes = false;
   }
 
   /** A camera that already follows the head has moved the rig itself. */

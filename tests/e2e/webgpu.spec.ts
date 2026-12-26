@@ -130,6 +130,33 @@ test('a page that stops its loop in VR, and gives the renderer back the one it h
   expect(errors).toEqual([]);
 });
 
+test('a page that stops its loop to build its pipeline anew: its last picture stays in the world until it draws again', async ({ page }) => {
+  await page.addInitScript(() => { localStorage.setItem('tab2vr.settings', JSON.stringify({ fullPicture: true })); });
+  const errors = await open(page, 'mode=pipeline&rebuilds'), rebuild = (on: boolean) => page.evaluate((on) => (window.__fixture as unknown as { rebuild(on: boolean): void }).rebuild(on), on);
+  await enterVr(page);
+  await keepSize(page);
+  await page.waitForTimeout(800);
+  const before = await eyes(page, 'red');
+  expect(before.left.count).toBeGreaterThan(100);
+  await rebuild(true);
+  const at = await xrFrames(page);
+  await expect.poll(() => xrFrames(page), 'the headset gets its frames').toBeGreaterThan(at + 12);
+  const held = await eyes(page, 'red');
+  for (const eye of ['left', 'right'] as const) {
+    expect(Math.abs(held[eye].count - before[eye].count), eye).toBeLessThan(before[eye].count * 0.1);
+    expect(Math.abs(held[eye].x - before[eye].x), eye).toBeLessThan(0.01);
+  }
+  await page.evaluate(() => { window.__xrDevice.quaternion.set(0, Math.sin(0.1), 0, Math.cos(0.1)); });
+  await expect.poll(async () => (await eyes(page, 'red')).left.x, 'it stays where it is while the head turns').toBeGreaterThan(before.left.x + 0.05);
+  const turned = await eyes(page, 'red');
+  await rebuild(false);
+  const drawn = await frames(page);
+  await expect.poll(() => frames(page), 'the page goes on').toBeGreaterThan(drawn + 5);
+  const after = await eyes(page, 'red');
+  expect(Math.abs(after.left.x - turned.left.x), 'and its own picture shows it at the same place').toBeLessThan(0.02);
+  expect(errors).toEqual([]);
+});
+
 for (const mode of ['raf', 'pipeline']) test(`${mode}: colours that the canvas itself finishes are the same in VR, and after it`, async ({ page }) => {
   const errors = await open(page, `mode=${mode}&hardware`);
   const sky = async () => { // the background, above everything

@@ -4,7 +4,8 @@
 import { EyeHistory } from './eye-history';
 import { OwnPlace, type Drawing } from './own-place';
 import { BlurWidth, type Drawing as Blurred } from './blur-width';
-import { GpuCanvas } from './gpu-canvas';
+import { GpuCanvas, type Backend } from './gpu-canvas';
+import { HeldPicture } from './held-picture';
 import { LightMaps } from './light-maps';
 import { quadsAtOnce, type Builder } from './quads-at-once';
 import { Resting } from './resting';
@@ -124,6 +125,9 @@ export class EyePipeline {
   /** three.js wipes the picture before anything that is not in a scene. */
   private readonly stage: Scene;
   private readonly canvas: GpuCanvas;
+  private readonly held: HeldPicture;
+  /** What the last picture was drawn with as `held` was taken. */
+  private heldBy: { output: unknown; version: number } | null = null;
 
   constructor(private readonly renderer: WebGLRenderer, private readonly gpu: GpuRenderer, private readonly render: WebGLRenderer['render'], private readonly world: () => Scene | null, private readonly copies: CameraCopies, private readonly scale: () => number,
     /** The page's own lens, see `HeadCamera.ownLens`. */
@@ -134,6 +138,7 @@ export class EyePipeline {
     this.restore.push(quadsAtOnce(gpu.backend as unknown as Builder, () => this.drawing));
     this.history = new EyeHistory(gpu);
     this.canvas = new GpuCanvas(renderer, gpu);
+    this.held = new HeldPicture(gpu.backend as unknown as Backend);
     this.blurs = new BlurWidth(renderer.domElement.height);
     this.blursBack = this.blurs.listen(gpu.backend as unknown as Blurred);
     this.second = new SecondEye(gpu, (drawn) => this.history.remembers(drawn));
@@ -153,9 +158,26 @@ export class EyePipeline {
 
   draw(quad: Object3D, quadCamera: QuadCamera, camera: PerspectiveCamera, eyes: readonly Eye[], target: WebGLRenderTarget): void {
     this.last = { quad, camera: quadCamera };
-    if (this.skipped >= MAX_REPEATS) this.resting.forget();
+    if (this.skipped >= MAX_REPEATS || this.heldBy) this.resting.forget();
+    if (this.heldBy) this.release();
     this.skipped = 0;
     this.drawQuad(quad, quadCamera, camera, eyes, target);
+  }
+
+  /** The page stops its loop: what it does to its world and its pipeline from here on may be only half done for a long time. */
+  hold(camera: PerspectiveCamera, eyes: readonly Eye[], target: WebGLRenderTarget): void {
+    const { last } = this, world = this.world();
+    if (!last || !world || this.heldBy || this.skipped > MAX_REPEATS) return;
+    this.held.take(eyes, target, (all, into) => { this.drawQuad(last.quad, last.camera, camera, all, into); });
+    this.heldBy = this.madeOf(last.quad);
+    this.resting.note(world);
+  }
+
+  private release(): void { this.held.drop(); this.heldBy = null; }
+
+  private madeOf(quad: Object3D): { output: unknown; version: number } {
+    const m = (quad as Mesh).material as Material & { fragmentNode?: unknown };
+    return { output: m.fragmentNode, version: m.version };
   }
 
   private drawQuad(quad: Object3D, quadCamera: QuadCamera, camera: PerspectiveCamera, eyes: readonly Eye[], target: WebGLRenderTarget): void {
@@ -248,6 +270,13 @@ export class EyePipeline {
   repeat(camera: PerspectiveCamera, eyes: readonly Eye[], target: WebGLRenderTarget): boolean {
     if (!this.last) { this.toEyes(eyes, target, () => this.clear(null)); return true; }
     const { quad, camera: quadCamera } = this.last, world = this.world();
+    if (this.heldBy) {
+      const { output, version } = this.madeOf(quad);
+      // Nothing has changed: a pause. Drawn anew, its world has its depth also for a head that moves.
+      if (output === this.heldBy.output && version === this.heldBy.version && world && this.resting.same(world)) this.drawQuad(quad, quadCamera, camera, eyes, target);
+      else if (!this.held.draw(target, eyes)) this.toEyes(eyes, target, () => this.clear(null));
+      return true;
+    }
     // All there is by then has been drawn: by the page, or by the repeats before this one.
     if (++this.skipped === MAX_REPEATS && world) this.resting.note(world);
     if (this.skipped > MAX_REPEATS && !(world && this.resting.same(world))) this.toEyes(eyes, target, () => this.clear(null));
@@ -262,6 +291,7 @@ export class EyePipeline {
     this.history.dispose();
     this.homes.dispose();
     this.canvas.dispose();
+    this.release();
     this.last = this.frame = null;
     this.resting.forget();
   }

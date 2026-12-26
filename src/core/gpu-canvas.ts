@@ -6,7 +6,7 @@ import type { Material, Mesh, Object3D, WebGLRenderer, WebGLRenderTarget } from 
 import { baseCtor } from './three';
 
 interface Drawn { object?: Object3D; getNodeBuilderState?(): { fragmentShader?: string | null } }
-interface Backend { device: GPUDevice; get(of: object): { texture?: GPUTexture }; draw(object: Drawn, ...rest: unknown[]): void }
+export interface Backend { device: GPUDevice; get(of: object): { texture?: GPUTexture }; draw(object: Drawn, ...rest: unknown[]): void }
 
 const CODE = `
 @group(0) @binding(0) var picture: texture_2d<f32>;

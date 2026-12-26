@@ -30,6 +30,8 @@
 //   ?aside                              the page has its shaders built aside, and leaves out what waits for its own
 //   ?listed                             the page puts its own method over the renderer's to list what it draws, then deletes it; with animloop
 //                                       `__fixture.pauseLoop()` stops its loop and gives the renderer back the one it had
+//   ?rebuilds                           with pipeline: drawn by setAnimationLoop, `__fixture.rebuild(true)` stops it and leaves a half-built pipeline and
+//                                       world behind, `false` puts back what was there and goes on
 //   ?webgl                              WebGPURenderer without WebGPU
 import * as THREE from 'three/webgpu';
 import { Fn, cameraPosition, float, getViewPosition, ivec2, length, mix, modelWorldMatrix, mrt, normalize, output, velocity, pass, positionView, reflector, rtt, screenCoordinate, screenSize, screenUV, texture, uniform, uv, vec2, vec4 } from 'three/tsl';
@@ -327,7 +329,16 @@ if (params.has('listed')) {
   delete (renderer as Partial<THREE.WebGPURenderer>).render;
 }
 state.pauseLoop = () => { const loop = renderer.getAnimationLoop(); void renderer.setAnimationLoop(null); void renderer.setAnimationLoop(loop); };
-if (mode === 'animloop') void renderer.setAnimationLoop(frame);
+if (params.has('rebuilds') && pipeline) {
+  const { outputNode } = pipeline, half = new THREE.Mesh(new THREE.BoxGeometry(50, 50, 50), new THREE.MeshBasicMaterial({ color: 0xff00ff, side: THREE.BackSide }));
+  state.rebuild = (on) => {
+    if (on) void renderer.setAnimationLoop(null);
+    pipeline!.outputNode = on ? vec4(0.8, 0, 0.8, 1) : outputNode;
+    pipeline!.needsUpdate = true;
+    if (on) scene.add(half); else { scene.remove(half); void renderer.setAnimationLoop(frame); }
+  };
+}
+if (mode === 'animloop' || params.has('rebuilds')) void renderer.setAnimationLoop(frame);
 else {
   const tick = (time: number) => { requestAnimationFrame(tick); frame(time); };
   requestAnimationFrame(tick);
