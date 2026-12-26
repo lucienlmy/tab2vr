@@ -59,18 +59,19 @@ export class PageDrawings {
   /** `words`: how the texts of the page are to be read in VR. */
   constructor(private readonly win: Window & typeof globalThis, private readonly art: PageArt, private readonly words = (text: string) => text) {}
 
-  private *visible(): Generator<[SVGSVGElement, DOMRect]> {
+  /** A list that follows the page: what a game has drawn anew in the meantime stands where the old one stood. */
+  private all(): HTMLCollectionOf<SVGSVGElement> { const { document } = this.win; return (modalOf(document) ?? document).getElementsByTagName('svg'); }
+
+  /** Its place, if it can be seen. */
+  private boxOf(svg: SVGSVGElement): DOMRect | null {
     const { win } = this;
-    for (const svg of [...(modalOf(win.document) ?? win.document).getElementsByTagName('svg')]) {
-      if (svg.parentElement?.closest('svg') || svg.closest(PANEL_TAG) || !svg.checkVisibility({ visibilityProperty: false, opacityProperty: true })) continue;
-      const box = svg.getBoundingClientRect();
-      if (box.width < SMALL || box.height < SMALL || box.right <= 0 || box.bottom <= 0 || box.left >= win.innerWidth || box.top >= win.innerHeight) continue;
-      yield [svg, box];
-    }
+    if (svg.parentElement?.closest('svg') || svg.closest(PANEL_TAG) || !svg.checkVisibility({ visibilityProperty: false, opacityProperty: true })) return null;
+    const box = svg.getBoundingClientRect();
+    return box.width < SMALL || box.height < SMALL || box.right <= 0 || box.bottom <= 0 || box.left >= win.innerWidth || box.top >= win.innerHeight ? null : box;
   }
 
   /** Those whose places are in the world, not on the screen. */
-  overWorld(): SVGSVGElement[] { return [...this.visible()].filter(([svg, box]) => !this.isComplex(svg) && isOverWorld(svg, box, this.win)).map(([svg]) => svg); }
+  overWorld(): SVGSVGElement[] { return [...this.all()].filter((svg) => { const box = this.boxOf(svg); return !!box && !this.isComplex(svg) && isOverWorld(svg, box, this.win); }); }
 
   *marks(of: readonly SVGSVGElement[]): Generator<void, FarMark[]> {
     const out: FarMark[] = [], opacities = new Map<Element, number>();
@@ -183,9 +184,14 @@ export class PageDrawings {
     const { win } = this, drawings: Drawing[] = [], pictures: Picture[] = [], opacities = new Map<Element, number>();
     let n = 0;
     const cuts = new Map<Element, Cut>();
-    for (const [svg, box] of this.visible()) {
-      if (without.includes(svg) || this.isCut(svg, box, cuts)) continue;
-      yield;
+    const all = this.all();
+    // Many games draw a number by putting a new drawing in the place of the last one, several times a second. Between two pieces of our work the old one is gone:
+    // each is looked up only when its turn comes, and one that was replaced halfway is read again, the new one, in one go.
+    for (let i = 0, whole = false; i < all.length; i++) {
+      if (!whole) yield;
+      const svg = all[i], box = svg && this.boxOf(svg), before = n, again = whole;
+      whole = false;
+      if (!box || without.includes(svg) || this.isCut(svg, box, cuts)) continue;
       const place = { x: Math.round(box.left), y: Math.round(box.top), w: Math.round(box.width), h: Math.round(box.height) };
       if (this.isComplex(svg)) {
         // An icon of the HUD is not on top of the menu that opened over it.
@@ -198,7 +204,7 @@ export class PageDrawings {
       let [left, top, right, bottom] = [Infinity, Infinity, -Infinity, -Infinity];
       for (const el of svg.querySelectorAll<SVGGraphicsElement>(DRAWN)) {
         if (++n > MOST) break;
-        if (n % STEP === 0) yield;
+        if ((n - before) % STEP === 0 && !again) { yield; if ((whole = !el.isConnected)) break; }
         const shape = this.shape(el, opacities);
         if (!shape) continue;
         if (panels) { const r = el.getBoundingClientRect(); if (isHidden(win, panels, svg, { x: r.left, y: r.top, w: r.width, h: r.height })) continue; }
@@ -209,6 +215,7 @@ export class PageDrawings {
         if (backs) solid.push({ x: r.left, y: r.top, w: r.width, h: r.height });
         [left, top, right, bottom] = [Math.min(left, r.left - line), Math.min(top, r.top - line), Math.max(right, r.right + line), Math.max(bottom, r.bottom + line)];
       }
+      if (whole) { n = before; i--; continue; }
       if (shapes.length) drawings.push({ ...place, shapes, ...(solid.length && { solid }), ...(open && { open: { x: Math.floor(left), y: Math.floor(top), w: Math.ceil(right) - Math.floor(left), h: Math.ceil(bottom) - Math.floor(top) } }) });
     }
     return { drawings, pictures };

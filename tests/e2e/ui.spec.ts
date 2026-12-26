@@ -271,6 +271,20 @@ for (const at of ['/', PROFILED]) test(`digits that a page draws itself, each fr
   expect(await errors(page)).toEqual([]);
 });
 
+test('digits that a page draws anew between two pieces of a reading are all in it, with all their shapes', async ({ page }) => {
+  await open(page, 'ui=none');
+  const read = await page.evaluate(() => {
+    document.body.insertAdjacentHTML('beforeend', '<div id="score" style="position:fixed;z-index:1;left:40px;top:300px"></div>');
+    let n = 0;
+    const draw = () => { n++; document.getElementById('score')!.innerHTML = [2, 2, 30, 2].map((shapes, k) => `<svg width="50" height="80" viewBox="0 0 50 80"><defs><path id="s${n}k${k}" d="M0 0H9V${50 + n % 20}H0z"/></defs>${`<use href="#s${n}k${k}" fill="#0ff"/>`.repeat(shapes)}</svg>`).join(''); };
+    draw();
+    const all = (window.__tab2vr as unknown as { ui: { drawings: { reading(): Generator<void, { drawings: Array<{ y: number; shapes: unknown[] }> }> } } }).ui.drawings.reading();
+    for (;;) { const step = all.next(); if (step.done) return step.value.drawings.filter((d) => Math.abs(d.y - 300) < 5).map((d) => d.shapes.length); draw(); }
+  });
+  expect(read).toEqual([2, 2, 30, 2]);
+  expect(await errors(page)).toEqual([]);
+});
+
 test('a choice at the side is a menu, a switch of two is not', async ({ page }) => {
   await open(page, 'ui=none');
   await enterVrByKey(page);
