@@ -238,6 +238,25 @@ export class KeyWords {
   dragLooks = false;
   /** "Drag" was the last text, and the next one says what it does. */
   private drags = false;
+  /** As it is now, for the buttons: what is read later does not change it. */
+  copy(): KeyWords {
+    const to = Object.assign(new KeyWords(), this) as KeyWords & { words: Word[]; labels: Map<string, string>; either: Record<string, string> };
+    return Object.assign(to, { words: this.words.map((w) => ({ ...w })), labels: new Map(this.labels), either: { ...this.either }, sides: this.sides && { ...this.sides } });
+  }
+  /** Takes over what `now` says otherwise than `before`, and nothing else. */
+  follow(before: KeyWords, now: KeyWords): void {
+    const other = (a: unknown, b: unknown) => JSON.stringify(a) !== JSON.stringify(b);
+    for (const w of now.words) {
+      if (!other(w, before.words.find((b) => b.code === w.code))) continue;
+      const at = this.words.findIndex((b) => b.code === w.code);
+      this.words.splice(at < 0 ? this.words.length : at, 1, { ...w });
+    }
+    for (const k of ['way', 'arrows', 'roll', 'sides', 'across', 'onFoot', 'moves'] as const) if (other(before[k], now[k])) Object.assign(this, { [k]: now[k] });
+    Object.assign(this.either, now.either);
+    for (const [code, label] of now.labels) this.labels.set(code, label);
+  }
+  /** What had a name before keeps it. */
+  nameAs(before: KeyWords): void { for (const [code, label] of before.labels) this.labels.set(code, label); }
   labelOf(code: string): string | undefined { return this.labels.get(code); }
   /** "Enter  Select" is about the menu: the ray does that, and on the road the key opens what nobody asked for. */
   ofMenu(code: string): boolean { return code === 'Enter' && this.car && /^(?:select|choose|confirm|ok)$/i.test(this.labels.get(code) ?? ''); }

@@ -1421,7 +1421,7 @@ export class Tab2VR {
     if (!controls || !body) return;
     // Asked only where the hint for Y depends on it.
     if (controls.strolls && !controls.words.pauses && this.menuButton!.there) { controls.words.menuButton = true; this.help!.changed(); }
-    try { if ([controls.words.read(body), this.help!.read(body)].some(Boolean)) { controls.learn(); this.log.note('controls: keys of the page: ' + controls.words); } } catch (e) { this.log.error('keys of the page', e); }
+    try { if (controls.hear(this.ui.menu, () => [controls.words.read(body), this.help!.read(body)].some(Boolean))) { this.log.note('controls: keys of the page: ' + controls.words); } } catch (e) { this.log.error('keys of the page', e); }
   }
 
   private readonly loops = new LoopWatch();
