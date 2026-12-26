@@ -22,7 +22,8 @@ const CALM = 400; // ms
 const TURN = 0.5 * RAD, HEIGHT = 0.02;
 /** How much of the way to the middle has to be clear: the pieces on a board stand in front of it themselves. */
 const CLEAR = 0.8;
-const BUDGET = 1; // ms in a frame
+/** Of a frame's time, so 1 ms at 72 frames a second. A page that is slow gets there as soon as a quick one: a fixed millisecond would take it minutes. */
+const SHARE = 0.07, LEAST = 1;
 const GLIDE = 1200; // ms: from where he stood to where he is to stand
 const MANY = 20000, HEAVY = 6e6; // copies of a mesh, corners
 /** Corners a ray goes through at one go, about a tenth of a millisecond, and copies it may pass by meanwhile. */
@@ -90,6 +91,9 @@ export class FromAbove {
   private pitch = 0;
   private height = 0;
   private since = 0;
+  /** When the last frame was, and how long it and this one took: one long frame alone does not count. */
+  private last = 0;
+  private took = 0;
   /** This view has been looked into. */
   private done = false;
   /** What the page looks at, scene units, while the player sees it from elsewhere than the page. */
@@ -123,10 +127,12 @@ export class FromAbove {
     if (Math.abs(down - this.pitch) > TURN || Math.abs(pos.y - this.height) > HEIGHT * (this.found?.far ?? Math.abs(pos.y))) {
       this.pitch = down; this.height = pos.y; this.since = now; this.job = null; this.done = false;
     }
+    const took = now - this.last, budget = Math.max(LEAST, SHARE * Math.min(took, this.took));
+    this.last = now; this.took = took;
     if (down <= STEPS[0]!) return;
     if (!this.done && now - this.since > CALM) {
       this.job ??= this.look([pos.x, pos.y, pos.z], down, ahead, meter, view, pos.constructor as never);
-      for (const t = performance.now(); performance.now() - t < BUDGET;) if (this.job.next().done) { this.job = null; this.done = true; break; }
+      for (const t = performance.now(); performance.now() - t < budget;) if (this.job.next().done) { this.job = null; this.done = true; break; }
     }
   }
 

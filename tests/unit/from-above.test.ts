@@ -94,6 +94,19 @@ describe('a page that looks from above', () => {
     expect(tiles.count).toBe(9); expect(Object.hasOwn(tiles, 'getMatrixAt')).toBe(false);
   });
 
+  it('takes a slow page there in as many seconds as a quick one, and pays no more for one long frame', () => {
+    const clock = performance.now, frames = (every: number, odd = every) => {
+      const ground = new Mesh(new PlaneGeometry(400, 400, 300, 300).rotateX(-Math.PI / 2), new MeshBasicMaterial()), s = stage(60, 23, ground); s.scene.remove(s.ground);
+      let ms = 0, now = 0, most = 0; performance.now = () => (ms += 0.1);
+      const above = new FromAbove(() => s.scene as never, () => true), rad = Math.PI / 3;
+      try { for (let i = 0; !above.found && now < 60000; i++) { now += i === 60 ? odd : every; const was = ms; above.place(s.cam.position.clone() as never, rad, { x: 0, z: -1 }, 1, { far: 1000, layers: 1 }, now); most = Math.max(most, ms - was); } } finally { performance.now = clock; }
+      return { now, most };
+    };
+    const quick = frames(14), slow = frames(500), odd = frames(14, 400);
+    expect(quick.now).toBeLessThan(5000); expect(slow.now).toBeLessThan(quick.now + 2000);
+    expect(quick.most).toBeLessThan(1.5); expect(odd.most).toBeLessThan(1.5);
+  });
+
   it('stays where the page put it when nothing is clear', () => {
     expect(stage(60, 23, box(200, 12.5, 1, 0, 6.25, 8)).run().down).toBeCloseTo(60, 1);
   });
