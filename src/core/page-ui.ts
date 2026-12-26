@@ -7,6 +7,7 @@ import { PageWalk } from './page-walk';
 import { denseSide, fillsOf, gradientColor, hasCut, inLetters, shownPart, solidOf, type Art, type Cut, type PageArt } from './page-art';
 import { plainColors } from './plain-colors';
 import { paintDrawings, withAlpha, type Drawing } from './page-drawings';
+import { gaugeIn, paintGauge, thinned, type Gauge } from './gauges';
 import { usedOf } from './hud-extent';
 import { movedLabel } from './far-marks';
 import { overlap } from './hud-pieces';
@@ -47,6 +48,8 @@ export interface Box extends Rect {
   edge?: string;
   /** plate: the shape its colour is cut into, its middle counted from the corner of the box */
   cut?: Cut;
+  /** plate, button: what it says with a gradient, over `under`; `color` is what that comes to on the whole */
+  gauge?: Gauge & { under?: string };
   /** what lies over a part of it and lets nothing through */
   without?: Rect[];
   /** checkbox: 0 / 1; slider and bar: 0…1 */
@@ -301,7 +304,7 @@ export function* readingPageUi(win: Window & typeof globalThis, cover?: string, 
     const edge = filling ? colorOf(cs) ?? undefined : parseFloat(cs.borderTopWidth) && parseFloat(cs.borderBottomWidth) && cs.borderTopStyle !== 'none' && alphaOf(cs.borderTopColor) > 0.1 ? cs.borderTopColor : undefined;
     const smears = blurOf(cs) >= UNREADABLE;
     if (!edge && !smears && !filling && underMenu(el, cs)) return;
-    if ((!color && !edge && !smears) || cs.visibility !== 'visible' || cs.display === 'contents' || (!edge && !smears && isShade(el, cs))) return;
+    if ((!color && !edge && !smears) || cs.visibility !== 'visible' || cs.display === 'contents' || (!edge && !smears && isShade(el, cs) && !(el.offsetWidth * el.offsetHeight <= width * height * 0.35 && gaugeIn(cs, el.offsetWidth, el.offsetHeight)))) return;
     const b = el.getBoundingClientRect(), { opacity, clip } = inherited(el);
     if (opacity < MIN_OPACITY || cutOf(cs.clipPath, b.width, b.height) < MOST) return;
     const [l, t, r, d] = [Math.max(b.left, clip?.left ?? 0), Math.max(b.top, clip?.top ?? 0), Math.min(b.right, clip?.right ?? width), Math.min(b.bottom, clip?.bottom ?? height)];
@@ -325,8 +328,14 @@ export function* readingPageUi(win: Window & typeof globalThis, cover?: string, 
       return;
     }
     const seen = (c: string) => (opacity < 0.95 ? withAlpha(c, Math.round(opacity * 10) / 10) : c);
-    out.boxes.push({ x: Math.round(l), y: Math.round(t), w: Math.max(1, Math.round(r - l)), h: Math.max(1, Math.round(d - t)), kind: 'plate', own: false, round: roundOf(cs, el, b), ...(color && { color: seen(color) }), ...(edge && { edge: seen(edge) }) });
+    out.boxes.push({ x: Math.round(l), y: Math.round(t), w: Math.max(1, Math.round(r - l)), h: Math.max(1, Math.round(d - t)), kind: 'plate', own: false, round: roundOf(cs, el, b), ...(color && { color: seen(color) }), ...(edge && { edge: seen(edge) }), ...(!filling && gaugeOf(cs, b, l, t, opacity)) });
     if (hides) panels.push({ el, box: out.boxes.at(-1)!, dark });
+  };
+
+  /** `x`, `y`: the corner of its plate, px of the page. */
+  const gaugeOf = (cs: CSSStyleDeclaration, r: DOMRect, x: number, y: number, opacity: number): Pick<Box, 'gauge'> | null => {
+    const found = inLetters(cs) ? null : gaugeIn(cs, r.width, r.height), under = found && alphaOf(cs.backgroundColor) > 0.1 ? withAlpha(cs.backgroundColor, opacity) : undefined;
+    return found && { gauge: { ...thinned(found, opacity), x: Math.round(r.left - x), y: Math.round(r.top - y), ...(under && { under }) } };
   };
 
   const readElement = (el: Element, own: boolean) => {
@@ -355,7 +364,7 @@ export function* readingPageUi(win: Window & typeof globalThis, cover?: string, 
     if (selected && r.width * r.height < width * height * 0.5 && tag !== 'canvas') box('selected', !own && isMark(el, win) ? { mark: true } : {});
     if (button && !plate) {
       const color = coloured ? colorOf(cs) ?? backOf(el, win) : cs.backgroundColor; // of a gradient, its average
-      if (color && alphaOf(color) > 0.1 && cutOf(cs.clipPath, r.width, r.height) >= MOST && !(art && hasCut(cs))) box('button', { color, round: roundOf(cs, el, r) });
+      if (color && alphaOf(color) > 0.1 && cutOf(cs.clipPath, r.width, r.height) >= MOST && !(art && hasCut(cs))) box('button', { color, round: roundOf(cs, el, r), ...(coloured && !own && gaugeOf(cs, r, r.left, r.top, 1)) });
     }
     if (input) {
       if (input.type === 'checkbox' || input.type === 'radio') box('check', { value: +input.checked });
@@ -1246,6 +1255,11 @@ export function drawPageUi(
     if (w <= 0 || h <= 0) return;
     ctx.beginPath(); ctx.rect(all.x * s, all.y * s, all.w * s, all.h * s); ctx.rect(x * s, y * s, w * s, h * s); ctx.clip('evenodd');
   };
+  const fillBox = ({ x, y, color, gauge }: Box) => { // the shape that is there now
+    const plain = gauge ? gauge.under : color;
+    if (plain) { ctx.fillStyle = plain; ctx.fill(); }
+    if (gauge) paintGauge(ctx, gauge, x, y, s);
+  };
   const uncovered = (b: Box, draw: () => void) => {
     if (!b.without) return draw();
     ctx.save();
@@ -1288,7 +1302,7 @@ export function drawPageUi(
     toView();
     const lay = (b: Box) => uncovered(b, () => {
       shape(b.x * s, b.y * s, b.w * s, b.h * s, Math.min(b.round ?? 0, b.h / 2) * s);
-      if (b.color) { ctx.fillStyle = b.color; ctx.fill(); }
+      fillBox(b);
       if (b.edge) { ctx.strokeStyle = b.edge; ctx.lineWidth = 2 * s; ctx.stroke(); }
     });
     const onPlate = (i: Rect) => content.drawings?.some((d) => d.solid?.some((b) => inside(i, b))) || plates.some((b) => alphaOf(b.color ?? 'transparent') > 0.6 && inside(i, b)) || content.wide?.some((b) => b.thick > 0.6 && inside(i, b));
@@ -1327,7 +1341,7 @@ export function drawPageUi(
   for (const b of content.boxes.filter((o) => o.kind !== 'plate' && o.kind !== 'text').sort((a, c) => order.indexOf(a.kind) - order.indexOf(c.kind))) uncovered(b, () => {
     const [x, y, w, h] = [b.x * s, b.y * s, b.w * s, b.h * s];
     const value = Math.max(0, Math.min(1, b.value ?? 0));
-    if (b.kind === 'button') { ctx.fillStyle = b.color ?? '#444'; shape(x, y, w, h, Math.max(8, Math.min((b.round ?? 0) * s, h / 2))); ctx.fill(); }
+    if (b.kind === 'button') { shape(x, y, w, h, Math.max(8, Math.min((b.round ?? 0) * s, h / 2))); fillBox({ ...b, color: b.color ?? '#444' }); }
     else if (b.kind === 'bar') {
       const t = Math.max(h, 6 * s), top = y + (h - t) / 2;
       ctx.fillStyle = 'rgba(0,0,0,0.55)'; shape(x - 2 * s, top - 2 * s, w + 4 * s, t + 4 * s, t / 2); ctx.fill();

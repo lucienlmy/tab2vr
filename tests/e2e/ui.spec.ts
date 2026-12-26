@@ -285,6 +285,30 @@ test('digits that a page draws anew between two pieces of a reading are all in i
   expect(await errors(page)).toEqual([]);
 });
 
+test('a gauge that a page fills with a gradient says in VR how full it is: a bar, a ring, a button that loads, a bar over nothing', async ({ page }) => {
+  await open(page, 'ui=none');
+  await page.evaluate(() => document.body.insertAdjacentHTML('beforeend', `<style>#gauges>*{position:fixed;z-index:1;border:0;background:var(--g)}</style><div id="gauges" style="--k:.25">
+    <div style="left:100px;top:300px;width:200px;height:20px;--g:linear-gradient(90deg,#fa0 calc(var(--k)*100%),#024 0)"></div>
+    <div style="left:100px;top:360px;width:80px;height:80px;border-radius:50%;--g:conic-gradient(#f0a calc(var(--k)*360deg),#042 0)"></div>
+    <button aria-label="Dash" style="left:220px;top:360px;width:80px;height:80px;border-radius:50%;--g:conic-gradient(#a0f calc(var(--k)*360deg),#420 0)"></button>
+    <div style="left:100px;top:470px;width:200px;height:20px;--g:linear-gradient(to right,#af0 calc(var(--k)*100%),transparent 0)"></div><b style="left:100px;top:500px">SPEED 88</b></div>`));
+  await enterVrByKey(page);
+  /** How much of each is full. The last one has nothing where it is empty: it is measured by the first, which is as large. */
+  const full = () => page.evaluate(() => {
+    const n = [0, 0, 0, 0, 0, 0, 0], colors = [[255, 170, 0], [0, 34, 68], [255, 0, 170], [0, 68, 34], [170, 0, 255], [68, 34, 0], [170, 255, 0]];
+    for (const { ctx } of (window.__tab2vr as unknown as { ui: { screen: { tiles: Array<{ ctx: CanvasRenderingContext2D }> } } }).ui.screen.tiles) {
+      const { data } = ctx.getImageData(0, 0, ctx.canvas.width, ctx.canvas.height);
+      for (let i = 0; i < data.length; i += 4) { if (data[i + 3]! < 250) continue; const c = colors.findIndex((o) => o.every((v, k) => Math.abs(v - data[i + k]!) < 4)); if (c >= 0) n[c]!++; }
+    }
+    return [n[0]! / (n[0]! + n[1]!), n[2]! / (n[2]! + n[3]!), n[4]! / (n[4]! + n[5]!), n[6]! / (n[0]! + n[1]!)].map((v) => Math.round(v * 20) / 20);
+  });
+  for (const k of [0.25, 0.75]) {
+    await page.evaluate((k) => document.getElementById('gauges')!.style.setProperty('--k', `${k}`), k);
+    await expect.poll(full, { timeout: 15_000 }).toEqual([k, k, k, k]);
+  }
+  expect(await errors(page)).toEqual([]);
+});
+
 test('a choice at the side is a menu, a switch of two is not', async ({ page }) => {
   await open(page, 'ui=none');
   await enterVrByKey(page);
