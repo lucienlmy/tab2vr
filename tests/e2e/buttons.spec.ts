@@ -221,3 +221,16 @@ test('the pictures of the controllers are there only for who has switched them o
   await page.evaluate(() => (window.__tab2vr as unknown as { change(s: object): void }).change({ buttonHelp: true }));
   await expect.poll(async () => (await buttons(page)).shown).toBe('hands');
 });
+
+test('a page that draws what the buttons of the gamepad do: the letter of a button stays in the words beside it', async ({ page }) => {
+  await page.route(/\/\?/, async (route) => {
+    const r = await route.fetch(), row = [['RT', 'GAS'], ['LT', 'BRAKE'], ['RB', 'FIRE'], ['A', 'HANDBRAKE'], ['Y', 'GET OUT']].map(([k, does]) => `<span style="margin:0 12px"><b>${k}</b>${does}</span>`).join('');
+    await route.fulfill({ response: r, body: await r.text() + `<div style="position:fixed;left:200px;bottom:60px;z-index:1000;color:#fff;font:20px sans-serif">${row}</div><script>setInterval(() => navigator.getGamepads(), 8)</script>` });
+  });
+  await page.addInitScript({ path: 'dist/test/emulator.js' });
+  await page.addInitScript({ path: 'dist/tab2vr.user.js' });
+  await page.goto('/?mode=raf');
+  await expect.poll(() => frames(page)).toBeGreaterThan(5);
+  await enterVr(page);
+  await expect.poll(async () => (await buttons(page)).rows.join().toUpperCase(), { timeout: 15000 }).toContain('RIGHT LOWER HANDBRAKE');
+});
