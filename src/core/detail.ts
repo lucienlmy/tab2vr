@@ -130,6 +130,19 @@ export class Detail {
   /** The page has been told a size, or has begun anew. */
   begin(): void { this.frames = 0; this.samples = []; this.late = 0; this.turns = []; this.line = []; }
 
+  /** What the page has made of a size so far tells nothing any more. */
+  anew(why: string): void {
+    this.note(`sharpness: ${why}`);
+    this.told = { scale: 1, free: false };
+    this.own = this.now = this.want = this.tries = this.odd = 0;
+    this.fixed = this.known = this.right = this.met = false;
+    this.ownShape = 1;
+    this.top = this.most;
+    this.rise = this.inTime = this.fell = null;
+    this.vain = { ms: 0, until: -Infinity, not: -Infinity, pause: KNOWN, less: 0, share: 1 };
+    this.begin();
+  }
+
   /** The page does not get over another size: it keeps this one. */
   stay(told: Told = this.told): void {
     this.told = told;

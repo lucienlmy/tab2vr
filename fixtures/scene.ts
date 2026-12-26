@@ -531,10 +531,12 @@ const cabin = mode === 'cockpit' ? (() => {
     for (const t of [outside, inside]) t.setSize(Math.round((holder?.clientWidth ?? innerWidth) * k), Math.round((holder?.clientHeight ?? innerHeight) * k));
     for (const c of [camera, driver]) { c.aspect = innerWidth / innerHeight; c.updateProjectionMatrix(); }
   };
+  // `puts=canvas`: it looks in every frame whether its canvas is as large as its window, and all its buffers are as large as the canvas.
   // `puts=frame`: the new size waits for the next frame, not for the window to come to rest. `puts=note`: the page's own next frame sees to it.
   let noted = false;
   addEventListener('resize', () => {
     if (params.get('puts') === 'note') { noted = true; return; }
+    if (params.get('puts') === 'canvas') return;
     if (params.get('puts') === 'frame') { waits ||= requestAnimationFrame(() => { waits = 0; fit(); }); return; }
     clearTimeout(waits); waits = window.setTimeout(() => { fit(); }, 100);
   });
@@ -543,6 +545,12 @@ const cabin = mode === 'cockpit' ? (() => {
     outside, fit, bend: quad.material.uniforms['bend']!,
     render() {
       if (noted) { noted = false; fit(); }
+      if (params.get('puts') === 'canvas') {
+        const { domElement: c } = renderer;
+        if (c.width !== innerWidth || c.height !== innerHeight) renderer.setSize(innerWidth, innerHeight, false);
+        for (const t of [outside, inside]) if (t.width !== c.width || t.height !== c.height) t.setSize(c.width, c.height);
+        for (const by of [camera, driver]) { by.aspect = innerWidth / innerHeight; by.updateProjectionMatrix(); }
+      }
       renderer.setClearColor(0, 0);
       for (const [to, world, by] of [[light, crowd, beam], [outside, scene, camera], [inside, inner, driver]] as const) {
         renderer.setRenderTarget(to);

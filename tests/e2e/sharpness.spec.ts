@@ -21,7 +21,7 @@ const ownBuffer = (page: Page, part = 1) => page.addInitScript((part) => {
 
 async function open(page: Page, query: string, mode = 'cockpit', part = 1): Promise<void> {
   await page.addInitScript({ path: 'dist/test/emulator.js' });
-  if (query.includes('copy=')) await ownBuffer(page, part);
+  if (/copy=|puts=canvas/.test(query)) await ownBuffer(page, part);
   if (query === 'bend=0') await page.addInitScript(() => { // the lenses of a real headset look outwards and down: even ones for the page have to be wider
     const own = Object.getOwnPropertyDescriptor(XRView.prototype, 'projectionMatrix')!;
     Object.defineProperty(XRView.prototype, 'projectionMatrix', { configurable: true, get(this: XRView) {
@@ -59,6 +59,24 @@ for (const [puts, what] of [['frame', 'only in the next frame'], ['note', 'in it
   expect(Math.abs(x / y - 1), 'the shape of the eye').toBeLessThan(0.02);
   const { left, right } = await eyes(page, 'red');
   expect(Math.min(left.count, right.count)).toBeGreaterThan(100);
+  await page.evaluate(() => window.__tab2vr.exit());
+  await expect.poll(() => page.evaluate(() => { const { width, height } = (window as unknown as { __fixture: Inside }).__fixture.cabin.outside; return width / height; }), 'the page has its window again').toBeCloseTo(1280 / 720, 1);
+});
+
+test('a page that makes its picture as large as its canvas in every frame gets the size of the eye, too', async ({ page }) => {
+  test.setTimeout(90_000);
+  const complaints: string[] = [];
+  page.on('console', (m) => { if (/change size while/i.test(m.text())) complaints.push(m.text()); });
+  await open(page, 'puts=canvas', 'cockpit', 2);
+  // Before the card comes: it begins anew, and then the page has 90 frames to get used to that. A slow computer takes 20 s for them.
+  await expect.poll(async () => (await sharp(page)).y, { timeout: 40_000, intervals: [100] }).toBeGreaterThan(0.95);
+  await card(page, 2);
+  await expect.poll(async () => (await sharp(page)).y, { timeout: 20_000 }).toBeGreaterThan(0.95);
+  const { x, y } = await sharp(page);
+  expect(Math.abs(x / y - 1), 'the shape of the eye').toBeLessThan(0.02);
+  const { left, right } = await eyes(page, 'red');
+  expect(Math.min(left.count, right.count)).toBeGreaterThan(100);
+  expect(complaints.length, 'three.js is not asked for another canvas in every frame').toBeLessThan(5);
   await page.evaluate(() => window.__tab2vr.exit());
   await expect.poll(() => page.evaluate(() => { const { width, height } = (window as unknown as { __fixture: Inside }).__fixture.cabin.outside; return width / height; }), 'the page has its window again').toBeCloseTo(1280 / 720, 1);
 });

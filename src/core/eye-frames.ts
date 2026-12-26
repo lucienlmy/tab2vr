@@ -19,6 +19,7 @@ import { onlyCovers } from './headset-layer';
 import { AskedSize, OwnSize } from './own-size';
 import { SameLevels } from './same-levels';
 import { SmoothEdges } from './smooth-edges';
+import { CanvasSize } from './canvas-size';
 import type { Rig } from './rig';
 import type { Settings } from './settings';
 import { heldBy, moveHeld, type Held } from './held';
@@ -306,7 +307,7 @@ export class EyeFrames {
   private readonly shares = new Map<number, number>();
   private readonly limits = new Left();
   /** What the page was told before, until it has drawn for a while at its new size. */
-  private trial: { before: Told; frames: number; fails: number; running: number; back: boolean } | null = null;
+  private trial: { before: Told; frames: number; fails: number; running: number; back: boolean; /** what its canvas says is new, too */ canvas?: boolean } | null = null;
   private heard: Told | null = null;
   private resizing = false;
   private rest = -Infinity;
@@ -463,7 +464,7 @@ export class EyeFrames {
               this.last?.begin(this.win.performance.now(), this.once);
               for (const s of this.sides) s.see((v) => (this.followed ? { place: this.besideEye(v), projection: this.eye!.projectionMatrix } : null));
               let n: number;
-              try { n = page(runs); } finally { for (const s of this.sides) s.rest(); }
+              try { if (this.canvasSize?.on) { n = 0; this.canvasSize.during(this.told, () => { n = page(runs); }); } else n = page(runs); } finally { for (const s of this.sides) s.rest(); }
               if (!i && this.applied) this.look(this.camera);
               if (!runs++) ran = n;
               this.last?.end(this.drawn);
@@ -1019,7 +1020,7 @@ export class EyeFrames {
    */
   private resize(): void {
     const told = this.detail?.told ?? null;
-    if (!this.trial?.back && told && this.heard && told !== this.heard) this.trial = { before: this.heard, frames: 0, fails: 0, running: 0, back: false };
+    if (!this.trial?.back && !this.trial?.canvas && told && this.heard && told !== this.heard) this.trial = { before: this.heard, frames: 0, fails: 0, running: 0, back: false };
     this.heard = told;
     this.makeRoom();
     const late = this.puts && this.frames ? this.lateSize ??= new LateSize(this.renderer, () => this.win.performance.now()) : null;
@@ -1057,6 +1058,7 @@ export class EyeFrames {
     if (trial.back || (usual && trial.running < STUCK)) return 'again'; // it may take a while until it takes its old size
     trial.back = true;
     trial.frames = 0;
+    if (trial.canvas) this.canvasSize?.giveUp();
     detail.stay(trial.before);
     this.sized = false;
     return 'size';
@@ -1097,8 +1099,17 @@ export class EyeFrames {
   tune(period: number, now: number): void {
     const [w, h] = this.world;
     if (this.detail) this.detail.canSmooth = this.edges.possible;
+    if (this.puts && this.detail && !this.whole && !this.finish && !this.trial && (this.canvasSize ??= new CanvasSize(this.renderer)).see(this.world, this.told, now)) {
+      this.detail.anew(this.canvasSize.on ? 'the page draws as large as its canvas, which says the size of the eye now' : 'its canvas is as it was, that was no help');
+      this.trial = { before: this.detail.told, canvas: this.canvasSize.on, frames: 0, fails: 0, running: 0, back: false };
+      this.sized = false;
+      return;
+    }
     if (this.detail?.frame(Math.sqrt((w * h) / (this.width * this.height)), h && (w / h) * (this.height / this.width), period, now)) this.sized = false;
   }
+
+  /** For pages without a profile: what the page takes from the size of its canvas. */
+  private canvasSize: CanvasSize | null = null;
 
   /** From the next frame on `detail` says how large. */
   retell(detail: Detail): void { this.detail = detail; this.sized = false; }
