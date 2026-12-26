@@ -674,6 +674,8 @@ export class EyeFrames {
   asEye(camera: PerspectiveCamera, draw: () => void, apart = false, scene: Scene | null = null): void {
     const side = this.eye && this.sides.find((s) => s.camera === camera);
     if (side) return this.drawSide(side, draw);
+    // Before the page draws its first world, its camera already tells where the eye is: a copy of it stands there.
+    if (!apart && this.eye && this.seen && standsWith(camera, this.camera) && this.seesMore(camera.projectionMatrix)) return this.straight(camera, draw);
     if (apart ? !this.eye || !this.applied : !this.holds(camera)) return draw();
     const { pageWorld } = this, still = !apart ? pageWorld : this.left?.camera === camera ? this.left.world : camera.matrixWorld;
     if (!apart && this.seesMore(camera.projectionMatrix)) {
