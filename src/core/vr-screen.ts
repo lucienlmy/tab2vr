@@ -298,11 +298,11 @@ export class VrScreen extends FlatScreen<MeshTile> {
     this.place(rig);
     this.placed = true;
     const { width, height, distance, view } = this.shape;
-    if (view.w > 0.999 && view.h > 0.999) this.whole = { width, height, distance }; // not one of our own windows
-    const { whole = { width, height, distance } } = this;
-    return { ...whole, down: DOWN * whole.distance, frame: this.group.matrix.clone() };
+    // All of the page, and our row of buttons above it; not one of our own windows.
+    if (!this.whole || (view.w > 0.999 && view.h > 0.999)) this.whole = { width: width / view.w, height: height / view.h, distance, down: DOWN * distance - (0.5 - (0.5 - view.y) / view.h) * height };
+    return { ...this.whole, frame: this.group.matrix.clone() };
   }
-  private whole?: { width: number; height: number; distance: number };
+  private whole?: Omit<Hung, 'frame'>;
 
   private place(rig: Rig): void {
     const { distance } = this.shape;

@@ -122,6 +122,8 @@ export class UiMirror {
   solid: ((c: HTMLCanvasElement) => boolean) | null = null;
   /** … and which one is it? */
   gameCanvas: (() => HTMLCanvasElement | null) | null = null;
+  /** a canvas over the page's window on which it shows its world now, see `CanvasCopies.shownOn` */
+  worldOn: (() => HTMLCanvasElement | null) | null = null;
   /** … and on this one something else, by another renderer of the page? */
   other: ((c: HTMLCanvasElement) => boolean) | null = null;
   /** … a part of the middle of a large one that is left out: our own crosshair is in the world. */
@@ -477,6 +479,10 @@ export class UiMirror {
       while (!this.gate.ready && this.now() - began < PICTURE_MS) yield true;
     }
     if (this.late && this.late.seen !== this.began) this.late = null; // nobody needs it any more
+    if (!settingsOpen && this.worldOn?.()) {
+      const covers = (b: { x: number; y: number; w: number; h: number; own?: boolean }) => !b.own && b.x <= 1 && b.y <= 1 && b.x + b.w >= layout.width - 1 && b.y + b.h >= layout.height - 1;
+      content = { ...content, boxes: content.boxes.filter((b) => !covers(b)), wide: content.wide?.filter((b) => !covers(b)) };
+    }
     this.last = content;
     this.state = content.state;
     this.menu = content.state === 'menu' && (menu ?? !this.mouseActive());

@@ -419,10 +419,12 @@ export class FrameSteps {
     this.steps = []; // the buffers they were for are gone
     if (anew) this.showing = [];
     const { Math: math } = this.win as Window & typeof globalThis, tell = () => this.leave();
+    // A world in a window is as large on the page as it was. It may be laid out by the px of its buttons, and those have not moved: it only has more pixels to a px.
+    const { innerWidth, innerHeight } = this.win, [w, h, ratio] = this.window ? [innerWidth, innerHeight, width / innerWidth] : [width, height, 1];
     this.asked = this.answer = null;
     this.astray = false;
     this.telling = true;
-    try { withBox(this.boxes, width, height, () => withWindow(this.win, width, height, 1, () => withSize(this.renderer as never, width, height, () => {
+    try { withBox(this.boxes, w, h, () => withWindow(this.win, w, h, ratio, () => withSize(this.renderer as never, width, height, () => {
       if (free) withoutLimits(math, [width, height], tell, this.share, this.shares, this.limits); else this.hasShare = withAreaLimit(math, width * height, null, tell, this.limits) || (this.hasShare && !anew);
     }))); } finally { this.telling = false; }
   }

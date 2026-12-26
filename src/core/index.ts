@@ -476,6 +476,7 @@ export class Tab2VR {
       this.ui.unreached = () => !!this.controls && !this.pressesHud;
       const by = (c: HTMLCanvasElement) => this.views.find((v) => v.renderer.domElement === c);
       this.ui.other = (c) => { const v = by(c); return !!v && !!this.active && v !== this.active; };
+      this.ui.worldOn = () => this.canvasCopies?.shownOn ?? null;
       this.ui.gameCanvas = () => { const c = this.active?.renderer.domElement; return c?.isConnected ? c : win.document.querySelector('canvas'); }; // some show their finished picture on another one
       this.ui.solid = (c) => { const v = by(c); return !!v && (!seesThrough(v) || v.renderer.getContext?.()?.getContextAttributes?.()?.alpha === false); };
       this.ui.game = (c) => { const v = by(c); return !!v && (!this.active || v === this.active); };

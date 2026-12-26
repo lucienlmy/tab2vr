@@ -11,6 +11,7 @@ interface CanvasTarget { setPixelRatio(ratio: number): void; setSize(width: numb
 interface Targets { getCanvasTarget?(): CanvasTarget; setCanvasTarget?(target: CanvasTarget): void }
 
 const MOST = 8; // draws that make up one picture
+const SHOWN = 1000; // ms since the last copy
 const ALL = 0.8; // of the window: such a copy is the page's whole picture, which the headset has already
 
 export class CanvasCopies {
@@ -41,7 +42,9 @@ export class CanvasCopies {
       if (!C) continue;
       const proto = C.prototype as unknown as { drawImage(...args: unknown[]): void }, { drawImage } = proto;
       const mine = proto.drawImage = function (this: Drawing, image: unknown, ...at: unknown[]) {
-        return drawImage.call(this, image === canvas && !self.isWhole(this, at) ? self.picture() ?? image : image, ...at);
+        if (image !== canvas) return drawImage.call(this, image, ...at);
+        if (self.isWhole(this, at)) return self.leaveOpen(this, at as number[]);
+        return drawImage.call(this, self.picture() ?? image, ...at);
       };
       this.undo.push(() => { if (proto.drawImage === mine) proto.drawImage = drawImage; });
     }
@@ -69,6 +72,17 @@ export class CanvasCopies {
     const box = (to as HTMLCanvasElement).isConnected ? (to as HTMLCanvasElement).getBoundingClientRect() : null, { innerWidth, innerHeight } = this.win;
     return !!box && box.width * box.height >= ALL * innerWidth * innerHeight;
   }
+
+  /** What was there before, a picture for the monitor, would hide the world. */
+  private leaveOpen(drawing: Drawing, at: readonly number[]): void {
+    const [x, y, w, h] = at.length > 4 ? at.slice(4) : at.length > 2 ? at : [...at, ...this.size];
+    drawing.clearRect(x!, y!, w!, h!);
+    this.open = { canvas: drawing.canvas as HTMLCanvasElement, at: this.win.performance.now() };
+  }
+
+  private open: { canvas: HTMLCanvasElement; at: number } | null = null;
+  /** The page shows its picture on this canvas now, and not on its own one: whatever lies under it is not seen there, and must not hide the world here. */
+  get shownOn(): HTMLCanvasElement | null { const { open } = this; return open && this.win.performance.now() - open.at < SHOWN && open.canvas.checkVisibility() ? open.canvas : null; }
 
   private picture(): HTMLCanvasElement | null {
     if (this.failed || this.busy || !this.draws.length) return null;
