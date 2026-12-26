@@ -733,7 +733,7 @@ export class LastPicture {
   private draw({ scene, air, worn, layers, uniforms, shows, hidden, shift }: Call, args: RenderArgs): void {
     const [object, camera] = args as [Object3D, PerspectiveCamera], own = camera.layers.mask, changed = worn.filter(([m, material]) => m.material !== material).map(([m, material]) => ({ m, material, now: m.material }));
     const was = scene && some(object, WORLD), before = airOf(air?.fog);
-    const seen = hidden && hiddenIn(object).filter((o) => !hidden.includes(o)), hide = hidden?.filter((o) => o.visible);
+    const known = hidden && new Set(hidden), seen = known && hiddenIn(object).filter((o) => !known.has(o)), hide = hidden?.filter((o) => o.visible);
     for (const o of seen ?? []) o.visible = true;
     for (const o of hide ?? []) o.visible = false;
     if (scene) Object.assign(object, scene);
