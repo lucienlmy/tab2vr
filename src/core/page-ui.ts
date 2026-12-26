@@ -899,16 +899,22 @@ function isTitle(win: Window & typeof globalThis, start: Element, others: Array<
 }
 const TITLE = 0.15; // of the window
 
-/** A title right on the game's picture, over all of it: the name of the game in large letters, and under it a single button, the one that starts. While he plays, the mouse gets to the game. */
-function startsUnder(win: Window & typeof globalThis, sheet: Element, start: DOMRect, height: number): boolean {
-  if (start.height < height * LIST.tall) return false;
-  return [...sheet.querySelectorAll('*')].some((e) => {
-    if (![...e.childNodes].some((n) => n.nodeType === 3 && WORD.test(n.nodeValue ?? '')) || parseFloat(win.getComputedStyle(e).fontSize) < height * NAME) return false;
-    const r = e.getBoundingClientRect();
-    return r.top >= 0 && r.bottom <= start.top + 1 && r.left < start.right && r.right > start.left && e.checkVisibility({ opacityProperty: true, visibilityProperty: true });
-  });
+/** The name of the game in large letters and a button under it: it has not begun, and while it is played nobody needs its name that large. Either the words are
+ * the page's own name, then the button may say anything ("Walk in", "Set sail"), or it is a button that starts, on one sheet with them over the game. */
+function hasName(win: Window & typeof globalThis, list: Array<{ b: Element; r: DOMRect }>, sheet: Element | null | undefined, height: number): boolean {
+  const { document: doc } = win, bare = (s: string): string => s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+  const large = (el: Element): boolean => parseFloat(win.getComputedStyle(el).fontSize) >= height * NAME;
+  const over = (el: Element, under: typeof list): boolean => {
+    const h = el.getBoundingClientRect();
+    return h.bottom > 0 && h.top < height && under.some(({ r }) => r.top >= h.top + h.height / 2 && r.left < h.right && r.right > h.left) && el.checkVisibility({ opacityProperty: true, visibilityProperty: true });
+  };
+  const starts = sheet ? list.filter(({ b, r }) => r.height >= height * LIST.tall && sheet.contains(b) && GO.test(saysOf(b))) : [];
+  if (starts.length && [...sheet!.querySelectorAll('*')].some((el) => [...el.childNodes].some((n) => n.nodeType === 3 && WORD.test(n.nodeValue ?? '')) && large(el) && over(el, starts))) return true;
+  const names = new Set([doc.title, ...doc.title.split(/\s*[|–—:·•,]\s*|\s+-\s+/)].map(bare).filter((n) => n.length > 2)), any = names.size ? list.filter(({ r }) => r.height >= height * NAME / 2) : [];
+  return any.length > 0 && [...doc.querySelectorAll('h1,h2,[class*="title" i],[class*="logo" i],[id*="title" i]')].some((el) =>
+    (el.textContent ?? '').length <= 80 && names.has(bare(el.textContent ?? '')) && [el, ...el.querySelectorAll('*')].some(large) && over(el, any));
 }
-const NAME = 0.05; // of the window's height
+const NAME = 0.05; // of the window's height: a name in the corner of a game is smaller
 
 const ROWS = 0.04; // of the window: a row of small buttons at the edge of a game takes less
 const GAP = 0.2; // of the window: no list is torn apart that far, but a HUD has its news above and the ship below at the same edge
@@ -966,7 +972,7 @@ function hasPanel(win: Window & typeof globalThis, width: number, height: number
   // Without a sheet the mouse still reaches the game between them: only what stands one below the other is a list then, and not what a finger plays with.
   if ((sheet && large(list.filter(({ b }) => sheet.contains(b)))) || list.some(({ r }) => large(columnFrom(r, list, height * GAP)))) return true;
   if (list.some(({ b }) => GO.test(saysOf(b)) && isTitle(win, b, list.filter((x) => x.b !== b), width, height))) return true;
-  if (sheet && list.some(({ b, r }) => sheet.contains(b) && GO.test(saysOf(b)) && startsUnder(win, sheet, r, height))) return true;
+  if (hasName(win, list, sheet, height)) return true;
   let settings = 0;
   for (const el of doc.querySelectorAll(SETTING)) if (usable(el) && ++settings > 2) return true;
   if (!settings) return false;

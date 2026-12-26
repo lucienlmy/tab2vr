@@ -72,3 +72,15 @@ test('a hint in the middle of a game is no start screen', async ({ page }) => {
   for (let i = 0; i < 3; i++) await trigger(page, 640, 300 + i * 60);
   expect(await list(page, 'heard')).toEqual([]);
 });
+
+for (const [name, size, menu] of [['the name of the game in large letters over a button is a title', 80, true], ['a small name in the corner is a part of the HUD', 20, false]] as const) {
+  test(name, async ({ page }) => {
+    await open(page, `<div id="o" style="position:fixed;inset:0;pointer-events:none"><div style="pointer-events:auto;position:absolute;left:100px;bottom:80px;width:400px;color:#fff"><h1 style="font-size:${size}px;margin:0">Deadlatch</h1>
+      <p>Three men in the hall.</p><button style="height:44px;padding:0 20px">Walk in</button></div></div>`, `document.title = 'Deadlatch | a game'; o.querySelector('button').addEventListener('click', () => start('walk'))`);
+    if (!menu) return void expect(await state(page)).not.toBe('menu');
+    await expect.poll(() => state(page)).toBe('menu');
+    const at = (await page.locator('#o button').boundingBox())!;
+    await trigger(page, at.x + at.width / 2, at.y + at.height / 2);
+    expect(await list(page, 'began')).toEqual(['walk']);
+  });
+}
