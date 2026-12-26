@@ -546,6 +546,8 @@ for (const [when, query] of [['', ''], [', before the player has moved', '&start
   expect(told.filter(([w, h]) => w !== 1280 || h !== 720), 'its buttons have not moved, so it is told the size that it has').toEqual([]);
   expect(await page.evaluate(() => devicePixelRatio), 'and has as many pixels to a px afterwards').toBe(told.at(-1)![2]);
   const r = await report(page);
+  const seen = await page.evaluate(() => { const f = (window.__tab2vr as unknown as { frameSteps: { seen: number[]; width: number; height: number } }).frameSteps; return [f.seen, [f.width, f.height]]; });
+  expect(seen[0], 'as sharp as the world in the window, not as the smaller one behind it').toEqual(seen[1]);
   expect(r.log.join('\n')).toContain('a window');
   expect(r.log.filter((l) => /error/i.test(l))).toEqual([]);
   await page.evaluate(() => window.__tab2vr.exit());

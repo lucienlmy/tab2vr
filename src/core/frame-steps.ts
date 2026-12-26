@@ -335,8 +335,8 @@ export class FrameSteps {
     if (toScreen && this.window && args[1] as unknown === this.window.camera) step.flat = true;
     this.live(step);
     if (toScreen) this.drew = true;
-    if (step.camera) {
-      this.saw = true;
+    if (step.camera) this.saw = true;
+    if (this.window?.camera ? step.flat : step.camera) { // behind a window the deep world may be a blur, of a size that nobody can change
       const [w, h] = target ? [target.width, target.height] : [this.width, this.height];
       if (!this.shown || w * h > this.shown[0] * this.shown[1]) this.shown = [w, h];
     }
