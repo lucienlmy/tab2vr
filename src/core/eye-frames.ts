@@ -711,6 +711,8 @@ export class EyeFrames {
   private mirrored = false;
   /** The page has placed its camera in this frame. */
   private stands = false;
+  /** Where the page has its camera, while that one tells where the eye is. */
+  get pagePlace(): Matrix4 | null { return this.seen ? this.kept : this.applied ? this.pageWorld : null; }
   noteReflection(camera: PerspectiveCamera): void {
     if (this.applied || this.poses !== 'matrices' || !camera.isPerspectiveCamera || camera === this.camera || this.mirrors.has(camera)) return;
     if (!reflectsBelow(camera, { matrixWorld: this.kept }) && !(this.mirrored && reflectsBelow(camera, this.camera))) return;

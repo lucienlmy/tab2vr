@@ -30,6 +30,19 @@ function isUpsideDown(player: Matrix4, below: Matrix4): boolean {
   return close(e, flip.clone().identity().elements.map((v, i) => (i ? v : -1)), 0.005);
 }
 
+/**
+ * From where did the page take it: where its own camera stands, or where the eye is that we have put there? It may have asked for the place of
+ * the one and the look of the other. The one that this is a mirrored picture of tells where the surface is.
+ */
+function takenFrom(eye: Matrix4, page: Matrix4 | null, below: Matrix4): Matrix4 {
+  if (!page || (isUpsideDown(eye, below) && beside(eye, below))) return eye;
+  const placed = (turn: Matrix4, place: Matrix4): Matrix4 => { const m = turn.clone(); for (const i of [12, 13, 14]) m.elements[i] = place.elements[i]!; return m; };
+  return [page, placed(eye, page), placed(page, eye)].find((m) => isUpsideDown(m, below) && beside(m, below)) ?? eye;
+}
+
+/** Straight above it. */
+const beside = ({ elements: a }: Matrix4, { elements: b }: Matrix4): boolean => Math.hypot(a[12]! - b[12]!, a[14]! - b[14]!) < 0.005 * Math.max(1, a[13]! - b[13]!);
+
 /** The lens of the page's camera for the other eye. Many pages cut off at the surface with it: that has to be the same surface from there. */
 function lensFor(page: Pose, first: Matrix4, second: Matrix4, world: Matrix4): Matrix4 {
   const p = page.lens.elements, f = first.elements, rest = [0, 1, 3, 4, 5, 7, 8, 9, 11, 12, 13, 15];
@@ -51,14 +64,20 @@ export class Mirror {
   private player!: Pose;
   /** Its picture for the other eye, as numbers for the water: null, there is none yet. */
   private views: { first: Matrix4; second: Matrix4 } | null = null;
+  /** The same for the first eye, in this frame: the page has drawn it from where its own camera stands. */
+  private mine: Matrix4 | null = null;
 
   constructor(readonly camera: PerspectiveCamera) {}
 
   /** The page is about to draw with it. */
-  note(player: PerspectiveCamera): void { this.page = poseOf(this.camera); this.player = poseOf(player); }
+  note(player: PerspectiveCamera, page: Matrix4 | null = null): void {
+    this.page = poseOf(this.camera);
+    this.player = { world: takenFrom(player.matrixWorld, page, this.page.world).clone(), lens: player.projectionMatrix.clone() };
+    this.mine = null;
+  }
 
   /** `draw` runs with the camera where it is for the other eye: `player` is there already. */
-  during(player: PerspectiveCamera, draw: () => void): void {
+  during(player: PerspectiveCamera, draw: () => void, first = false): void {
     const { camera: c, page } = this, still = c as unknown as Record<string, unknown>, flip = flipOf(this.player.world, page.world);
     // The water is where it was, also when the other eye is higher than the first one.
     const world = across(this.player.world, page.world).multiply(player.matrixWorld).multiply(flip), lens = lensFor(page, this.player.lens, player.projectionMatrix, world);
@@ -72,7 +91,11 @@ export class Mirror {
     c.matrixWorldInverse.copy(world).invert();
     c.projectionMatrix.copy(lens);
     c.projectionMatrixInverse.copy(lens).invert();
-    try { draw(); this.views = { first: viewOf(page), second: viewOf({ world, lens }) }; } finally {
+    try {
+      draw();
+      const view = viewOf({ world, lens });
+      if (first) this.mine = view; else this.views = { first: viewOf(page), second: view };
+    } finally {
       for (const [m, was] of own) m.copy(was);
       c.position.copy(place[0]); c.quaternion.copy(place[1]); c.scale.copy(place[2]);
       for (const k of asks) still[k] = true;
@@ -80,13 +103,13 @@ export class Mirror {
   }
 
   /** Which of the water's numbers say where a point of it is in the picture, and how to make them for the other eye. Null: nobody can tell. */
-  numbersOf(material: Material, water: Mesh): Array<{ uniform: Uniform; second: () => Matrix4 | null }> | null {
+  numbersOf(material: Material, water: Mesh): Array<{ uniform: Uniform; first: () => Matrix4 | null; second: () => Matrix4 | null }> | null {
     const all = Object.values((material as Material & { uniforms?: Record<string, Uniform> }).uniforms ?? {}).filter((u) => (u.value as { isMatrix4?: boolean } | null)?.isMatrix4);
     const view = viewOf(this.page), half = view.clone().set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1);
     const ways = [null, half].flatMap((before) => [null, water.matrixWorld].map((after) => (v: Matrix4) => { const m = before ? before.clone().multiply(v) : v.clone(); return after ? m.multiply(after) : m; }));
     const found = all.flatMap((uniform) => {
       const way = ways.find((w) => close((uniform.value as Matrix4).elements, w(view).elements, 1e-4));
-      return way ? [{ uniform, second: () => this.views && way(this.views.second) }] : [];
+      return way ? [{ uniform, first: () => this.mine && way(this.mine), second: () => this.views && way(this.views.second) }] : [];
     });
     return found.length || !all.length ? found : null;
   }
@@ -97,10 +120,10 @@ export class Mirrors {
   private readonly known = new WeakMap<object, Mirror>();
 
   /** The page draws its world with this camera, and `player` is where the first eye is. */
-  of(camera: PerspectiveCamera, player: PerspectiveCamera): Mirror | null {
+  of(camera: PerspectiveCamera, player: PerspectiveCamera, page: Matrix4 | null = null): Mirror | null {
     let own = this.known.get(camera);
-    if (!own && (reflectsBelow(camera, player) || isUpsideDown(player.matrixWorld, camera.matrixWorld))) this.known.set(camera, (own = new Mirror(camera)));
-    own?.note(player);
+    if (!own && (reflectsBelow(camera, player) || isUpsideDown(takenFrom(player.matrixWorld, page, camera.matrixWorld), camera.matrixWorld))) this.known.set(camera, (own = new Mirror(camera)));
+    own?.note(player, page);
     return own ?? null;
   }
 }

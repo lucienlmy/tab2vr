@@ -787,7 +787,7 @@ export class Tab2VR {
     if (map && this.maps && v.depth === 1) return this.drawMap(v, args, target!);
     this.maps?.touched(target);
     const draw = () => {
-      const own = () => { v.render.apply(r, args); }, scene = args[0] as Scene;
+      const page = () => { v.render.apply(r, args); }, last = v.depth === 1 && !eyeFrames!.isSecond ? eyeFrames!.last : null, own = last ? () => last.first(page) : page, scene = args[0] as Scene;
       const camera = args[1] as PerspectiveCamera, eyes = main && v.depth === 1 ? eyeFrames!.firstOf(camera) : null;
       if (this.lean && !eyes && !eyeFrames!.isSecond) this.unseenShadows?.noteReuse(scene);
       const run = this.lean ? () => { this.lean!.draw(scene, v.depth === 1 ? eyeFrames!.last?.now ?? null : null, own, eyes && { camera, eyes }); } : own;
@@ -1450,6 +1450,7 @@ export class Tab2VR {
     };
     if (v.selector.main) this.eyeFrames.watchViews(v.selector.main);
     this.eyeFrames.last = new LastPicture(v.renderer, v.camera!, () => v.depth > 0);
+    this.eyeFrames.last.pagePlace = () => this.eyeFrames?.pagePlace ?? null;
     this.eyeFrames.last.screen = () => this.eyeFrames?.target ?? null;
     // A page that runs again for the other eye has moved on: a flash that it shows for one frame is out by then. But only such a page puts its marks where each eye needs them.
     this.eyeFrames.once = p.eyeOnce ?? !(p.eyeClock || p.marks?.length);

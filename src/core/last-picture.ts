@@ -337,6 +337,8 @@ export class LastPicture {
   private range: Range = [0, 1];
   private setRange: ((...range: Range) => void) | null = null;
   private readonly mirrors = new Mirrors();
+  /** Where the page has its camera, when that is somewhere else than what it draws for. */
+  pagePlace: (() => Matrix4 | null) | null = null;
   /** Buffers with what the water shows, and those of them that something in the world shows in a way that is understood: the second eye gets its own. */
   private readonly waters = new Map<WebGLRenderTarget, Mirror>();
   private readonly wet = new Set<WebGLRenderTarget>();
@@ -429,11 +431,21 @@ export class LastPicture {
   private noteMirror(call: Call, target: WebGLRenderTarget): void {
     const [world, camera] = call.args as unknown as [Scene, PerspectiveCamera];
     if (!camera.parent && camera.matrixWorldAutoUpdate !== false) camera.updateMatrixWorld(); // three.js is about to do it
-    if (!(call.mirror = this.mirrors.of(camera, this.camera))) return;
+    if (!(call.mirror = this.mirrors.of(camera, this.camera, this.pagePlace?.() ?? null))) return;
     this.waters.set(target, call.mirror);
     let known = this.switches.get(world);
     if (!known || !known.left--) this.switches.set(world, (known = { left: LOOK, uniforms: switchesIn(world).filter(settable) }));
     call.uniforms = known.uniforms.map((uniform) => ({ uniform, value: uniform.value, live: null }));
+  }
+
+  /** `draw`: what was noted just now, by the page itself, for the first eye. What the water shows is drawn from that eye too, not from between the two. */
+  first(draw: () => void): void {
+    const call = this.now as Call | null;
+    if (!call || this.playing || !this.noted || !this.always) return draw();
+    if (call.mirror) { if (this.wet.has(call.target!)) call.mirror.during(this.camera, draw, true); else draw(); return; }
+    const own: Array<[Uniform, unknown]> = [];
+    for (const { places } of call.shows) for (const { uniform, first } of places ?? []) { const to = first(); if (to) { own.push([uniform, uniform.value]); uniform.value = to; } }
+    try { draw(); } finally { for (const [uniform, value] of own.reverse()) uniform.value = value; }
   }
 
   /** The page copies the screen into a picture of its own. In the middle of a draw that is part of it, and comes again with it. */
