@@ -125,21 +125,21 @@ test('a photo that a page takes of its screen has its picture in VR, the right w
   await page.addInitScript({ path: 'dist/test/emulator.js' });
   await headsetBuffer(page);
   await page.addInitScript({ path: 'dist/tab2vr.user.js' });
-  await page.goto('/?mode=raf');
+  await page.goto('/?mode=raf&cap');
   await expect.poll(() => frames(page)).toBeGreaterThan(3);
-  /** Where the red is in what was drawn and in what was saved, 0..1 across, and how bright each line is, from the top. */
-  const photo = () => page.evaluate(() => new Promise<Array<{ red: number; x: number; lines: number[] }>>((done) => {
+  /** Where the red box and the blue one on it are in what was drawn and in what was saved: 0..1 across, and from the top. */
+  const photo = () => page.evaluate(() => new Promise<Array<{ red: number; blue: number; x: number; redY: number; blueY: number }>>((done) => {
     const look = (from: CanvasImageSource) => {
       const W = 320, H = 180, c = Object.assign(document.createElement('canvas'), { width: W, height: H }), to = c.getContext('2d')!, w = (from as HTMLCanvasElement).width, h = (from as HTMLCanvasElement).height, cw = Math.min(w, (h * 16) / 9), ch = (cw * 9) / 16;
       to.drawImage(from, (w - cw) / 2, (h - ch) / 2, cw, ch, 0, 0, W, H);
       const { data } = to.getImageData(0, 0, W, H);
-      const lines = new Array<number>(H).fill(0);
-      let red = 0, x = 0;
+      let red = 0, blue = 0, x = 0, redY = 0, blueY = 0;
       for (let i = 0; i < W * H; i++) {
-        lines[(i / W) | 0]! += data[i * 4 + 1]! / W;
-        if (data[i * 4]! > 110 && data[i * 4 + 1]! < 60 && data[i * 4 + 2]! < 60) { red++; x += i % W; }
+        const [r, g, b] = data.subarray(i * 4, i * 4 + 3) as unknown as [number, number, number], y = (i / W) | 0;
+        if (r > 110 && g < 60 && b < 60) { red++; x += i % W; redY += y; }
+        if (b > 110 && r < 60 && g < 60) { blue++; blueY += y; }
       }
-      return { red, x: x / red / W, lines };
+      return { red, blue, x: x / red / W, redY: redY / red / H, blueY: blueY / blue / H };
     };
     let n = 0;
     const take = () => {
@@ -153,11 +153,11 @@ test('a photo that a page takes of its screen has its picture in VR, the right w
   await expect.poll(async () => (await photo())[0]!.red, { timeout: 20000 }).toBeGreaterThan(80);
   const [flat] = await photo();
   await enterVr(page);
-  const far = (a: number[], b: number[]) => a.reduce((sum, v, i) => sum + Math.abs(v - b[i]!), 0) / a.length;
+  expect(flat!.redY - flat!.blueY, 'the page alone').toBeGreaterThan(0.1);
   for (const vr of await photo()) {
     expect(vr.red, 'not a black picture').toBeGreaterThan(80);
     expect(Math.abs(vr.x - flat!.x)).toBeLessThan(0.12);
-    console.log('LINES', far(vr.lines, flat!.lines), far([...vr.lines].reverse(), flat!.lines));
-    expect(far(vr.lines, flat!.lines), 'the right way up').toBeLessThan(far([...vr.lines].reverse(), flat!.lines) * 0.8);
+    expect(vr.blue, 'the box on it').toBeGreaterThan(40);
+    expect(vr.redY - vr.blueY, 'the right way up').toBeGreaterThan(0.1);
   }
 });
