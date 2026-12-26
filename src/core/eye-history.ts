@@ -60,6 +60,8 @@ export class EyeHistory {
   private readonly numbers = new Set<Numbers>();
   /** Those that an effect has set by itself while an eye was drawn. All others are the page's: the same for both eyes, and new in every frame. */
   private readonly ofEyes = new Set<Numbers>();
+  /** by eye: those set while this eye was drawn. A size is set once, when it changes, while the first eye is drawn: it is for both. */
+  private readonly setFor: Array<Set<Numbers>> = [];
   private readonly starts = new Map<Numbers, number[]>();
   private readonly ends: Array<Map<Numbers, number[]>> = [];
   private readonly pictures = new WeakMap<object, ValueNode[]>();
@@ -81,12 +83,13 @@ export class EyeHistory {
   begin(i: number, frameId: number): void {
     if (i === 0) this.frameId = frameId;
     const { last } = this, mine = this.ends[i], others = last === i ? undefined : this.ends[last];
-    if (mine && others) for (const v of this.ofEyes) {
+    const set = (this.setFor[i] ??= new Set());
+    if (mine && others) for (const v of set) {
       const n = mine.get(v), o = others.get(v);
       if (n && !same(n, o) && same(v.toArray(), o)) v.fromArray(n); // not what the page has set since
     }
     this.starts.clear();
-    for (const v of this.numbers) if (!this.ofEyes.has(v)) this.starts.set(v, v.toArray());
+    for (const v of this.numbers) if (!set.has(v)) this.starts.set(v, v.toArray());
     this.eye = i;
     this.written.clear();
     this.given.clear();
@@ -120,7 +123,7 @@ export class EyeHistory {
       kept.copies[eye] = copyPicture(this.backend.device!, texture, kept.copies[eye]);
     }
     this.drew[eye] = new Set(this.written);
-    for (const [v, was] of this.starts) if (!same(v.toArray(), was)) this.ofEyes.add(v);
+    for (const [v, was] of this.starts) if (!same(v.toArray(), was)) { this.ofEyes.add(v); this.setFor[eye]!.add(v); }
     this.ends[eye] = new Map([...this.ofEyes].map((v) => [v, v.toArray()]));
     this.last = eye;
     this.eye = -1;
@@ -130,7 +133,7 @@ export class EyeHistory {
     for (const f of this.restore.splice(0)) f();
     for (const k of this.remembered.values()) this.free(k);
     this.remembered.clear();
-    for (const all of [this.numbers, this.ofEyes, this.starts]) all.clear();
+    for (const all of [this.numbers, this.ofEyes, this.starts, ...this.setFor]) all.clear();
   }
 
   /** A step is about to read it. Not drawn yet for this eye: it is a memory of an earlier picture, and the other eye's lies there. */

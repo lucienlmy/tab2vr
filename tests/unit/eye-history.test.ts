@@ -24,3 +24,29 @@ it('a number that the page sets once per frame is the same for both eyes, one th
   expect(seen.slice(6).map((s) => s.before)).toEqual([30, 31, 40, 41]);
   history.dispose();
 });
+
+it('a size that an effect sets only when it changes, while the first eye is drawn, is the new one for the second eye too', () => {
+  const nothing = (..._: unknown[]): void => {}, backend = { draw: nothing, finishRender: nothing, compute: nothing, copyTextureToTexture: nothing, get: () => ({}) };
+  const history = new EyeHistory({ backend } as never), size = new Vector3(), before = new Vector3();
+  const quad = { object: { isQuadMesh: true }, getBindings: () => [{ bindings: [{ uniforms: [size, before].map((value) => ({ nodeUniform: { node: { value } } })) }] }] };
+  const sizes: number[][] = [], befores: number[][] = [];
+  let made = 0; // the size of its targets
+  const wanted = [100, 100, 60, 60, 60, 80, 70, 70, 70, 70, 100, 100];
+  wanted.forEach((want, k) => {
+    const seen: number[] = [], had: number[] = [];
+    for (const eye of [0, 1]) {
+      history.begin(eye, k);
+      if (made !== want) size.x = made = want;
+      backend.draw.call(backend, quad, null);
+      seen.push(size.x);
+      had.push(before.x);
+      before.set(k * 10 + eye, 0, 0);
+      history.end();
+    }
+    sizes.push(seen);
+    befores.push(had);
+  });
+  expect(sizes).toEqual(wanted.map((w) => [w, w]));
+  expect(befores.slice(3)).toEqual(wanted.map((_, k) => [k * 10 - 10, k * 10 - 9]).slice(3));
+  history.dispose();
+});
