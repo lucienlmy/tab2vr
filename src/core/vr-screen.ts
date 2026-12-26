@@ -20,7 +20,8 @@ const PAST_NEAR = 1.5; // from the eyes: the near plane is flat, and to the side
 type Vec = [number, number, number];
 const SHARP = 2.5, LARGEST = 1024; // pixels for a px of the page, and of one piece
 
-interface Sprite { mesh: Mesh; texture: Texture; ctx: CanvasRenderingContext2D; key: string }
+interface Sprite { mesh: Mesh; texture: Texture; ctx: CanvasRenderingContext2D; key: string; /** whose picture it has */ of?: Element }
+const PAINTING = 2; // ms of a frame: two dozen screens of a cockpit change at once, and all of them in one frame would make it late
 /** What is shown out in the world. `marks`: at `places`, `far` away (0: nobody knows), seen through `sight`; `point`: where the page's cursor is, px of the window, seen through the page's own lens. */
 export interface World { marks: readonly FarMark[]; places: readonly Flat[]; far: readonly number[]; sight: Sight; point: WorldPoint | null; page: Sight }
 /** `takes`: a click does something there; `hand`: where the hand is that points at it, in the world. */
@@ -228,20 +229,24 @@ export class VrScreen extends FlatScreen<MeshTile> {
   private drawWorld(world: World | null, rig: Rig): void {
     const { eye, meter } = rig, inside = (d: number) => Math.min(Math.max(d, eye.near * 1.2), eye.far * 0.9), distance = inside(FAR * meter), { win } = this;
     const size = { w: win.innerWidth, h: win.innerHeight }, marks = world?.marks ?? [];
+    let spent = 0;
     marks.forEach((mark, i) => {
       const s = (this.sprites[i] ??= this.sprite(i)), at = world!.places[i]!, { box, mid: [mx, my] = [0, 0] } = mark;
       const { style } = mark.el;
       s.mesh.visible = mark.el.isConnected && style.display !== 'none' && style.visibility !== 'hidden' && style.opacity !== '0' && at.every(Number.isFinite) && Math.abs(at[4]) < size.w * 4 && Math.abs(at[5]) < size.h * 4; // -9999px: it is behind the player
       if (!s.mesh.visible) return;
       this.put(s.mesh, placeFar(at, { ...box, x: box.x - mx, y: box.y - my }, size, world!.sight, inside(world!.far[i] || distance), !!mark.fit));
-      if (s.key === mark.key) return;
+      if (s.key === mark.key || (mark.fit && s.of === mark.el && spent > PAINTING)) return; // the next frame paints it
+      const began = win.performance.now();
       s.key = mark.key;
+      s.of = mark.el;
       const { own, lens } = world!.sight, wide = mark.fit ? Math.max(1, own[5]! / lens[5]!) : 1; // a px of the eye's lens is more than one of the page's
       const scale = Math.min(SHARP * wide * Math.max(0.2, Math.hypot(at[0], at[1])), LARGEST / box.w, LARGEST / box.h), { canvas } = s.ctx;
       const [w, h] = [Math.max(1, Math.ceil(box.w * scale)), Math.max(1, Math.ceil(box.h * scale))];
       if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; s.texture.dispose(); } else s.ctx.clearRect(0, 0, w, h);
       paintMark(s.ctx, mark, scale, mark.fit ? letters(world!.sight.lens, size) : 1);
       s.texture.needsUpdate = true;
+      spent += win.performance.now() - began;
     });
     this.sprites.forEach((s, i) => { if (i >= marks.length) s.mesh.visible = false; });
     const point = world?.point;
