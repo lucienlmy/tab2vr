@@ -21,6 +21,11 @@ it('a health bar with a shine over its colour is a filled box of that colour (Ci
   const cap = 'linear-gradient(rgb(243, 212, 136), rgb(156, 112, 31))';
   expect(of(`${cap}, ${fill}`, '100% 14px, auto', 'no-repeat, repeat')).toBe('rgba(30, 140, 100, 1)');
   expect(of(`${cap}, ${shine}`, '100% 14px, auto', 'no-repeat, repeat')).toBeNull();
+  // a line along the edge that repeats one way only
+  expect(of(`${cap}, ${shine}`, '40px 14px, auto', 'repeat-x, repeat')).toBeNull();
+  expect(of(`${cap}, ${shine}`, '14px, auto', 'repeat-y, repeat')).toBeNull();
+  expect(of(`${fill}`, '40px, auto', 'repeat-x')).toBe('rgba(30, 140, 100, 1)');
+  expect(of(`${fill}`, 'cover', 'no-repeat')).toBe('rgba(30, 140, 100, 1)');
 });
 
 it('a gradient that is dense at one side: that side is a pane', () => {

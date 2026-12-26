@@ -19,6 +19,8 @@ export function gradientColor(image: string): string | null {
   return `rgba(${sum.slice(0, 3).map((n) => Math.round(n / alpha)).join(', ')}, ${Math.round((alpha / colors.length) * 100) / 100})`;
 }
 
+/** How a layer repeats across and down. */
+const waysOf = (repeat: string): string[] => repeat.trim().replace('repeat-x', 'repeat no-repeat').replace('repeat-y', 'no-repeat repeat').split(' ');
 const partsOf = (color: string): number[] => color.split(/[\s,/]+/).filter(Boolean).map(Number);
 
 /**
@@ -28,7 +30,10 @@ const partsOf = (color: string): number[] => color.split(/[\s,/]+/).filter(Boole
 export function solidOf({ backgroundImage, backgroundSize, backgroundRepeat }: Pick<CSSStyleDeclaration, 'backgroundImage' | 'backgroundSize' | 'backgroundRepeat'>): string | null {
   if (!backgroundImage.includes('gradient(')) return null;
   const sizes = (backgroundSize || 'auto').split(','), repeats = (backgroundRepeat || 'repeat').split(',');
-  const layers = layersOf(backgroundImage).filter((_, i) => !repeats[i % repeats.length]!.includes('no-repeat') || /^\s*(auto|cover|100%)(\s+(auto|100%))?\s*$/.test(sizes[i % sizes.length]!));
+  const layers = layersOf(backgroundImage).filter((_, i) => {
+    const repeat = waysOf(repeats[i % repeats.length]!), size = sizes[i % sizes.length]!.trim().split(' ');
+    return [0, 1].every((way) => (repeat[way] ?? repeat[0]) !== 'no-repeat' || /^(auto|cover|100%)$/.test(size[way] ?? (size[0] === 'cover' ? 'cover' : 'auto')));
+  });
   const solid = layers.findIndex((layer) => {
     const colors = layer.includes('gradient(') ? [...layer.matchAll(/rgba?\(([^)]+)\)/g)] : [];
     return !!colors.length && colors.every((c) => (partsOf(c[1]!)[3] ?? 1) > 0.99);
@@ -76,7 +81,7 @@ export function fillsOf({ backgroundImage, backgroundSize, backgroundRepeat }: P
   if (!backgroundImage.includes('gradient(')) return backgroundImage;
   const sizes = (backgroundSize || 'auto').split(','), repeats = (backgroundRepeat || 'repeat').split(',');
   return layersOf(backgroundImage).filter((_, i) => {
-    const repeat = repeats[i % repeats.length]!.trim().replace('repeat-x', 'repeat no-repeat').replace('repeat-y', 'no-repeat repeat').split(' '), size = sizes[i % sizes.length]!.trim().split(' ');
+    const repeat = waysOf(repeats[i % repeats.length]!), size = sizes[i % sizes.length]!.trim().split(' ');
     return ![0, 1].some((way) => {
       const m = /^([\d.]+)(px|%)$/.exec(size[way] ?? '');
       return !!m && (repeat[way] ?? repeat[0]) === 'no-repeat' && +m[1]! <= (m[2] === '%' ? SLIVER : LINE);
