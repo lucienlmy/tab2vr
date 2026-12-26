@@ -170,10 +170,11 @@ test('a frame without a word around a thing, which the page moves by its margin,
   await page.route(/\/\?/, async (route) => {
     const r = await route.fetch();
     await route.fulfill({ response: r, body: await r.text() + `<style>#lock{position:absolute;box-sizing:border-box;width:36px;height:36px;margin:-18px 0 0 -18px;border:2px solid #f33}#lock::before{content:'';position:absolute;box-sizing:border-box;left:-6px;top:-6px;width:10px;height:10px;border-top:2px solid #ff0;border-left:2px solid #ff0}</style><script>const wait = setInterval(() => {
-      const all = document.querySelector('.tags'); if (!all) return; clearInterval(wait);
+      const all = document.querySelector('.tags'); if (!all?.firstElementChild.style.transform) return; clearInterval(wait);
       const tag = all.firstElementChild, lock = document.createElement('div'); lock.id = 'lock'; all.append(lock);
-      new MutationObserver(() => { const [, x, y] = /translate\\((-?[\\d.]+)px, (-?[\\d.]+)px\\)/.exec(tag.style.transform); window.at = [+x, +y];
-        lock.style.left = '0px'; lock.style.top = '0px'; lock.style.marginLeft = x - 18 + 'px'; lock.style.marginTop = y - 18 + 'px'; }).observe(tag, { attributes: true, attributeFilter: ['style'] }); }, 20)</script>` });
+      const put = () => { const [, x, y] = /translate\\((-?[\\d.]+)px, (-?[\\d.]+)px\\)/.exec(tag.style.transform); window.at = [+x, +y];
+        lock.style.left = '0px'; lock.style.top = '0px'; lock.style.marginLeft = x - 18 + 'px'; lock.style.marginTop = y - 18 + 'px'; };
+      put(); new MutationObserver(put).observe(tag, { attributes: true, attributeFilter: ['style'] }); }, 20)</script>` });
   });
   await page.addInitScript({ path: 'dist/test/emulator.js' });
   await page.addInitScript({ path: 'dist/tab2vr.user.js' });
