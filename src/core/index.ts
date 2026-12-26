@@ -1838,8 +1838,10 @@ export class Tab2VR {
     this.orbit.off = !!this.controls?.knowsPerson && this.controls.person === 'first';
     if (!this.own) this.orbit.takeAim(sighting, this.win.performance.now());
     this.aimDepth?.read(this.win.performance.now());
-    const view = this.own ? anglesOf(v.camera.quaternion) : anglesOfRay(placeOf(v.camera, rig.zUp).dir);
-    const probe = this.controls && playing ? this.probe.poll(this.controls.knowsPerson, aim.level ?? view.pitch, this.win.performance.now()) : null;
+    const place = placeOf(v.camera, rig.zUp), view = this.own ? anglesOf(v.camera.quaternion) : anglesOfRay(place.dir);
+    const probe = this.controls && playing ? this.probe.poll(this.controls.knowsPerson, aim.level ?? view.pitch, this.win.performance.now(), view.yaw, place.pos) : null;
+    this.probe.onDone ??= (sure, ms) => this.log.note(`controls: the page has looked around for ${ms} ms: ${sure ? `it shows the ${this.controls!.person} person` : 'nobody can tell yet whose eyes it shows'}`);
+    if (this.controls) this.controls.swings = !!probe && !this.probe.rests;
     aim.poll(
       view, probe ?? (ray && free ? { yaw: ray.yaw - rig.centerYaw, pitch: this.help?.pitch(ray.pitch, stick, this.win.performance.now()) ?? ray.pitch } : null), this.help?.takesStick ? { x: stick.x, y: 0 } : stick, playing,
       this.win.performance.now(), this.settings.steadyAim, sighting,

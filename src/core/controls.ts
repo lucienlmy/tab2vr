@@ -557,6 +557,8 @@ export class ControlChoice {
   get turn(): number { return this.gain.turn; }
   /** The player has not walked for a while: only the hand moves the page's camera. */
   get stands(): boolean { return this.last - this.walkedAt > STILL; }
+  /** The page is made to look around (see `Probe`), and its camera is still on its way: only where it comes to rest says who is seen. */
+  swings = false;
   /** It has been seen how the page's camera turns. */
   get knowsPerson(): boolean { return this.persons.sure; }
   sent(x: number): void { this.gain.sent(x); this.persons.ask(-x * this.turn); this.lookedAt = this.last; this.pushed += Math.abs(x); }
@@ -690,7 +692,7 @@ export class ControlChoice {
         if ((this.channel === 'gamepad' || f.lent) && this.pushed > DEAF_PX) { this.deafMouse ||= this.went < this.pushed * 0.0001; this.pushed = this.went = 0; }
       }
       this.yaw = f.yaw;
-      if (!this.flies) this.person = this.persons.poll(f.pos, f.dir, f.now - this.walkedAt > STILL, f.now, this.channel === 'mouse') ?? this.person;
+      if (!this.flies && !this.swings) this.person = this.persons.poll(f.pos, f.dir, f.now - this.walkedAt > STILL, f.now, this.channel === 'mouse') ?? this.person;
     } else this.yaw = null;
     // The mouse turns the view too: then nobody knows what else has.
     const drives = this.channel === 'keys' || (f.locked && this.person === 'third' && f.now - this.lookedAt > STILL);

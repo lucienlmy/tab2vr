@@ -93,22 +93,57 @@ export class SteadyHand {
 function share(hz: number, dt: number): number { return 1 - Math.exp(-2 * Math.PI * hz * dt); }
 
 const BACK = 1200; // ms
-const PROBE = 1600; // ms at most
+type Vec3 = readonly [number, number, number];
+const PROBE = 4000; // ms at most, of frames that the page has really drawn
 const PROBE_TURN = 0.15; // radians to each side
-const PROBE_STEP = 70; // ms
-const PROBE_SLOW = 200; // the same for cameras that follow the mouse late
+const PROBE_STEP = 70; // ms at least to each side
+const PROBE_SLOW = 600; // at most: cameras may follow the mouse late
+const PROBE_FRAME = 100; // ms: a longer frame is the page loading something, and nobody has looked around meanwhile
 
 /**
  * Where the page has to look while it is found out whether it shows its hero: a little to the left and to the right. The player's view does
  * not turn with it. Until then the hand must not aim: held low, as people do, it would take the camera behind a hero up to the ceiling.
  */
 export class Probe {
-  private from: number | null = null;
-  /** Null: the hand may aim. `sure`: it is known; `pitch`: how high the page looked before. */
-  poll(sure: boolean, pitch: number, now: number): Angles | null {
-    const t = now - (this.from ??= now);
-    if (sure || t > PROBE) { this.from = -Infinity; return null; }
-    return { yaw: Math.floor(t / (t < 6 * PROBE_STEP ? PROBE_STEP : PROBE_SLOW)) % 2 ? -PROBE_TURN : PROBE_TURN, pitch };
+  private last: number | null = null;
+  /** ms, for all of it and for this side */
+  private t = 0;
+  private held = 0;
+  private side = 1;
+  private done = false;
+  private start: { yaw: number; pos: Vec3 } | null = null;
+  private before: Vec3 | null = null;
+  /** the fastest the camera has gone to this side, units a ms */
+  private fastest = 0;
+  /** The page's camera has come to rest on this side: from one such place to the next it can be told what it goes round. Null: nobody asks. */
+  rests: boolean | null = null;
+  /** Once, when it is over: whether it is known now, and after how many ms. */
+  onDone: ((sure: boolean, ms: number) => void) | null = null;
+
+  /** Null: the hand may aim. `sure`: it is known who is seen; `pitch`: how high the page looked before; `yaw`, `pos`: the page's camera. */
+  poll(sure: boolean, pitch: number, now: number, yaw: number, pos: Vec3): Angles | null {
+    const dt = Math.min(PROBE_FRAME, now - (this.last ?? now));
+    this.last = now;
+    if (this.done) return null;
+    if (sure || (this.t += dt) > PROBE) { this.done = true; this.rests = null; this.onDone?.(sure, Math.round(this.t)); return null; }
+    if (this.rests || !this.start) { // it has been looked at: to the other side
+      if (this.start) this.side = -this.side;
+      this.start = { yaw, pos }; this.before = pos; this.held = this.fastest = 0; this.rests = false;
+    } else {
+      this.held += dt;
+      this.rests = this.held >= PROBE_SLOW || (this.arrived(yaw, pos, dt) && this.held >= PROBE_STEP);
+    }
+    return { yaw: this.side * PROBE_TURN, pitch };
+  }
+
+  /** The view turns first, and the camera goes after it: a camera that is still on its way would pass for one that turns where it stands. */
+  private arrived(yaw: number, pos: Vec3, dt: number): boolean {
+    const { start, before } = this, far = (a: Vec3, b: Vec3) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+    this.before = pos;
+    if (!before || !dt) return false;
+    const speed = far(pos, before) / dt, turned = Math.abs(wrap(yaw - start!.yaw));
+    this.fastest = Math.max(this.fastest, speed);
+    return turned > PROBE_TURN * 0.8 && (far(pos, start!.pos) < turned * 0.1 || speed <= this.fastest * 0.25);
   }
 }
 

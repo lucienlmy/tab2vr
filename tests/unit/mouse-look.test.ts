@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { cutsAway, eyeApart, sightAt, smaller, standsWith } from '../../src/core/eye-frames';
 import { aimPoint } from '../../src/core/marks';
 import { withLateClock } from '../../src/core/loop';
+import { ControlChoice, type Vec } from '../../src/core/controls';
 import { anglesOf, anglesOfRay, MouseAim, Probe, SteadyHand, StickLook, wrap } from '../../src/core/mouse-look';
 
 /** A game that turns its view by the mouse, a little late. `gain`: how far its real sensitivity is from the profile's. */
@@ -226,17 +227,44 @@ describe('smaller', () => {
 
 describe('Probe', () => {
   it('looks to both sides at the height of the page until it is known who is seen, and not for long', () => {
-    const p = new Probe();
-    const seen = Array.from({ length: 30 }, (_, i) => p.poll(false, -0.1, 1000 + i * 14));
+    const p = new Probe(), poll = (sure: boolean, now: number) => p.poll(sure, -0.1, now, 0, [0, 0, 0]);
+    const seen = Array.from({ length: 60 }, (_, i) => poll(false, 1000 + i * 14));
     expect(new Set(seen.map((a) => a!.yaw))).toEqual(new Set([0.15, -0.15]));
     expect(seen.every((a) => a!.pitch === -0.1)).toBe(true);
-    expect(p.poll(true, 0, 1500)).toBeNull();
-    expect(p.poll(false, 0, 1510), 'once').toBeNull();
+    expect(poll(true, 1900)).toBeNull();
+    expect(poll(false, 1910), 'once').toBeNull();
     const slow = new Probe();
-    slow.poll(false, 0, 0);
-    expect(slow.poll(false, 0, 1000)).not.toBeNull();
-    expect(slow.poll(false, 0, 1700)).toBeNull();
+    for (let t = 0; t < 3900; t += 50) expect(slow.poll(false, 0, t, 0, [0, 0, 0])).not.toBeNull();
+    for (let t = 3900; t < 4100; t += 50) slow.poll(false, 0, t, 0, [0, 0, 0]);
+    expect(slow.poll(false, 0, 4100, 0, [0, 0, 0])).toBeNull();
   });
+
+  /** A page that reads a gamepad and has caught the mouse; its camera hangs `radius` behind what it goes round, and may come after late. */
+  const played = ({ fps = 72, radius = 4, halt = 0, late = 0, slow = 0 }) => {
+    const c = new ControlChoice(), p = new Probe(), aim = new MouseAim({ turn: 0.0022 }, (x) => { mouse -= x * 0.0022; c.sent(x); });
+    const behind = (y: number): Vec => [Math.sin(y) * radius, 1.6, Math.cos(y) * radius], share = (dt: number, lag: number) => (lag ? 1 - Math.exp(-dt / lag) : 1);
+    let mouse = 0, yaw = 0, now = 5000, pos = behind(0);
+    for (let i = 0; i < fps * 8; i++) {
+      const dt = i === 6 && halt ? halt : 1 / fps;
+      now += dt * 1000;
+      c.poll({ now, locked: true, wanted: true, cares: true, padReads: 1, padSticks: false, menu: false, pos, dir: [-Math.sin(yaw), 0, -Math.cos(yaw)], yaw, walks: false, forward: false, side: 0, drives: false, fires: false, ahead: 0, roll: 0 });
+      const probe = c.channel === 'mouse' ? p.poll(c.knowsPerson, 0, now, yaw, pos) : null;
+      c.swings = !!probe && !p.rests;
+      if (c.channel === 'mouse') aim.poll({ yaw, pitch: 0 }, probe ?? { yaw: 0, pitch: 0 }, { x: 0, y: 0 }, true, now);
+      yaw += (mouse - yaw) * share(dt, slow);
+      const to = behind(yaw), k = share(dt, late), was = pos;
+      pos = [was[0] + (to[0] - was[0]) * k, 1.6, was[2] + (to[2] - was[2]) * k];
+    }
+    return [c.channel, c.person, c.knowsPerson];
+  };
+  for (const [what, page] of Object.entries({ 'at once': {}, 'late to come after': { late: 0.1 }, 'very late': { late: 0.3 }, 'late to turn': { slow: 0.25 } })) {
+    it(`a page behind its hero always gets the gamepad, one that shows his own eyes the mouse, however slowly it draws: ${what}`, () => {
+      for (const fps of [72, 36, 20, 10]) for (const halt of [0, 1, 1.8]) {
+        expect(played({ ...page, fps, halt }), `hero, ${fps} fps, stops for ${halt} s`).toEqual(['gamepad', 'third', true]);
+        expect(played({ ...page, fps, halt, radius: 0 }), `eyes, ${fps} fps, stops for ${halt} s`).toEqual(['mouse', 'first', true]);
+      }
+    });
+  }
 });
 
 describe('StickLook', () => {
