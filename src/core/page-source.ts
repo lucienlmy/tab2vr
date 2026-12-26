@@ -5,6 +5,8 @@ import { actOf, codesOf, dragsIn, onlyKeys } from './key-words';
 export interface Said {
   /** keys as the page writes them → what they do */
   keys: Array<{ keys: string; does: string }>;
+  /** The same from a list in another language: what no button does yet. The page's own texts say better what the buttons are for. */
+  spare?: Array<{ keys: string; does: string }>;
   /** button of a standard gamepad → the key that does the same, or what the page calls it */
   pad: Record<number, { code?: string; name?: string }>;
   /** a hero on foot can take off */
@@ -115,13 +117,39 @@ export function keyedIn(text: string): Said['keys'] {
 const ON_PAD = /^(?:[LR](?:[SBT]|[123])(?: ?(?:press|click|[↑↓←→]))?(?: ?[/+] ?|$))+$/i;
 /** A gamepad and a keyboard have these both. */
 const ON_BOTH = /^(?:[ABXY↑↓←→](?: ?[/+] ?|$))+$/;
-export function pairsIn(text: string): Said['keys'] {
+interface PairAt { a: string; b: string; at: number }
+const allPairs = (text: string): PairAt[] => [...text.matchAll(PAIR)].map((m) => ({ a: m[2]!, b: m[4]!, at: m.index }));
+export function pairsIn(text: string): Said['keys'] { return listIn(allPairs(text)); }
+/** {"Se déplacer":"Move",Viser:"Aim"} */
+const ENTRY = /[{,]\s*(?:(["'])([^"'`<>{}\\\n]{2,48})\1|([\p{L}_$][\p{L}\p{N}_$]{1,47}))\s*:\s*(["'])([^"'`<>{}\\\n]{1,48})\4/gu;
+/**
+ * A list in the language that the page was written in, and somewhere else in its scripts what each word of it is in English. The two may be
+ * far from each other: `hear` takes the scripts piece by piece.
+ */
+export class OwnEnglish {
+  private readonly pairs: PairAt[] = [];
+  private readonly words = new Map<string, string>();
+  private before = 0;
+  /** `length`: how much of the piece comes before the next one, which begins with the rest of this. */
+  hear(piece: string, length = piece.length): void {
+    for (const p of allPairs(piece)) if (p.at < length) this.pairs.push({ ...p, at: this.before + p.at });
+    for (const m of piece.matchAll(ENTRY)) if (m.index < length && !/[^\0-\x7f]/.test(m[5]!.replace(/[°’…–—]/g, ''))) this.words.set(m[2] ?? m[3]!, m[5]!);
+    this.before += length;
+  }
+  list(): Said['keys'] {
+    const { words } = this;
+    let known = 0;
+    const all = this.pairs.map(({ a, b, at }) => { const k = b.split('|')[0]!; if (words.has(a)) known++; return { a: words.get(a) ?? a, b: words.get(k) ?? k, at }; });
+    return known < 5 ? [] : listIn(all);
+  }
+}
+function listIn(pairs: PairAt[]): Said['keys'] {
   let out: Array<{ keys: string; does: string; at: number }> = [];
   const pads: number[] = [];
-  for (const m of text.matchAll(PAIR)) {
-    const [a, b] = [m[2]!, m[4]!], last = onlyKeys(b);
-    if (ON_PAD.test(a) || ON_PAD.test(b)) pads.push(m.index);
-    if (last !== onlyKeys(a) && (last ? a : b).length > 1) out.push(last ? { does: a, keys: b, at: m.index } : { does: b, keys: a, at: m.index });
+  for (const m of pairs) {
+    const { a, b } = m, last = onlyKeys(b);
+    if (ON_PAD.test(a) || ON_PAD.test(b)) pads.push(m.at);
+    if (last !== onlyKeys(a) && (last ? a : b).length > 1) out.push(last ? { does: a, keys: b, at: m.at } : { does: b, keys: a, at: m.at });
   }
   // "A: jump" in a list with "LS: move" is the gamepad's A, not the key: what stands closest and has only one meaning tells.
   if (pads.length) {
@@ -520,9 +548,11 @@ export function readSources(win: Window & typeof globalThis, done: (said: Said) 
   let coded: Said['keys'] = [], dotted: Said['keys'] = [], colons: Said['keys'] = [], flips = false, escapes = false;
   const named = { codes: new Set<string>(), letters: false, arms: false };
   const lines: string[] = [], translated = /^en/i.test(doc.documentElement.lang);
+  const english = new OwnEnglish();
   const hear = (piece: string, first: boolean, last: boolean) => {
     keysNamed(piece, named); // first: what breaks off further down must not make a key look unread
     if (!said.keys.length) said.keys = pairsIn(piece);
+    if (!said.keys.length) english.hear(piece, last ? piece.length : PIECE);
     if (!keyed.length) keyed = keyedIn(piece);
     if (!sides.length) sides = sidesIn(piece);
     said.flyKey ??= flyKeyIn(piece);
@@ -564,7 +594,7 @@ export function readSources(win: Window & typeof globalThis, done: (said: Said) 
   const next = async (): Promise<void> => {
     while (ahead.length < AHEAD && waits.length) ahead.push(load(waits.shift()!));
     const from = ahead.shift();
-    if (from === undefined || (said.keys.length && Object.keys(said.pad).length)) { if (from || !whole) said.moves ||= undefined; else { said.moves ??= false; Object.assign(said, onlyThese(named)); } if (!said.keys.length) said.keys = hintsIn(lines.join('\n'), translated); if (!said.keys.length) said.keys = keyed.length ? keyed : dotted.length ? dotted : colons.length ? colons : coded; said.keys = [...said.keys, ...sides]; if (flips && !escapes) said.pause ??= 'KeyP'; if (!Object.keys(said.pad).length) said.pad = found(reads) ?? spelledIn(wordsOf(doc.body)); return done(said); }
+    if (from === undefined || (said.keys.length && Object.keys(said.pad).length)) { if (from || !whole) said.moves ||= undefined; else { said.moves ??= false; Object.assign(said, onlyThese(named)); } if (!said.keys.length) said.spare = english.list(); if (!said.keys.length) said.keys = hintsIn(lines.join('\n'), translated); if (!said.keys.length) said.keys = keyed.length ? keyed : dotted.length ? dotted : colons.length ? colons : coded; said.keys = [...said.keys, ...sides]; if (flips && !escapes) said.pause ??= 'KeyP'; if (!Object.keys(said.pad).length) said.pad = found(reads) ?? spelledIn(wordsOf(doc.body)); return done(said); }
     read(await from, 0);
   };
   void next();

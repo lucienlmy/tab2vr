@@ -7,7 +7,7 @@ import { CardWatch, Ring } from '../../src/core/hand-cards';
 import { VirtualGamepad } from '../../src/core/input';
 import { keysNamed, onlyThese } from '../../src/core/page-source';
 import { KeyWords, padStrip } from '../../src/core/key-words';
-import { codedIn, dottedIn, flipsIn, flyKeyIn, hintedIn, hintsIn, menuIn, movesIn, padIn, pairsIn, pauseKeyIn, readSources, readsIn, spelledIn, toldIn, unpackedIn, wheelIn, colonsIn } from '../../src/core/page-source';
+import { codedIn, dottedIn, flipsIn, flyKeyIn, hintedIn, OwnEnglish, hintsIn, menuIn, movesIn, padIn, pairsIn, pauseKeyIn, readSources, readsIn, spelledIn, toldIn, unpackedIn, wheelIn, colonsIn } from '../../src/core/page-source';
 
 const LIST = "x=[['Move','W A S D'],['Sprint','SHIFT'],['Aim / discharge','RMB / LMB'],['Evade','SPACE'],['Recharge','R'],['Interact','E'],['Pulse','Q'],['Seal suit','H'],['Headlamp','F'],['Locate target','TAB'],['Free look','ALT'],['Hide HUD','V'],['Pause','ESC / P']]";
 const PAD = 'a={gamepad:{Space:0,evade:1,reloadOrSwap:2,KeyV:3,KeyQ:4,KeyE:5,aim:6,fire:7,ShiftLeft:10,KeyC:11,KeyG:13}}';
@@ -658,4 +658,21 @@ describe('a hint for a button that a headset lacks', () => {
     const ring = choicesOf(state({ channel: 'keys', words: w }));
     expect(ring.map((c) => [c.code, !!c.held])).toEqual(expect.arrayContaining([['KeyT', true], ['KeyG', false]]));
   });
+});
+
+it('OwnEnglish: a list in another language, with the page\'s own English in another piece of its scripts', () => {
+  const list = 'l([["Se déplacer",a],["Viser","Souris"],["Sauter / rebondir","Espace"],["Prise / lancer","E|puis E"],["Prise par le pied","G"],["Uppercut","X"],["Frapper","Clic gauche"]])';
+  const words = '{"Se déplacer":"Move",Viser:"Aim",Souris:"Mouse","Sauter / rebondir":"Jump / wall jump",Espace:"Space","Prise / lancer":"Grab / throw","Prise par le pied":"Grab an ankle",Frapper:"Strike","Clic gauche":"Left click"}';
+  const said = (...pieces: string[]) => { const e = new OwnEnglish(); for (const p of pieces) e.hear(p); return e.list(); };
+  expect(said(`t=${words};`, list)).toEqual([
+    { keys: 'Mouse', does: 'Aim' }, { keys: 'Space', does: 'Jump / wall jump' }, { keys: 'E', does: 'Grab / throw' }, { keys: 'G', does: 'Grab an ankle' }, { keys: 'X', does: 'Uppercut' }, { keys: 'Left click', does: 'Strike' }]);
+  expect(said(list)).toEqual([]); // nothing says what it means
+});
+
+it('choicesOf: what a list in another language names and no button does comes last, and no button changes for it', () => {
+  const plain = words(), more = words(), at = (w: KeyWords) => state({ words: w, keys: layoutOf('mouse', { words: w }) });
+  more.scripted.spare = [{ keys: 'Mouse', does: 'Aim' }, { keys: 'W', does: 'Go' }, { keys: 'J', does: 'Grab an ankle' }];
+  expect(rowsOf(at(more))).toEqual(rowsOf(at(plain)));
+  expect(choicesOf(at(more)).slice(0, -1)).toEqual(choicesOf(at(plain)));
+  expect(choicesOf(at(more)).at(-1)).toMatchObject({ code: 'KeyJ', text: 'Grab an ankle' });
 });

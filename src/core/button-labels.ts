@@ -2,7 +2,7 @@
 import type { AirKeys, Press } from './aloft';
 import type { Channel } from './controls';
 import type { Hand } from './input';
-import { actOf, padStrip, labelFrom, piecesOf, seen, type Act, type KeyWords } from './key-words';
+import { actOf, codesOf, padStrip, labelFrom, piecesOf, seen, type Act, type KeyWords } from './key-words';
 import type { KeyMap, Control } from './keys';
 import type { Said } from './page-source';
 
@@ -174,6 +174,13 @@ export function choicesOf(s: State): Choice[] {
     if (names.has(text)) continue;
     names.add(text);
     out.push({ code, icon, text, ...(held && { held }) });
+  }
+  for (const { keys, does } of words.scripted.spare ?? []) {
+    const [code] = codesOf(keys), act = actIn(does);
+    if (!code || there.has(code) || names.has(does) || words.ofMenu(code) || /^(?:none|pause)$/.test(act ?? '') || !/^(?:Key[^WASD]|Digit)/.test(code)) continue;
+    names.add(does);
+    there.add(code);
+    out.push({ code, icon: named(act, does)[0], text: does });
   }
   const beside = words.besidePause;
   if (beside && !there.has(beside.code)) out.splice(MOST - 1, 0, { code: beside.code, icon: beside.menu ? '☰' : '⏸️', text: beside.menu ? 'Menu' : 'Pause' });
