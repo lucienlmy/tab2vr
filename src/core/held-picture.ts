@@ -2,9 +2,11 @@
 // for as long as that takes. In the headset nothing stays by itself, and what the page has by then can't be drawn: its shaders are not ready.
 // So the last picture is drawn once more as the loop stops, into a buffer of ours, and shown until the page draws again: it stays where it is
 // in the world while the head turns.
+// The player may also put the headset on in the middle of that. Then the last picture of the canvas is all there is: taken as the loop stops, it
+// stands in the world where the page's camera looked, the same for both eyes.
 import type { Backend } from './gpu-canvas';
 import type { Eye } from './eye-pipeline';
-import { baseCtor, type WebGLRenderTarget } from './three';
+import { baseCtor, type PerspectiveCamera, type WebGLRenderTarget } from './three';
 
 const CODE = `
 @group(0) @binding(0) var picture: texture_2d<f32>;
@@ -37,14 +39,38 @@ export function turnTo(then: Look, now: Look): number[] {
   return [...seen(1 / q[0]!, 0, 0), ...seen(0, 1 / q[5]!, 0), ...seen(q[8]! / q[0]!, q[9]! / q[5]!, -1)];
 }
 
+/** The last picture of a canvas, and the camera it was drawn with. */
+export class CanvasPicture {
+  private constructor(readonly texture: GPUTexture, readonly look: Look) {}
+
+  static of(canvas: HTMLCanvasElement | OffscreenCanvas, device: GPUDevice, camera: PerspectiveCamera): CanvasPicture | null {
+    const { width, height } = canvas;
+    if (!width || !height) return null;
+    // As the canvas shows it: the buffer of the headset takes the same finished colours, see `HeldPicture.draw`.
+    const texture = device.createTexture({ size: [width, height], format: 'rgba8unorm', viewFormats: ['rgba8unorm-srgb'], usage: 0x4 | 0x2 | 0x10 }); // TEXTURE_BINDING | COPY_DST | RENDER_ATTACHMENT
+    try { device.queue.copyExternalImageToTexture({ source: canvas }, { texture }, [width, height]); } catch (e) { texture.destroy(); throw e; }
+    return new CanvasPicture(texture, { matrixWorld: camera.matrixWorld.clone(), projectionMatrix: camera.projectionMatrix.clone() });
+  }
+
+  dispose(): void { this.texture.destroy(); }
+}
+
 export class HeldPicture {
   private picture: WebGLRenderTarget | null = null;
-  private eyes: Eye[] = [];
+  private flat: CanvasPicture | null = null;
+  private eyes: Look[] = [];
   private show: { format: GPUTextureFormat; pipeline: GPURenderPipeline; groups: GPUBindGroup[]; turns: GPUBuffer[] } | null = null;
 
   constructor(private readonly backend: Backend) {}
 
-  get ready(): boolean { return !!this.picture; }
+  get ready(): boolean { return !!(this.picture || this.flat); }
+
+  /** VR begins while the page's loop stands still. The picture is ours from here on. */
+  begin(flat: CanvasPicture): void {
+    this.drop();
+    this.flat = flat;
+    this.eyes = [flat.look, flat.look];
+  }
 
   /** `draw` draws the picture for these eyes into a buffer like that of the headset. */
   take(eyes: readonly Eye[], like: WebGLRenderTarget, draw: (eyes: readonly Eye[], target: WebGLRenderTarget) => void): void {
@@ -60,8 +86,8 @@ export class HeldPicture {
 
   /** Is it there? Then it fills each eye's layer of `screen`. */
   draw(screen: WebGLRenderTarget, eyes: readonly Eye[]): boolean {
-    const { backend, picture } = this, { device } = backend;
-    const from = picture && backend.get(picture.texture).texture, to = backend.get(screen.texture).texture;
+    const { backend, picture, flat } = this, { device } = backend;
+    const from = picture ? backend.get(picture.texture).texture : flat?.texture, to = backend.get(screen.texture).texture;
     if (!from || !to) return false;
     const { pipeline, groups, turns } = this.prepare(device, from, to.format), encoder = device.createCommandEncoder();
     this.eyes.forEach((then, i) => {
@@ -83,8 +109,9 @@ export class HeldPicture {
   /** The page draws again: a picture as large as both eyes is not kept for nothing. */
   drop(): void {
     this.picture?.dispose();
+    this.flat?.dispose();
     for (const b of this.show?.turns ?? []) b.destroy();
-    this.picture = this.show = null;
+    this.picture = this.flat = this.show = null;
     this.eyes = [];
   }
 
@@ -94,8 +121,11 @@ export class HeldPicture {
     const module = device.createShaderModule({ code: CODE }), soft = device.createSampler({ magFilter: 'linear', minFilter: 'linear' });
     const pipeline = device.createRenderPipeline({ layout: 'auto', vertex: { module, entryPoint: 'whole' }, fragment: { module, entryPoint: 'show', targets: [{ format }] }, primitive: { topology: 'triangle-list' } });
     const turns = this.eyes.map(() => device.createBuffer({ size: 48, usage: 0x40 | 0x8 })); // UNIFORM | COPY_DST
+    const view = (i: number): GPUTextureView => picture === this.flat?.texture
+      ? picture.createView({ format: format.endsWith('-srgb') ? 'rgba8unorm-srgb' : 'rgba8unorm' })
+      : picture.createView({ dimension: '2d', baseArrayLayer: i, arrayLayerCount: 1 });
     const groups = turns.map((buffer, i) => device.createBindGroup({ layout: pipeline.getBindGroupLayout(0), entries: [
-      { binding: 0, resource: picture.createView({ dimension: '2d', baseArrayLayer: i, arrayLayerCount: 1 }) }, { binding: 1, resource: soft }, { binding: 2, resource: { buffer } }] }));
+      { binding: 0, resource: view(i) }, { binding: 1, resource: soft }, { binding: 2, resource: { buffer } }] }));
     return this.show = { format, pipeline, groups, turns };
   }
 }

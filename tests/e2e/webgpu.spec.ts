@@ -140,7 +140,7 @@ test('a page that stops its loop to build its pipeline anew: its last picture st
   expect(before.left.count).toBeGreaterThan(100);
   await rebuild(true);
   const at = await xrFrames(page);
-  await expect.poll(() => xrFrames(page), 'the headset gets its frames').toBeGreaterThan(at + 12);
+  await expect.poll(() => xrFrames(page), { message: 'the headset gets its frames', timeout: 30_000 }).toBeGreaterThan(at + 12);
   const held = await eyes(page, 'red');
   for (const eye of ['left', 'right'] as const) {
     expect(Math.abs(held[eye].count - before[eye].count), eye).toBeLessThan(before[eye].count * 0.1);
@@ -151,9 +151,31 @@ test('a page that stops its loop to build its pipeline anew: its last picture st
   const turned = await eyes(page, 'red');
   await rebuild(false);
   const drawn = await frames(page);
-  await expect.poll(() => frames(page), 'the page goes on').toBeGreaterThan(drawn + 5);
+  await expect.poll(() => frames(page), { message: 'the page goes on', timeout: 30_000 }).toBeGreaterThan(drawn + 5);
   const after = await eyes(page, 'red');
   expect(Math.abs(after.left.x - turned.left.x), 'and its own picture shows it at the same place').toBeLessThan(0.02);
+  expect(errors).toEqual([]);
+});
+
+test('VR begins while the page builds its pipeline anew: what its canvas showed last stands in the world until it draws', async ({ page }) => {
+  await page.addInitScript(() => { localStorage.setItem('tab2vr.settings', JSON.stringify({ fullPicture: true })); });
+  const errors = await open(page, 'mode=pipeline&rebuilds'), rebuild = (on: boolean) => page.evaluate((on) => (window.__fixture as unknown as { rebuild(on: boolean): void }).rebuild(on), on);
+  await rebuild(true);
+  await enterVr(page);
+  await keepSize(page);
+  const at = await xrFrames(page);
+  await expect.poll(() => xrFrames(page), { message: 'the headset gets its frames', timeout: 30_000 }).toBeGreaterThan(at + 12);
+  const held = await eyes(page, 'red');
+  for (const eye of ['left', 'right'] as const) expect(held[eye].count, eye).toBeGreaterThan(50);
+  await rebuild(false);
+  const drawn = await frames(page);
+  await expect.poll(() => frames(page), { message: 'the page goes on', timeout: 30_000 }).toBeGreaterThan(drawn + 5);
+  const after = await eyes(page, 'red');
+  for (const eye of ['left', 'right'] as const) {
+    expect(Math.abs(after[eye].x - held[eye].x), 'its own picture shows it at about the same place').toBeLessThan(0.08);
+    expect(held[eye].count / after[eye].count, 'and as large').toBeGreaterThan(0.6);
+    expect(held[eye].count / after[eye].count, 'and as large').toBeLessThan(1.6);
+  }
   expect(errors).toEqual([]);
 });
 

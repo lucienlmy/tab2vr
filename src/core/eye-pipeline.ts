@@ -5,7 +5,7 @@ import { EyeHistory } from './eye-history';
 import { OwnPlace, type Drawing } from './own-place';
 import { BlurWidth, type Drawing as Blurred } from './blur-width';
 import { GpuCanvas, type Backend } from './gpu-canvas';
-import { HeldPicture } from './held-picture';
+import { HeldPicture, type CanvasPicture } from './held-picture';
 import { LightMaps } from './light-maps';
 import { quadsAtOnce, type Builder } from './quads-at-once';
 import { Resting } from './resting';
@@ -159,7 +159,7 @@ export class EyePipeline {
   draw(quad: Object3D, quadCamera: QuadCamera, camera: PerspectiveCamera, eyes: readonly Eye[], target: WebGLRenderTarget): void {
     this.last = { quad, camera: quadCamera };
     if (this.skipped >= MAX_REPEATS || this.heldBy) this.resting.forget();
-    if (this.heldBy) this.release();
+    if (this.held.ready) this.release();
     this.skipped = 0;
     this.drawQuad(quad, quadCamera, camera, eyes, target);
   }
@@ -172,6 +172,9 @@ export class EyePipeline {
     this.heldBy = this.madeOf(last.quad);
     this.resting.note(world);
   }
+
+  /** VR begins while the page's loop stands still: this is what its canvas shows. */
+  begin(flat: CanvasPicture): void { this.held.begin(flat); }
 
   private release(): void { this.held.drop(); this.heldBy = null; }
 
@@ -268,6 +271,7 @@ export class EyePipeline {
    * Drawing that would compile them all at once, so there is only darkness (and the menu screen) until the page draws again.
    */
   repeat(camera: PerspectiveCamera, eyes: readonly Eye[], target: WebGLRenderTarget): boolean {
+    if (!this.last && this.held.draw(target, eyes)) return true;
     if (!this.last) { this.toEyes(eyes, target, () => this.clear(null)); return true; }
     const { quad, camera: quadCamera } = this.last, world = this.world();
     if (this.heldBy) {

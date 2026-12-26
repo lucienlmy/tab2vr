@@ -10,6 +10,7 @@ import { drawAim } from './marks';
 import { onScreen, ViewChain } from './view-chain';
 import { EyeNumbers } from './eye-numbers';
 import { EyePipeline } from './eye-pipeline';
+import { CanvasPicture } from './held-picture';
 import { FirstPose } from './first-pose';
 import { WayBack } from './way-back';
 import { NextPage, lentTo, type Lent } from './next-page';
@@ -136,6 +137,10 @@ interface View {
   setAnimationLoop: WebGLRenderer['setAnimationLoop'];
   /** the page's own setAnimationLoop callback */
   pageLoop: XRFrameRequestCallback | null;
+  /** the page has stopped its loop outside of VR: what its canvas shows until it goes on */
+  still: CanvasPicture | null;
+  /** WebGPU: the full-screen draw that made its last picture outside of VR */
+  finished: { args: Parameters<RenderFn>; colours: Pick<WebGLRenderer, 'toneMapping' | 'outputColorSpace'> } | null;
   /** the loop that the page wants to run in VR instead of its usual one */
   xrLoop: XRFrameRequestCallback | null;
   selector: SceneSelector<Scene>;
@@ -556,7 +561,7 @@ export class Tab2VR {
     this.direct = null;
     const v: View = {
       renderer, gpu, render: renderer.render, setAnimationLoop: renderer.setAnimationLoop,
-      pageLoop: (how === 'late' && gpu?.getAnimationLoop?.()) || null, xrLoop: null, selector: new SceneSelector(), plain: new WeakSet(), cameras: new CameraSelector(), reflections: new WeakSet(), camera: null,
+      pageLoop: (how === 'late' && gpu?.getAnimationLoop?.()) || null, still: null, finished: null, xrLoop: null, selector: new SceneSelector(), plain: new WeakSet(), cameras: new CameraSelector(), reflections: new WeakSet(), camera: null,
       canvasWidth: renderer.domElement.width, shape: 1, warmedUp: null, buffered: false, inside: false, copied: false, chain: gpu || !this.picksPicture ? null : new ViewChain(), finish: gpu ? null : new PageFinish(this.win, renderer.domElement), warm: false, sample: null, flat: false, drawnAt: -Infinity, foundAt: 0, depth: 0, scenes: 0, toScreen: false, device: null, lost: false, dropped: false, adapting: false, graphics: new Graphics(renderer),
     };
     this.views.push(v);
@@ -617,7 +622,8 @@ export class Tab2VR {
       if (self.active && self.active !== v && !v.depth) self.ui.drewBeside(renderer.domElement);
     };
     const setAnimationLoop: WebGLRenderer['setAnimationLoop'] = (cb) => {
-      if (!cb && v.pageLoop && this.active === v) this.holdPicture(v);
+      if (cb || (v.pageLoop && this.active !== v)) this.dropStill(v);
+      if (!cb && v.pageLoop) { if (this.active === v) this.holdPicture(v); else this.keepStill(v); }
       v.pageLoop = cb;
       if (this.active !== v) return v.setAnimationLoop.call(renderer, cb);
       return (gpu ? Promise.resolve() : undefined) as void; // WebGPURenderer: a page may wait for it
@@ -679,6 +685,7 @@ export class Tab2VR {
       // Between two frames there is no picture to finish: a page that loads a level then draws its textures, such as the light of the sky.
       afterMain: this.mainDrawn && this.inXrFrame,
     };
+    if (v.gpu && !inVr && info.toScreen && !info.isPerspective && v.depth === 1) v.finished = { args, colours: { toneMapping: r.toneMapping, outputColorSpace: r.outputColorSpace } }; // a pipeline does the colours itself, and tells the renderer to leave them
     if (info.isScene && !info.isPerspective && info.toScreen && !v.flat && !v.camera && scene.children.length > 2) v.flat = true;
     // What the player holds must not take over from the world, however long the world takes to load.
     const held = !!this.profile?.handCamera && !!v.camera && info.isPerspective && (inVr && this.eyeFrames ? this.eyeFrames.holds(camera) : standsWith(camera, v.camera) && !cutsAway(camera));
@@ -857,6 +864,22 @@ export class Tab2VR {
       if (draw(this.eyePipeline, v.camera, v.renderer.xr.getCamera().cameras, target)) this.mainDrawn = true;
     } finally { this.drawingEyes = false; }
   }
+
+  private keepStill(v: View): void {
+    const { camera } = v, device = v.gpu?.backend.device as unknown as GPUDevice | undefined; // none: it draws with WebGL
+    const { renderer: r, finished } = v;
+    if (!device || !v.inside || !camera || !finished) return;
+    this.attempt('last picture', () => {
+      // Between two frames nobody but the screen has the picture of the canvas: it is drawn once more.
+      const target = r.getRenderTarget(), { toneMapping, outputColorSpace } = r;
+      r.setRenderTarget(null);
+      Object.assign(r, finished.colours);
+      try { r.render(...finished.args); } finally { Object.assign(r, { toneMapping, outputColorSpace }); r.setRenderTarget(target); }
+      v.still = CanvasPicture.of(r.domElement, device, camera);
+    });
+  }
+
+  private dropStill(v: View): void { v.still?.dispose(); v.still = null; }
 
   /** The page stops its loop: the picture it has now is the last one for as long as it likes. */
   private holdPicture(v: View): void {
@@ -1520,6 +1543,7 @@ export class Tab2VR {
     this.copies = new CameraCopies(v.camera!);
     fewerWrites(gpu); // before the others that listen to three.js
     this.eyePipeline = new EyePipeline(v.renderer, gpu, v.render, () => v.selector.main, this.copies, () => this.settings.framebufferScale * (this.detail?.told.scale ?? 1), (c) => this.ownLens(c));
+    if (v.still) { this.eyePipeline.begin(v.still); v.still = null; }
   }
 
   private ownLens(camera: PerspectiveCamera): number { return this.headCamera?.ownLens(camera) ?? camera.projectionMatrix.elements[5]!; }
