@@ -35,13 +35,10 @@ function isUpsideDown(player: Matrix4, below: Matrix4): boolean {
  * the one and the look of the other. The one that this is a mirrored picture of tells where the surface is.
  */
 function takenFrom(eye: Matrix4, page: Matrix4 | null, below: Matrix4): Matrix4 {
-  if (!page || (isUpsideDown(eye, below) && beside(eye, below))) return eye;
+  if (!page || isUpsideDown(eye, below)) return eye;
   const placed = (turn: Matrix4, place: Matrix4): Matrix4 => { const m = turn.clone(); for (const i of [12, 13, 14]) m.elements[i] = place.elements[i]!; return m; };
-  return [page, placed(eye, page), placed(page, eye)].find((m) => isUpsideDown(m, below) && beside(m, below)) ?? eye;
+  return [page, placed(eye, page), placed(page, eye)].find((m) => isUpsideDown(m, below)) ?? eye;
 }
-
-/** Straight above it. */
-const beside = ({ elements: a }: Matrix4, { elements: b }: Matrix4): boolean => Math.hypot(a[12]! - b[12]!, a[14]! - b[14]!) < 0.005 * Math.max(1, a[13]! - b[13]!);
 
 /** The lens of the page's camera for the other eye. Many pages cut off at the surface with it: that has to be the same surface from there. */
 function lensFor(page: Pose, first: Matrix4, second: Matrix4, world: Matrix4): Matrix4 {

@@ -62,6 +62,19 @@ describe('a mirror on the ground for the other eye', () => {
     expect([c.matrixAutoUpdate, c.matrixWorldAutoUpdate]).toEqual([true, true]);
   });
 
+  it('a page that takes the look of the eye, but the place of its own camera, gets it from the eye', () => {
+    const middle = eye(0.03, 1.5), c = new PerspectiveCamera(), asked = eye(0), own = new Matrix4().copy(middle.matrixWorld);
+    asked.position.copy(middle.position);
+    asked.updateMatrixWorld();
+    below(c, asked);
+    const mirror = new Mirrors().of(c, eye(0), own)!;
+    for (const [player, first] of [[eye(0), true], [eye(0.06, 1.71, -0.2, 0.1, 0.2), false]] as const) {
+      const should = new PerspectiveCamera();
+      below(should, player);
+      mirror.during(player, () => same(c.matrixWorld, should.matrixWorld, 'place'), first);
+    }
+  });
+
   it('also while he looks straight ahead, and no map and no camera beside him is one', () => {
     const player = eye(0, 1.7, 0, 0), c = new PerspectiveCamera();
     below(c, player);
