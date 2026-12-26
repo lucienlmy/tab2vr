@@ -23,6 +23,29 @@ describe('what a page is played with', () => {
     expect(c.channel).toBe('keys');
     expect(c.keys['right-trigger']).toContain('KeyW');
   });
+  it('who steps straight to the side from a stand, both ways, drives no car: the trigger is only a click there', () => {
+    // [how far to the side per frame, how far ahead, turn of the camera per frame]
+    const play = (go: number, on: number, turn: number, rolls = 0) => {
+      const { c, run } = game();
+      run(120);
+      let x = 0, z = 0, yaw = 0;
+      for (const side of [1, -1, 1, -1]) {
+        const coasts = () => ({ pos: [(x += rolls), 9, z] as Vec });
+        run(40, {}, coasts);
+        run(8, {}, (i) => ({ side: (side * i) / 16, walks: i > 4, ...coasts() })); // the stick on its way
+        run(45, { side, walks: true }, () => ({ pos: [(x += go * side), 9, (z -= on)], yaw: (yaw -= turn * side), dir: [-Math.sin(yaw) * 0.5, -0.86, -Math.cos(yaw) * 0.5] }));
+        run(8, { walks: false }, (i) => ({ side: (side * (7 - i)) / 16, ...coasts() }));
+        run(0, { side: 0 });
+      }
+      return c.keys;
+    };
+    expect(play(0.07, 0, 0)).toMatchObject({ 'right-trigger': 'Button0', 'left-stick-up': 'KeyW' });
+    expect(play(0.07, 0, 0)['left-trigger']).toBeUndefined();
+    expect(play(0.07, 0.1, 0)['right-trigger'], 'changes lanes on its way').toBe('Button0+KeyW');
+    expect(play(0.02, 0.1, 0.01)['right-trigger'], 'a car').toBe('Button0+KeyW');
+    expect(play(0, 0, 0)['right-trigger'], 'a car that stands').toBe('Button0+KeyW');
+    expect(play(0.07, 0, 0, 0.05)['right-trigger'], 'it was on its way already').toBe('Button0+KeyW');
+  });
   it('a page that reads a gamepad gets no keys; one that asks now and then does', () => {
     const pad = game(), seldom = game();
     pad.run(120, { padReads: 1 });

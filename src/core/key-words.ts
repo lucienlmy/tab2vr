@@ -544,6 +544,7 @@ export class KeyWords {
     if (!/[\p{L}]/u.test(text)) return /^[/+,&-]$/.test(text) ? [] : [null]; // a number: a compass, a score
     const parts = text.split(/\s*[·•|;]\s*|[.]\s+|\s{2,}/u).flatMap(byCommas).flatMap(bySlash);
     let found = 0;
+    const row: Pair[] = [];
     for (const part of parts) {
       const told = KEYS_TOLD.exec(part), first = told ?? KEYS_FIRST.exec(part), last = first ? null : KEYS_LAST.exec(part);
       const pair = first ? { keys: codesOf(first[1]!), does: first[2]! } : last ? { keys: codesOf(last[2]!), does: last[1]! } : null;
@@ -554,9 +555,13 @@ export class KeyWords {
       const bare = !told && !/^\s*[A-Z][ \u00a0]{2,}\p{Lu}/u.test(raw) && /^[A-Z] [^—–:=-]/.test(part) && !/^[A-Z] (?:to|for) /.test(part);
       if (bare && (parts.length < 3 || /^[AI] \p{Ll}/u.test(part))) continue; // "I haven't …"
       if (!told && actOf(pair.does) === 'other' && parts.length < 3) continue;
-      out.push({ ...pair, pressed, el, ...(told && { told: true }), held: HELD.test(part.slice(0, part.search(EACH_ONE))) });
+      const p: Pair = { ...pair, pressed, el, ...(told && { told: true }), held: HELD.test(part.slice(0, part.search(EACH_ONE))) };
+      out.push(p);
+      if (!bare && first) row.push(p);
       found++;
     }
+    // "Esc to pause, C for your kit, K for the codex": three keys in a row, each with its use, are a list, and one use that is known vouches for the others.
+    if (row.length >= 3 && !pressed && row.some((p) => !/^(?:other|none)$/.test(actOf(p.does)))) for (const p of row) p.named = true;
     if (found) return [null];
     const next = nextOnes(text);
     return next ? [{ text: next[0] }, null, { text: next[1] }] : [{ text }];

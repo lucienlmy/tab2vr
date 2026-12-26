@@ -32,6 +32,14 @@ it('the points of a compass are no keys with a name, whatever else the page list
 });
 
 describe('what the keys of a page do, in its own words', () => {
+  it('three keys in one sentence are a list, and one use that is known vouches for the others', () => {
+    const w = read('<p>WASD / arrows to move. Your skills cast on their own. Level up to learn new ones. Esc to pause, C for your kit, K for the codex.</p>');
+    expect(w.words.map((x) => [x.code, x.act])).toEqual([['KeyC', 'other'], ['KeyK', 'other']]);
+    expect([w.way, w.escapes]).toEqual(['walk', true]);
+    expect(Object.values(layoutOf('keys', { words: w }))).toEqual(expect.arrayContaining(['KeyC', 'KeyK']));
+    expect(list('<p>B for bread, C for cheese, K for kale.</p>')).toEqual({});
+    expect(list('<p>Esc to pause, K for the codex.</p>')).toEqual({});
+  });
   it('buttons that are only pictures say it in their tooltips, and the trigger fires where the page names the key for that', () => {
     const w = read('<div><button title="Open breech (E)"></button><button title="Load shell (R)"></button><button title="Fire (Space)"></button><button title="AP shell locked"></button></div>');
     expect(w.words.map((x) => [x.code, x.act])).toEqual([['KeyE', 'use'], ['KeyR', 'other'], ['Space', 'fire']]);

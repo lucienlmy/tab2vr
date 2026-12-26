@@ -58,6 +58,8 @@ export interface Style {
   strolls?: boolean;
   /** the hand points at what is shot, and the page has the clicks */
   points?: boolean;
+  /** it has been seen to step straight to the side, left and right: that is no car */
+  sidles?: boolean;
 }
 
 /** A page that has caught the mouse shoots with it, unless it clearly names another key. */
@@ -76,7 +78,7 @@ function drivesOnly(words: KeyWords): boolean {
   return words.drives && words.car && !words.words.some((w) => w.act === 'fire' || w.act === 'aim');
 }
 
-export function layoutOf(channel: Channel | null, { menu, arrows, wheel, flies, clicks: shoots, cursor, points, words, late, strolls }: Style = {}): KeyMap {
+export function layoutOf(channel: Channel | null, { menu, arrows, wheel, flies, clicks: shoots, cursor, points, words, late, strolls, sidles }: Style = {}): KeyMap {
   if (channel === 'gamepad' && shoots) return { [TRIGGER]: 'Button0' };
   if (!channel || channel === 'gamepad') return {};
   const mouse = channel === 'mouse', map: KeyMap = { ...WALK }, taken = new Set<string>(), acts = new Map<Control, Act>();
@@ -120,7 +122,7 @@ export function layoutOf(channel: Channel | null, { menu, arrows, wheel, flies, 
     if (up && down && !map['right-stick-up'] && !map['right-stick-down']) { map['right-stick-up'] = up; map['right-stick-down'] = down; taken.add(up).add(down); }
   }
   // The gas stays on its trigger whatever the page says about other keys.
-  if (slots === ANY && (words?.walks || words?.swings)) { map[TRIGGER] = 'Button0'; if (map['left-trigger'] === 'KeyS') delete map['left-trigger']; } // to click something is not to walk off
+  if (slots === ANY && (words?.walks || words?.swings || (sidles && !wheel && !words?.car && words?.way !== 'drive'))) { map[TRIGGER] = 'Button0'; if (map['left-trigger'] === 'KeyS') delete map['left-trigger']; } // to click something is not to walk off
   else if (slots === ANY) { map[TRIGGER] = 'Button0+KeyW'; map['left-trigger'] = 'KeyS'; }
   const extra = (w: Word, from: KeyWords) => !from.ofMenu(w.code) && !taken.has(w.code) && !/^(?:none|pause|again)$/.test(w.act) && !/^(?:Button|Wheel)/.test(w.code);
   const more = (words?.words ?? []).filter((w) => extra(w, words!) && (!w.code.startsWith('Arrow') || words!.spareArrows.includes(w)) && !(w.act !== 'other' && [...acts.values()].includes(w.act)));
@@ -342,6 +344,7 @@ export class OwnWay {
 }
 
 const STEP = 400; // ms
+const REST = 150; // ms
 
 /** Sideways: a car turns, and only while it rolls; who walks steps aside. */
 export class WheelWatch {
@@ -360,6 +363,40 @@ export class WheelWatch {
     this.votes = Math.max(-3, Math.min(3, this.votes));
     if (this.votes >= 2) this.wheel = true;
     if (this.votes <= -2) this.wheel = false;
+  }
+}
+
+/** From a stand and with the stick only to the side it goes straight to that side, and the view does not turn; then the same the other way.
+ *  A car needs gas for that, and even then it goes ahead: whoever does this is on foot, also where the page's texts never say so. */
+export class SidleWatch {
+  sidles = false;
+  private last: { pos: Vec; at: number } | null = null;
+  private still = 0;
+  /** when it last stood: the stick takes a moment on its way to the side */
+  private stood = -Infinity;
+  private from: { pos: Vec; dir: Vec; at: number; side: number } | null = null;
+  private readonly seen = new Set<number>();
+  /** `alone`: nothing else asks it to move. */
+  poll(side: number, alone: boolean, pos: Vec, dir: Vec, now: number): void {
+    if (this.sidles) return;
+    const { last, from } = this, way = Math.abs(side) > 0.5 && alone ? Math.sign(side) : 0;
+    this.last = { pos, at: now };
+    if (!last) return;
+    if (!way) {
+      this.from = null;
+      this.still = alone && distance(pos, last.pos) <= 0.0005 * (now - last.at) ? this.still + now - last.at : 0;
+      if (this.still > REST) this.stood = now;
+      return;
+    }
+    if (!from) { if (now - this.stood < REST) this.from = { pos, dir, at: now, side: way }; this.stood = -Infinity; this.still = 0; return; }
+    if (from.side !== way) { this.from = null; return; }
+    if (now - from.at < STEP) return;
+    const flat = Math.hypot(dir[0], dir[2]), moved = sub(pos, from.pos), long = Math.hypot(...moved);
+    this.from = null;
+    if (flat < 0.05 || long < 0.2 || distance(dir, from.dir) > 0.01) return;
+    if (((-dir[2] * moved[0] + dir[0] * moved[2]) / flat / long) * way > 0.97) this.seen.add(way);
+    else this.seen.clear();
+    this.sidles = this.seen.size === 2;
   }
 }
 
@@ -478,6 +515,7 @@ export class ControlChoice {
   private readonly persons = new PersonWatch();
   private readonly gain: TurnWatch;
   private readonly wheels = new WheelWatch();
+  private readonly side = new SidleWatch();
   private readonly flight = new FlightWatch();
   private readonly nose = new NoseWatch();
   private readonly noWalk = new DeafWatch(1500);
@@ -567,7 +605,7 @@ export class ControlChoice {
   get wheel(): boolean { return !this.flies && this.wheels.wheel && (this.channel === 'keys' || (this.channel === 'mouse' && this.person === 'third')); }
   /** Which ways of the left stick may be pressed for a part of the time: half of its way is half of a turn. */
   get smooth(): Smooth { return this.flies && this.keysFly ? 'both' : this.wheel ? 'sides' : 'none'; }
-  get keys(): KeyMap { return layoutOf(this.channel, { menu: this.menu, arrows: this.arrows, wheel: this.wheel, flies: this.flies, clicks: this.cares && !this.menu && !this.locked && !this.deafMouse && this.tries < TRIES, cursor: this.channel === 'keys' && this.cursor.steers, points: this.points, words: this.known, ...(this.settled && { late: this.words }), strolls: this.strolls }); }
+  get keys(): KeyMap { return layoutOf(this.channel, { menu: this.menu, arrows: this.arrows, wheel: this.wheel, flies: this.flies, clicks: this.cares && !this.menu && !this.locked && !this.deafMouse && this.tries < TRIES, cursor: this.channel === 'keys' && this.cursor.steers, points: this.points, words: this.known, ...(this.settled && { late: this.words }), strolls: this.strolls, sidles: this.side.sidles }); }
 
   /** Does this key use what stands before the player, a door or a car? */
   uses(code: string): boolean { const act = this.words.actOf(code); return act && act !== 'other' ? act === 'use' || act === 'car' : code === 'KeyE'; }
@@ -625,7 +663,7 @@ export class ControlChoice {
     const dt = Math.min(100, f.now - this.last);
     this.last = f.now;
     this.began ??= f.now;
-    const state = () => [this.channel, this.person, this.arrows, this.menu, this.wheel, this.flies, this.rolls, this.keysFly, this.locked, this.cares, this.deafMouse, this.tries < TRIES, this.cursor.steers, this.points, this.strolls].join(), before = state(), news = this.news;
+    const state = () => [this.channel, this.person, this.arrows, this.menu, this.wheel, this.flies, this.rolls, this.keysFly, this.locked, this.cares, this.deafMouse, this.tries < TRIES, this.cursor.steers, this.points, this.strolls, this.side.sidles].join(), before = state(), news = this.news;
     this.news = false;
     this.menu = f.menu;
     this.locked = f.locked;
@@ -651,6 +689,7 @@ export class ControlChoice {
     // The mouse turns the view too: then nobody knows what else has.
     const drives = this.channel === 'keys' || (f.locked && this.person === 'third' && f.now - this.lookedAt > STILL);
     if (this.channel !== 'gamepad' && !f.menu && !this.flies && !this.points) this.wheels.poll(drives ? f.side : 0, f.pos, f.yaw, f.now);
+    if (this.channel === 'keys' && !f.menu && !this.flies && !this.points) this.side.poll(f.side, !f.fires && !f.drives && Math.abs(f.ahead) < 0.3, f.pos, f.dir, f.now);
     const plays = !f.menu && (this.channel === 'keys' || (this.channel === 'mouse' && f.locked));
     if (this.noWalk.poll(plays && !this.flies && f.forward, f.pos, dt)) this.arrows = !this.arrows;
     const changed = news || before !== state();
