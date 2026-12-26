@@ -178,9 +178,11 @@ test('a frame without a word around a thing, which the page moves by its margin,
   });
   await page.addInitScript({ path: 'dist/test/emulator.js' });
   await page.addInitScript({ path: 'dist/tab2vr.user.js' });
-  await page.goto('/?mode=raf&tags');
+  await page.goto('/?mode=game&tags');
   await expect.poll(() => frames(page)).toBeGreaterThan(5);
   await enterVr(page);
+  // In the very middle it could be a crosshair.
+  await page.evaluate(() => { (window.__fixture as unknown as { red: { position: { x: number } } }).red.position.x = 0.15; });
   const lock = () => page.evaluate(() => {
     const { ui } = window.__tab2vr as unknown as { ui: { far: Array<{ el: HTMLElement; root: number[]; mid?: number[]; shapes: Array<Record<string, unknown>>; box: Record<string, number> }>; last: { boxes: Array<Record<string, unknown>> } | null } };
     const m = ui.far.find((f) => f.el.id === 'lock'), style = document.querySelector<HTMLElement>('#lock')?.style, at = (window as unknown as { at: number[] }).at;

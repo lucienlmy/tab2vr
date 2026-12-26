@@ -993,7 +993,7 @@ function isMark(el: Element, win: Window & typeof globalThis): boolean {
 }
 /** Moved by `transform`, along both sides of the window: left and top alone may be where the page has put a button of its menu for good. */
 function isShifted({ style }: HTMLElement, win: Window & typeof globalThis): boolean {
-  const at = movedLabel({ style: { transform: style.transform, left: '', top: '' } } as HTMLElement, win);
+  const at = movedLabel({ style: { transform: style.transform, left: '', top: '', marginLeft: '', marginTop: '' } } as HTMLElement, win);
   return !!at && !!at[4] && !!at[5];
 }
 const MARK = 0.1; // of the window's height: a panel that the page has moved has its list in it
