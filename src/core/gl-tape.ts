@@ -15,13 +15,13 @@ interface Prog { id: object; all: Uniform[]; known: boolean; /** changed since t
 /** One switch of the card. */
 interface Switch { key: number; op: number; args: unknown[]; stamp: number; was: unknown[] | null }
 /** One draw, or something else that changes a picture. */
-interface Deed { /** the thing that has worked something out itself before this draw */ by: object | null; op: number; args: unknown[]; into: unknown; prog: Prog | null; shape: unknown; values: Map<Uniform, ArrayLike<number> | null>; pictures: Map<number, unknown> }
+interface Deed { /** the thing that has worked something out itself before this draw */ by: object | null; op: number; args: unknown[]; into: unknown; prog: Prog | null; shape: unknown; values: Map<Uniform, ArrayLike<number> | null>; pictures: Map<number, unknown>; /** it hides what is behind it, whichever of the two comes first */ solid: boolean }
 interface Tape { /** the buffers that the smoothed picture goes to from the one where the world began, in order: each eye may have its own */ outs: object[]; ops: number[]; at: number[]; args: unknown[]; bad: string; deeds: Deed[] | null; view: number[]; lens: number[]; home: Map<number, unknown[]>; draws: number; /** those of them that the second eye has, too */ mine: number; progs: Prog[]; unit: number; /** something that has not been compared yet */ fresh: boolean }
 interface Leaf { addr?: object; id?: unknown; type?: number; seq?: Leaf[]; cache?: ArrayLike<number> }
 interface EyeView { matrixWorld: Matrix4; projectionMatrix: Matrix4 }
 interface Pose { view: number[]; lens: number[] }
 
-const FB = 0x8d40, READ_FB = 0x8ca8, DRAW_FB = 0x8ca9, SCISSOR_TEST = 0xc11, UNIFORM_BUFFER = 0x8a11, FEEDBACK_BUFFER = 0x8c8e, ELEMENTS = 0x8893, TEXTURE0 = 0x84c0;
+const FB = 0x8d40, READ_FB = 0x8ca8, DRAW_FB = 0x8ca9, SCISSOR_TEST = 0xc11, DEPTH_TEST = 0xb71, STENCIL_TEST = 0xb90, BLEND = 0xbe2, NEARER = [0x201, 0x203, 0x204, 0x206], UNIFORM_BUFFER = 0x8a11, FEEDBACK_BUFFER = 0x8c8e, ELEMENTS = 0x8893, TEXTURE0 = 0x84c0;
 const isSampler = (t: number): boolean => (t >= 0x8b5e && t <= 0x8b62) || (t >= 0x8dc1 && t <= 0x8dc5) || (t >= 0x8dca && t <= 0x8dd7);
 
 /** They change a picture: into the buffer that is on. */
@@ -52,6 +52,7 @@ const DRAW_TO = op('bindFramebuffer') * 65536, READ_FROM = DRAW_TO + 1, isPlace 
 
 const SURE = 3; // pictures that have shown the same
 const CHECK = 240; // pictures after which it is looked again
+const FAR = 200; // deeds: so far on a thing of the other eye is looked for
 const REST = 600; // pictures, the first time: whoever draws like that today will hardly do otherwise in a moment
 const same = (a: ArrayLike<unknown>, b: ArrayLike<unknown>): boolean => { if (a.length !== b.length) return false; for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false; return true; };
 
@@ -392,7 +393,13 @@ export class GlTape {
       if (u.sampler) for (const unit of Array.from(u.value ?? u.was ?? [])) for (let k = 0; k < 4; k++) if (u.kind < 0 || u.kind === k) pictures.set(unit * 4 + k, this.pictureAt(unit, k));
     }
     if (i >= MIPMAP && i <= COPY_LAST) { const k = Math.max(KINDS.indexOf(args[0] as number), (args[0] as number) >= 0x8515 && (args[0] as number) <= 0x851a ? 1 : 0); pictures.set(-1, this.pictureAt(this.unit, k)); }
-    tape.deeds.push({ by, op: i, args, into: this.into(tape), prog: draws ? this.prog : null, shape: draws ? this.switches.get(VAO * 65536)?.args[0] ?? null : null, values, pictures });
+    tape.deeds.push({ by, op: i, args, into: this.into(tape), prog: draws ? this.prog : null, shape: draws ? this.switches.get(VAO * 65536)?.args[0] ?? null : null, values, pictures, solid: draws && this.solid() });
+  }
+
+  /** Nothing shines through, and the nearer one stays. */
+  private solid(): boolean {
+    const is = (cap: number): boolean => this.switches.get(ENABLE * 65536 + cap)?.op === ENABLE, one = (name: string): unknown => this.switches.get(op(name) * 65536)?.args[0];
+    return is(DEPTH_TEST) && !is(BLEND) && !is(STENCIL_TEST) && one('depthMask') === true && NEARER.includes(one('depthFunc') as number);
   }
 
   private pictureAt(unit: number, kind: number): unknown { return this.switches.get(TEXTURE * 65536 + unit * 8 + kind + 1)?.args[1] ?? null; }
@@ -427,25 +434,12 @@ export class GlTape {
     const met = new Set<Prog>();
     for (let i = 0; i < mine.length; i++) {
       const x = mine[i]!, y = theirs[i]!;
-      const alike = x.op === y.op && x.into === y.into && x.prog === y.prog && x.shape === y.shape;
-      // Pages pick by themselves which parts of a wood are near enough, from the place of the eye: now and then one is, for one eye only.
-      if (alike && x.op < DRAWS && x.args.length === y.args.length && x.args[0] === y.args[0] && x.args.every((v, k) => v === y.args[k] || (typeof v === 'number' && k > 0)) && !same(x.args, y.args)) { this.picks(x.by); return this.giveUp(`deed ${i} of ${mine.length} has more for one eye: ${NAMES[x.op]}`, true); }
-      if (x.op !== y.op || x.into !== y.into || x.prog !== y.prog || x.shape !== y.shape || !(same(x.args, y.args) || x.args.every((v, k) => v === y.args[k] || (typeof v === 'object' && !!v && !!y.args[k] && 'length' in v && same(v as ArrayLike<unknown>, y.args[k] as ArrayLike<unknown>))))) return this.giveUp(`deed ${i} of ${mine.length} is another one: ${NAMES[x.op]}, ${NAMES[y.op]}`, true);
-      for (const [at, t] of x.pictures) if (t !== (y.pictures.get(at) ?? null)) return this.giveUp('each eye has a picture of its own there');
-      if (!x.prog) continue;
-      met.add(x.prog);
-      for (const [u, v] of x.values) {
-        const w = y.values.get(u);
-        if (!v && !w) continue;
-        if (!v || !w || v.length !== w.length) return this.giveUp(`${u.name}: not known yet`, true);
-        if (u.sampler) continue;
-        const { size } = u;
-        if (u.ways < 0) u.ways = waysFor(size);
-        if (v === w || (u.ways === 1 && same(v, w))) continue;
-        const ways = turn.fits(u.ways, v, w, size);
-        if (!ways) return this.giveUp(`${u.name}: another number for each eye, no telling how`);
-        u.ways = ways; u.seen = true;
-      }
+      let odd = this.differ(x, y, turn);
+      // Of two things equally far away either may come first, by the last digit: for solid ones that is all the same, and the first eye's order does.
+      if (odd && x.solid) for (let j = i, z = y; odd && z.solid && z.into === x.into && ++j < theirs.length && j < i + FAR;) if ((z = theirs[j]!).solid && z.into === x.into && !this.differ(x, z, turn)) { theirs[j] = y; theirs[i] = z; odd = null; }
+      if (odd) { if (odd.more) this.picks(x.by); return this.giveUp(odd.why.replace('#', `${i} of ${mine.length}`), odd.soon); }
+      for (const [u, ways] of this.found) { u.ways = ways; u.seen = true; }
+      if (x.prog) met.add(x.prog);
     }
     this.misses = 0;
     for (const t of [a, b]) { const home = t.home.get(DRAW_TO)?.[2]; if (home && t.outs.length) this.outs.set(home, t.outs); }
@@ -454,6 +448,31 @@ export class GlTape {
     if (this.sure < SURE) { if (++this.sure === SURE) this.say(`the second eye: ${theirs.length} draws are said again instead of being worked out anew`); }
     if ([...met].every((p) => p.ready >= SURE) && this.sure >= SURE) { this.left = CHECK; this.pause = REST; }
   }
+
+  /** In what the deeds of the two eyes are not the same one; null: they are, and `found` has what leads from the numbers of the one to those of the other. */
+  private differ(x: Deed, y: Deed, turn: Between): { why: string; soon: boolean; more?: boolean } | null {
+    const { found } = this;
+    found.length = 0;
+    const alike = x.op === y.op && x.into === y.into && x.prog === y.prog && x.shape === y.shape;
+    // Pages pick by themselves which parts of a wood are near enough, from the place of the eye: now and then one is, for one eye only.
+    if (alike && x.op < DRAWS && x.args.length === y.args.length && x.args[0] === y.args[0] && x.args.every((v, k) => v === y.args[k] || (typeof v === 'number' && k > 0)) && !same(x.args, y.args)) return { why: `deed # has more for one eye: ${NAMES[x.op]}`, soon: true, more: true };
+    if (!alike || !(same(x.args, y.args) || x.args.every((v, k) => v === y.args[k] || (typeof v === 'object' && !!v && !!y.args[k] && 'length' in v && same(v as ArrayLike<unknown>, y.args[k] as ArrayLike<unknown>))))) return { why: `deed # is another one: ${NAMES[x.op]}, ${NAMES[y.op]}`, soon: true };
+    for (const [at, t] of x.pictures) if (t !== (y.pictures.get(at) ?? null)) return { why: 'each eye has a picture of its own there', soon: false };
+    if (!x.prog) return null;
+    for (const [u, v] of x.values) {
+      const w = y.values.get(u);
+      if (!v && !w) continue;
+      if (!v || !w || v.length !== w.length) return { why: `${u.name}: not known yet`, soon: true };
+      if (u.sampler) continue;
+      const { size } = u, all = u.ways < 0 ? waysFor(size) : u.ways;
+      if (v === w || (all === 1 && same(v, w))) { if (u.ways < 0) found.push([u, all]); continue; }
+      const ways = turn.fits(all, v, w, size);
+      if (!ways) return { why: `${u.name}: another number for each eye, no telling how`, soon: false };
+      found.push([u, ways]);
+    }
+    return null;
+  }
+  private readonly found: Array<[Uniform, number]> = [];
 
   /** `soon`: it may have been a chance, like a thing at the very edge of the picture, or two that have changed places: it is looked at again at once, a few times. */
   private giveUp(why: string, soon = false): void {

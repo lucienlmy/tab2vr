@@ -213,6 +213,17 @@ describe('the second eye on WebGL', () => {
     expect(always.tape.stats.why).toMatch(/is another one/);
   });
 
+  it.each([[true, 1], [false, 2]])('solid things (%s) may come in another order for each eye: the picture is the same', (solid, turns) => {
+    const w = world({ things: 5 }), call = (n: string, ...a: unknown[]): unknown => (w.gl[n] as (...a: unknown[]) => unknown)(...a);
+    for (let t = 0; t < 12; t++) w.frame(t, (i) => {
+      call('enable', 0xb71); call('depthMask', true); call('depthFunc', 0x203); call(solid ? 'disable' : 'enable', 0xbe2);
+      w.places.splice(1, 3, ...(i ? [w.places[2]!, w.places[3]!, w.places[1]!] : [w.places[3]!, w.places[1]!, w.places[2]!])); // back again for the first one
+    });
+    const { second, turns: n } = w.frame(12), where = (all: Drawn[]): number[] => all.map((d) => Math.round(d.numbers.modelViewMatrix![12]! * 1e4)).sort((a, b) => a - b);
+    expect(n).toBe(turns);
+    expect(where(second)).toEqual(where(w.truth()));
+  });
+
   it('nor does a part of a wood that is near enough for one eye only, or a question whether the sun is in view', () => {
     let more = 0;
     const w = world({ wood: (n) => 4096 + (n % 2) * more });
