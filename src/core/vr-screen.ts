@@ -14,11 +14,15 @@ const LINEAR_FILTER = 1006, SRGB_ENCODING = 3001, DOUBLE_SIDE = 2;
 
 const FAR = 30; // meters: marks of the world are at least this far for the eyes, as most of what they are on
 const POINT = 0.024; // meters at a distance of 1 m
+const BEAM = 5, BEAM_WIDTH = 0.006; // meters
+type Vec = [number, number, number];
 const SHARP = 2.5, LARGEST = 1024; // pixels for a px of the page, and of one piece
 
 interface Sprite { mesh: Mesh; texture: Texture; ctx: CanvasRenderingContext2D; key: string }
 /** What is shown out in the world. `marks`: at `places`, `far` away (0: nobody knows), seen through `sight`; `point`: where the page's cursor is, px of the window, seen through the page's own lens. */
-export interface World { marks: readonly FarMark[]; places: readonly Flat[]; far: readonly number[]; sight: Sight; point: { x: number; y: number; far?: number | null } | null; page: Sight }
+export interface World { marks: readonly FarMark[]; places: readonly Flat[]; far: readonly number[]; sight: Sight; point: WorldPoint | null; page: Sight }
+/** `takes`: a click does something there; `hand`: where the hand is that points at it, in the world. */
+export interface WorldPoint { x: number; y: number; far?: number | null; takes?: boolean; pressed?: boolean; hand?: [number, number, number] | null }
 
 interface MeshTile extends Tile { mesh: Mesh; texture: Texture }
 
@@ -54,6 +58,14 @@ export function borrow(renderer: WebGLRenderer, pageScene: Scene, target: WebGLR
   };
 
   return { quad, SceneC, GroupC };
+}
+
+/** The ray from the hand towards `to`, as far as it can still be seen; `head`: the eyes' place, a matrix. */
+export function beamTo(hand: Vec, to: Vec, head: ArrayLike<number>, meter: number): number[] {
+  const way = to.map((v, i) => v - hand[i]!), long = Math.hypot(...way) || 1, k = Math.min(1, (BEAM * meter) / long);
+  const from = hand.map((v, i) => v - head[12 + i]!) as Vec, m = rayStrip({ from, to: from.map((v, i) => v + way[i]! * k) as Vec }, BEAM_WIDTH * meter);
+  for (let i = 0; i < 3; i++) m[12 + i]! += head[12 + i]!;
+  return m;
 }
 
 /** Draws a scene of ours over the finished picture, for both eyes. */
@@ -111,6 +123,9 @@ export class VrScreen extends FlatScreen<MeshTile> {
   private readonly local: Matrix4;
   private readonly sprites: Sprite[] = [];
   private readonly aimed: Mesh;
+  /** … where a click does something, and the ray that goes there from the hand */
+  private readonly takes: Mesh;
+  private readonly beam: Mesh;
   private readonly sprite: (n: number) => Sprite;
 
   /** Throws if the page has nothing to take the classes from yet. */
@@ -147,7 +162,9 @@ export class VrScreen extends FlatScreen<MeshTile> {
       return { mesh: inWorld(mesh), texture, ctx: onCpu(image), key: '' };
     };
     [this.aimed] = quad(drawDot(canvas()), 0, square);
-    inWorld(this.aimed);
+    [this.takes] = quad(drawDot(canvas(), true), 0, square);
+    [this.beam] = quad(drawRay(canvas(), true), -1, unit);
+    for (const mesh of [this.aimed, this.takes, this.beam]) inWorld(mesh);
 
     const { position: p, quaternion: q, matrix: m } = this.group;
     this.head = { pos: p.clone(), quat: q.clone(), scl: p.clone() };
@@ -195,7 +212,7 @@ export class VrScreen extends FlatScreen<MeshTile> {
    */
   prepare(render: WebGLRenderer['render'], rig: Rig): void {
     const { cursor, ray, dot, group } = this;
-    this.aimed.visible = this.plane.visible = false;
+    this.aimed.visible = this.takes.visible = this.beam.visible = this.plane.visible = false;
     cursor.visible = ray.visible = dot.visible = true;
     group.matrix.makeScale(0, 0, 0);
     group.matrixWorldNeedsUpdate = true;
@@ -221,10 +238,14 @@ export class VrScreen extends FlatScreen<MeshTile> {
     });
     this.sprites.forEach((s, i) => { if (i >= marks.length) s.mesh.visible = false; });
     const point = world?.point;
-    this.aimed.visible = !!point;
+    this.aimed.visible = !!point && !point.takes;
+    this.takes.visible = !!point?.takes;
+    this.beam.visible = !!point?.hand;
     if (!point) return;
-    const r = (POINT * world.page.lens[5]! * size.h) / 4; // half of it, px
-    this.put(this.aimed, placeFar([1, 0, 0, 1, point.x, point.y], { x: -r, y: -r, w: 2 * r, h: 2 * r }, size, world.page, point.far ? inside(point.far) : distance));
+    const r = (POINT * world.page.lens[5]! * size.h * (point.takes ? 1.35 : 1) * (point.pressed ? 0.65 : 1)) / 4; // half of it, px
+    const at = placeFar([1, 0, 0, 1, point.x, point.y], { x: -r, y: -r, w: 2 * r, h: 2 * r }, size, world.page, point.far ? inside(point.far) : distance);
+    this.put(point.takes ? this.takes : this.aimed, at);
+    if (point.hand) this.put(this.beam, beamTo(point.hand, [0, 1, 2].map((i) => at[12 + i]! + (at[i]! + at[4 + i]!) / 2) as Vec, world.page.world, meter));
   }
 
   private put(mesh: Mesh, to: number[]): void {

@@ -42,6 +42,10 @@ describe('a page that looks from above', () => {
     const s = stage(60, 23); let was: number | null = null, most = 0;
     for (let i = 0; i < 300; i++) { const y = s.run(14).at.y; if (was !== null) most = Math.max(most, Math.abs(y - was)); was = y; }
     expect(s.above.middle!.map((v) => Math.round(v))).toEqual([0, 0, 0].map((v) => expect.closeTo(v, 5)));
+    const eye = (x: number) => s.cam.matrixWorld.clone().makeRotationX(x).setPosition(0, 5, 0).elements;
+    expect(s.above.along(eye(-Math.PI / 2)), 'straight down on the board').toBeCloseTo(5, 1);
+    expect(s.above.along(eye(-Math.PI / 6))).toBeCloseTo(10, 1);
+    expect(s.above.along(eye(0.2)), 'over it').toBeNull();
     expect(most).toBeGreaterThan(0); expect(most).toBeLessThan(0.3);
   });
 

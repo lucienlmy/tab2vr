@@ -8,6 +8,7 @@ import type { Object3D, PerspectiveCamera } from './three';
 
 const TRIES = 30; // moves: a page that has not looked at its camera by then does that at another time, if at all
 const MOVED = 0.002; // radians, and shares of a scene unit
+const LOOK = 50; // ms
 const MIDDLE = 0.004; // of the picture, -1..1: the cursor is on whole pixels
 
 export class HandPick {
@@ -18,6 +19,9 @@ export class HandPick {
   private reads = 0;
   private readonly hand = new SteadyHand();
   private polledAt = 0;
+  private lookedAt = -Infinity;
+  /** The page says with its mouse cursor that a click does something here. On a flat screen the arrow becomes a hand. */
+  takes = false;
 
   /** The page looks for what is under the cursor with its camera, at the moment it hears of it, or that is not known yet. */
   get works(): boolean { return !!this.at && (this.reads > 0 || this.sent < TRIES); }
@@ -25,7 +29,16 @@ export class HandPick {
   /** Camera → world, as the page sees it for a click. */
   get world(): Matrix4 | null { return this.works ? this.at : null; }
 
-  stop(): void { this.at = this.told = null; }
+  stop(): void { this.at = this.told = null; this.takes = false; }
+
+  /** True: the hand has just come to something that can be clicked. */
+  look(canvas: HTMLElement, now: number): boolean {
+    if (now - this.lookedAt < LOOK) return false;
+    this.lookedAt = now;
+    const was = this.takes;
+    this.takes = canvas.ownerDocument.defaultView?.getComputedStyle(canvas).cursor === 'pointer';
+    return this.takes && !was;
+  }
 
   /** Many pages keep the cursor and look again in each of their frames: what lies under it may have moved. That is the same question, with the same answer. */
   again(hooks: MathHooks, camera: Object3D): void {

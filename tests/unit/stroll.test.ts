@@ -2,6 +2,7 @@ import { PerspectiveCamera, Raycaster, Vector2 } from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { ControlChoice, layoutOf, OwnWay } from '../../src/core/controls';
 import { HandPick } from '../../src/core/hand-pick';
+import { beamTo } from '../../src/core/vr-screen';
 import { movesIn } from '../../src/core/page-source';
 import { hookMath } from '../../src/core/math-hooks';
 import { Rig } from '../../src/core/rig';
@@ -121,6 +122,26 @@ describe('pages in which nothing can walk', () => {
     expect(ray.ray.origin.y).toBeCloseTo(30, 4);
     expect(cam.matrixWorld.toArray()).toEqual(home);
     expect(Object.hasOwn(cam, 'updateMatrixWorld')).toBe(false);
+  });
+  it('the dot of the hand says where a click does something: the page says so with its mouse cursor', () => {
+    let cursor = 'auto';
+    const pick = new HandPick(), canvas = { ownerDocument: { defaultView: { getComputedStyle: () => ({ cursor }) } } } as unknown as HTMLElement;
+    expect([pick.look(canvas, 0), pick.takes]).toEqual([false, false]);
+    cursor = 'pointer';
+    expect([pick.look(canvas, 20), pick.takes], 'not asked in every frame').toEqual([false, false]);
+    expect([pick.look(canvas, 60), pick.takes], 'the hand has come to it').toEqual([true, true]);
+    expect([pick.look(canvas, 120), pick.takes], 'it is told once').toEqual([false, true]);
+    cursor = 'grab';
+    expect([pick.look(canvas, 180), pick.takes]).toEqual([false, false]);
+    cursor = 'pointer'; pick.look(canvas, 240); pick.stop();
+    expect(pick.takes).toBe(false);
+  });
+  it('the ray begins in the hand, goes towards the dot, and is as long as can be seen', () => {
+    const head = new PerspectiveCamera().matrixWorld.clone().setPosition(100, 10, 50).elements, ends = (m: number[]) => [-0.5, 0.5].map((s) => [0, 1, 2].map((i) => m[12 + i]! + m[i]! * s));
+    const close = (v: number[]) => v.map((x) => expect.closeTo(x, 4));
+    expect(ends(beamTo([100.2, 9.6, 49.7], [100.2, 9.6, 46.7], head, 1))).toEqual([close([100.2, 9.6, 49.7]), close([100.2, 9.6, 46.7])]);
+    const [from, to] = ends(beamTo([100.2, 9.6, 49.7], [100.2, 9.6, 9.7], head, 2));
+    expect([from, to], 'five meters of a world where a meter is two').toEqual([close([100.2, 9.6, 49.7]), close([100.2, 9.6, 39.7])]);
   });
   it('a page that looks again in its own frames finds the same', () => {
     const cam = new PerspectiveCamera(), other = new PerspectiveCamera(), pick = new HandPick(), ray = new Raycaster(), hooks = hookMath(cam as never);

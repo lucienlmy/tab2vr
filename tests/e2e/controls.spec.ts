@@ -615,6 +615,10 @@ for (const drive of ['board', 'walk'] as const) test(`scripts that name no keys 
   const [x, z] = await off();
   if (drive === 'walk') { expect(await strolls()).toBe(false); expect(Math.hypot(x!, z!)).toBeLessThan(0.1); return; }
   expect(z!).toBeLessThan(-1);
+  const hand = () => page.evaluate(() => { const { screen } = (window.__tab2vr as unknown as { ui: { screen: Record<'beam' | 'aimed' | 'takes', { visible: boolean }> } }).ui; return { ray: screen.beam.visible, dot: screen.aimed.visible, takes: screen.takes.visible }; });
+  await expect.poll(hand, 'a ray from the hand to where it points').toEqual({ ray: true, dot: true, takes: false });
+  await page.evaluate(() => { document.querySelector('canvas')!.style.cursor = 'pointer'; });
+  await expect.poll(hand, 'the page says that a click does something there').toEqual({ ray: true, dot: false, takes: true });
   await button(page, 'trigger', 1); await page.waitForTimeout(150); await button(page, 'trigger', 0);
   await expect.poll(() => page.evaluate(() => (window.__fixture as unknown as { board: { clicks: number } }).board.clicks)).toBe(1);
   expect((await report(page)).log.filter((l) => /error/i.test(l) && !/GL error: 0/.test(l))).toEqual([]);

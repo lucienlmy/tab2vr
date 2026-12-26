@@ -40,7 +40,7 @@ import { CursorHand, CursorRay, CursorSender, type Area } from './cursor-stick';
 import { DragSender } from './drag-turn';
 import { isWheel, KeySender } from './keys';
 import { keepOver } from './kept-hooks';
-import { LaserPointer, rayOf, type Laser, type LaserMode } from './laser';
+import { LaserPointer, rayOf, type Laser, type LaserMode, pulse } from './laser';
 import { LateReads } from './late-reads';
 import { LayerParts, withEyeLayers } from './layers';
 import { LastPicture } from './last-picture';
@@ -92,7 +92,7 @@ import { HeadsetTarget, modernXr, targetFor } from './old-three';
 import { NO_WEBXR, OtherEngines, refusal, startAdvice, watchWorkers, type StartState } from './start-advice';
 import { UiMirror, type ScreenHost } from './ui-mirror';
 import type { Ray } from './flat-screen';
-import { VrScreen, type World } from './vr-screen';
+import { VrScreen, type World, type WorldPoint } from './vr-screen';
 import { WorldLabels } from './world-labels';
 import { MarkPlaces, moved, over, type FarMark, type Sight } from './far-marks';
 import { fewerWrites } from './fewer-writes';
@@ -1335,6 +1335,7 @@ export class Tab2VR {
         this.ui.pointed = true;
         if (this.pick.known) this.pick.again(hookMath(v.camera), v.camera);
         if (news) this.pick.during(v.camera, true, () => sender.move(this.middleOf(v), 0, this.win.performance.now(), null));
+        if (this.pick.look(v.renderer.domElement, this.win.performance.now())) pulse(pad, 0.15);
         return;
       }
     } else this.pick.stop();
@@ -2369,6 +2370,13 @@ export class Tab2VR {
     } catch (e) { this.hudFailed = true; this.log.error('the page\'s drawn HUD', e); }
   }
 
+  /** The dot of a hand that picks things out in the world, and where its ray begins. */
+  private handPoint(world: Rig['world'], x: number, y: number): WorldPoint {
+    const { rig, rays: { right } } = this, m = rig?.world.elements, o = right?.origin.map((v) => v * rig!.meter);
+    const hand = m && o ? [0, 1, 2].map((i) => m[i]! * o[0]! + m[4 + i]! * o[1]! + m[8 + i]! * o[2]! + m[12 + i]!) as [number, number, number] : null;
+    return { x, y, hand, far: this.above?.along(world.elements), takes: this.pick.takes, pressed: this.keys.holds('Button0') };
+  }
+
   /** What the page sees its world through, now that its frame is over, and what it saw it through while it drew. */
   private worldOf(camera: PerspectiveCamera, marks: readonly FarMark[]): World {
     camera.updateWorldMatrix(true, false);
@@ -2381,7 +2389,7 @@ export class Tab2VR {
     // Who does not stand where the page's camera is sees a mark over its hero only if it is as far away as he is.
     const ground = (x: number, y: number) => this.above?.depth(((x - area.x) / area.w) * 2 - 1, 1 - ((y - area.y) / area.h) * 2, own, home.world) ?? null;
     places.forEach((at, i) => { far[i] ||= ground(at[4], at[5]) ?? 0; });
-    return { marks, places, far, sight, page, point: !this.ui.pointed ? null : this.pick.world ? { x: w / 2, y: h / 2 } : cursor ? { ...cursor, far: ground(cursor.x, cursor.y) } : null };
+    return { marks, places, far, sight, page, point: !this.ui.pointed ? null : this.pick.world ? this.handPoint(this.pick.world, w / 2, h / 2) : cursor ? { ...cursor, far: ground(cursor.x, cursor.y) } : null };
   }
 
   // ------------------------------------------------------------- diagnostics

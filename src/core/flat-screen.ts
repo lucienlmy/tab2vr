@@ -178,24 +178,25 @@ export function tileCanvas(doc: Document): CanvasRenderingContext2D {
 }
 
 /** A flat strip along the ray, turned to face the eyes (which are at the group's origin): a column-major matrix for a square of 1 x 1. */
-export function rayStrip({ from: a, to: b }: Laser['hit']): number[] {
+export function rayStrip({ from: a, to: b }: Pick<Laser['hit'], 'from' | 'to'>, width = RAY_WIDTH): number[] {
   const mid: Vec = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2];
   const d: Vec = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
   let w = cross(d, mid);
   if (Math.hypot(...w) < 1e-6) w = cross(d, [1, 0, 0]);
-  const n = (RAY_WIDTH * RAY_ROOM) / (Math.hypot(...w) || 1);
+  const n = (width * RAY_ROOM) / (Math.hypot(...w) || 1);
   return [...d, 0, w[0] * n, w[1] * n, w[2] * n, 0, 0, 0, 1, 0, ...mid, 1];
 }
 
 const cross = (a: Vec, b: Vec): Vec => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 
-/** Fades out towards the hand. */
-export function drawRay(c: HTMLCanvasElement): HTMLCanvasElement {
+/** Fades out towards the hand; `away`: from the hand on, for what lies far out in the world. */
+export function drawRay(c: HTMLCanvasElement, away = false): HTMLCanvasElement {
   c.width = 64; c.height = 24;
   const g = onCpu(c);
   const fill = g.createLinearGradient(0, 0, 64, 0);
-  fill.addColorStop(0, 'rgba(120,170,255,0.1)');
-  fill.addColorStop(1, 'rgba(225,235,255,0.9)');
+  fill.addColorStop(+away, 'rgba(120,170,255,0.1)');
+  if (!away) fill.addColorStop(1, 'rgba(225,235,255,0.9)');
+  else { fill.addColorStop(0, 'rgba(225,235,255,0)'); fill.addColorStop(0.06, 'rgba(225,235,255,0.9)'); } // it does not begin like a cut stick
   g.fillStyle = fill;
   for (let y = 0; y < 24; y++) {
     g.globalAlpha = Math.max(0, Math.min(1, (10 - Math.abs(y - 11.5)) / 4)); // half of it where the ray ends: 8 rows from the middle
@@ -204,12 +205,13 @@ export function drawRay(c: HTMLCanvasElement): HTMLCanvasElement {
   return c;
 }
 
-export function drawDot(c: HTMLCanvasElement): HTMLCanvasElement {
+/** `takes`: a click does something there. */
+export function drawDot(c: HTMLCanvasElement, takes = false): HTMLCanvasElement {
   c.width = c.height = 64;
   const g = onCpu(c);
   g.beginPath(); g.arc(32, 32, 26, 0, Math.PI * 2);
-  g.fillStyle = '#fff'; g.fill();
-  g.lineWidth = 7; g.strokeStyle = '#2a6df4'; g.stroke();
+  g.fillStyle = takes ? '#2a6df4' : '#fff'; g.fill();
+  g.lineWidth = takes ? 11 : 7; g.strokeStyle = takes ? '#fff' : '#2a6df4'; g.stroke();
   return c;
 }
 

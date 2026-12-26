@@ -202,6 +202,13 @@ export class FromAbove {
     }
   }
 
+  /** How far along a look from anywhere in the world the board is, or what the page shows from above. `at`: a camera's matrix. Null: it does not go down to it. */
+  along(at: ArrayLike<number>): number | null {
+    if (!this.found || !this.middle) return null;
+    const far = (at[13]! - this.middle[1]) / at[9]!;
+    return far > 0 && far < this.found.reach * 3 ? far : null;
+  }
+
   /** How far in front of the page's camera the ground is that it shows at a place of its picture, -1..1. Null: the player sees the world from where the page does. */
   depth(x: number, y: number, lens: ArrayLike<number>, world: ArrayLike<number>): number | null {
     if (!this.found || this.found.angle >= this.pitch) return null;

@@ -125,14 +125,14 @@ export class LaserPointer {
         this.look(hit, x, y, now);
         this.page.up(this.under, x, y);
         this.clicks++;
-        this.pulse(pads[hand], 0.5);
+        pulse(pads[hand], 0.5);
       }
       this.on.changed();
     } else {
       if (edges[hand] || now - this.lookedAt >= LOOK_MS) {
         const before = this.control;
         this.look(hit, x, y, now);
-        if (this.control && this.control !== before) this.pulse(pads[hand], 0.15);
+        if (this.control && this.control !== before) pulse(pads[hand], 0.15);
         const lights = this.control !== before && (mode === 'settings' || hit.y < 0); // ours show at once what the ray is on
         // In a menu, moves over the scene itself would turn the game's camera.
         this.page.move((mode === 'menu' || mode === 'hud') && !this.control ? null : this.under, x, y);
@@ -198,11 +198,12 @@ export class LaserPointer {
     }
     this.at = { x: hit.x, y: hit.y };
   }
+}
 
-  private pulse(pad: Gamepad | undefined, strength: number): void {
-    const motor = (pad as unknown as { hapticActuators?: Array<{ pulse?(v: number, ms: number): Promise<unknown> }> } | undefined)?.hapticActuators?.[0];
-    try { motor?.pulse?.(strength, 15)?.catch?.(() => {}); } catch { /* no vibration */ }
-  }
+/** A short tick in the hand. */
+export function pulse(pad: Gamepad | null | undefined, strength: number): void {
+  const motor = (pad as unknown as { hapticActuators?: Array<{ pulse?(v: number, ms: number): Promise<unknown> }> } | undefined)?.hapticActuators?.[0];
+  try { motor?.pulse?.(strength, 15)?.catch?.(() => {}); } catch { /* no vibration */ }
 }
 
 function isDown(pad: Gamepad | undefined, i: number): boolean { return !!pad?.buttons[i]?.pressed; }
