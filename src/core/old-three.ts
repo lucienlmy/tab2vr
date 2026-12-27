@@ -1,10 +1,16 @@
 // three.js before r137 has another way to ask for the cameras of the eyes: `getCamera(camera)` places them by that camera and gives them back,
-// while later ones do the first in `updateCamera(camera)`. Many pages still load r128, so it is given the later way here.
+// while later ones do the first in `updateCamera(camera)`, all but r153, which is given that way here as well. Many pages still load r128, so it is given the later way here.
 import type { Texture } from 'three';
 import { baseCtor, cloneCamera, type Mesh, type PerspectiveCamera, type WebGLRenderer, type WebGLRenderTarget } from './three';
 
 type Eyes = ReturnType<WebGLRenderer['xr']['getCamera']>;
-interface OldXr { getCamera(camera?: PerspectiveCamera): Eyes; updateCamera?: (camera: PerspectiveCamera) => void }
+interface OldXr {
+  getCamera(camera?: PerspectiveCamera): Eyes;
+  updateCamera?: (camera: PerspectiveCamera) => void;
+  /** only r153 has these two */
+  updateCameraXR?: (camera: PerspectiveCamera) => PerspectiveCamera;
+  setUserCamera?: (camera: PerspectiveCamera | null) => void;
+}
 
 /** Before r123 matrices and turns had `getInverse(of)` and `inverse()` in place of `invert()`. Added to the page's classes, whose own code never looks for it. */
 export function withInvert(like: PerspectiveCamera): void {
@@ -19,6 +25,7 @@ export function withInvert(like: PerspectiveCamera): void {
 export function modernXr(renderer: WebGLRenderer, like: PerspectiveCamera): () => void {
   withInvert(like);
   const xr = renderer.xr as unknown as OldXr, { getCamera, updateCamera } = xr;
+  if (!updateCamera && xr.updateCameraXR) return r153(xr, xr.updateCameraXR, like);
   if (updateCamera || getCamera.length === 0) return () => {};
   let eyes: Eyes | null = null;
   // The oldest only tell the camera of the picture where it is in the world, and not where on its rig.
@@ -27,6 +34,38 @@ export function modernXr(renderer: WebGLRenderer, like: PerspectiveCamera): () =
   // three.js itself asks with the camera of the picture, and we without one.
   xr.getCamera = (camera) => (camera || !eyes ? (eyes = place(camera ?? cloneCamera(like))) : eyes);
   return () => { xr.getCamera = getCamera; delete xr.updateCamera; };
+}
+
+/**
+ * r153 alone gives the eyes back from `updateCameraXR(camera)`, and its `getCamera()` is empty: nothing could be drawn in VR. It also leaves the
+ * camera of the picture where it is, unless it has been told that this is the user's.
+ */
+function r153(xr: OldXr, updateCameraXR: NonNullable<OldXr['updateCameraXR']>, like: PerspectiveCamera): () => void {
+  const { getCamera } = xr, own = (k: string) => Object.prototype.hasOwnProperty.call(xr, k), had = own('updateCameraXR');
+  let eyes: Eyes | null = null;
+  const place = (camera: PerspectiveCamera): void => {
+    xr.setUserCamera?.(camera);
+    try {
+      const all = updateCameraXR.call(xr, camera) as Eyes;
+      if (all !== (camera as unknown)) eyes = all; // before VR it is the same one
+    } finally { xr.setUserCamera?.(null); }
+  };
+  xr.updateCamera = place;
+  // three.js asks here when it draws. By then others may have put a function of their own over ours.
+  const mine = xr.updateCameraXR = (camera) => { xr.updateCamera!(camera); return eyes ?? camera; };
+  const mineToo = xr.getCamera = () => {
+    if (!eyes) {
+      const camera = cloneCamera(like);
+      place(camera);
+      if (!eyes) return Object.assign(camera, { cameras: [] }) as unknown as Eyes;
+    }
+    return eyes;
+  };
+  return () => {
+    if (xr.updateCameraXR === mine) { if (had) xr.updateCameraXR = updateCameraXR; else delete xr.updateCameraXR; }
+    if (xr.getCamera === mineToo) xr.getCamera = getCamera;
+    delete xr.updateCamera;
+  };
 }
 
 /**
