@@ -1632,6 +1632,13 @@ export class Tab2VR {
     this.log.note('controls: it flies over, steeply up or round a planet, the horizon goes along');
   }
 
+  /** The horizon goes along from the first moment, or the view would turn over. It is kept, and said, only when that was no jolt. */
+  private goOver(what: ReturnType<LoopWatch['poll']>): void {
+    if (!what || this.savedControls.rolls) return;
+    this.settings.levelHorizon = what !== 'over';
+    if (what === 'loop') this.goAlong();
+  }
+
   /** The page says somewhere what its keys do, often on a screen that is not shown now. */
   private readWords(): void {
     const { controls } = this, { body } = this.win.document;
@@ -2339,7 +2346,7 @@ export class Tab2VR {
       this.placeEyes(v, frame);
       try { this.pollLaser(v.renderer.xr.getReferenceSpace(), frame); } catch (e) { this.log.error('controller pointer', e); }
       const place = v.camera && placeOf(v.camera, this.worldUp.see(v.camera, v.selector.main));
-      if (place && this.settings.levelHorizon && !this.ui.menu && this.loops.poll(place.dir, place.roll)) this.goAlong();
+      if (place && (this.settings.levelHorizon || this.loops.open) && !this.ui.menu) this.goOver(this.loops.poll(place.dir, place.roll, now()));
       // Where the hand or the head turns the page's view, a look up is the player's own.
       if (place && this.settings.levelHorizon && !this.ui.menu && this.controls?.channel && !this.controls.mouse && !this.help?.climbs && [this.rise.poll(place.pos, place.dir, now()), this.globe.poll(place.pos, place.dir, place.up, now())].some(Boolean)) this.goAlong();
       if (this.controls && place) {

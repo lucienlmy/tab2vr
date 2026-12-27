@@ -955,3 +955,19 @@ test('a button that the game shows while it goes on is pressed with the ray; a h
   await wait(200);
   expect(await got()).toEqual(['Overhead']);
 });
+
+for (const [name, ms, level] of [['a jolt throws a camera that looks steeply up over the top for a moment: the horizon stays level', 60, true], ['a camera that goes over the top and stays there: the horizon goes along', 700, false]] as const) test(name, async ({ page }) => {
+  await open(page, 'mode=shooter&behind=2');
+  const up = await page.evaluate(async (ms) => {
+    const { look } = window.__fixture as unknown as Game, t = window.__tab2vr as unknown as { rig: { world: { elements: number[] } } }, wait = (n: number) => new Promise((f) => setTimeout(f, n)), ups: number[] = [];
+    const seen = setInterval(() => ups.push(t.rig.world.elements[5]!), 5);
+    look.pitch = 1.44; await wait(500);
+    look.pitch = 1.75; await wait(ms);
+    look.pitch = 1.44; await wait(2500);
+    clearInterval(seen);
+    return { least: Math.min(...ups), last: ups.at(-1)! };
+  }, ms);
+  expect(await page.evaluate(() => window.__tab2vr.settings.levelHorizon)).toBe(level);
+  expect(await page.evaluate(() => (window.__tab2vr.report() as { log: string[] }).log.some((l) => l.includes('the horizon goes along')))).toBe(!level);
+  if (level) { expect(up.least, 'the player stands upright all the time').toBeGreaterThan(0.9); expect(up.last).toBeCloseTo(1, 2); }
+});

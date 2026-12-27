@@ -50,22 +50,42 @@ export class AloftWatch {
 const POLE = 0.85; // how much of straight up or down it looks there
 const HOP = 0.5; // radians between two frames: more is another view, not a flight
 const PAST = 0.995; // the same, for being past it: whoever looks straight up with the mouse trembles there
+const JOLT_MS = 400; // a camera that is upright again so soon was only shaken
 
-/** The page's camera has gone over the top of a loop: past straight up it hangs upside down. A cut to another view or a roll to the side is not that. */
+/**
+ * The page's camera has gone over the top of a loop: past straight up it hangs upside down. A cut to another view or a roll to the side is not
+ * that, and neither is a jolt (a landing, a blow) that throws a camera which looks steeply up over the top for a frame or two.
+ */
 export class LoopWatch {
   private dir: Vec | null = null;
   private climbs = false;
+  /** It has just gone over: when, and was that up or down. */
+  private over: { at: number; up: boolean } | null = null;
+  private last = 0;
 
-  /** `roll`: 0 upright, ±π upside down. True once it is over the top. */
-  poll(dir: Vec, roll: number): boolean {
-    const was = this.dir, upside = Math.abs(roll) > Math.PI / 2;
+  /** `roll`: 0 upright, ±π upside down. 'over' as soon as it is over the top, then 'loop' or 'jolt' once it is known which of them that was. */
+  poll(dir: Vec, roll: number, now: number): 'over' | 'loop' | 'jolt' | null {
+    const was = this.dir, upside = Math.abs(roll) > Math.PI / 2, { over } = this, away = now - this.last > JOLT_MS;
     this.dir = dir;
-    if (!was || was[0] * dir[0] + was[1] * dir[1] + was[2] * dir[2] < Math.cos(HOP)) { this.climbs = false; return false; }
-    if (!upside) { this.climbs = Math.abs(dir[1]) > POLE; return false; }
-    if (!this.climbs || Math.abs(dir[1]) > PAST) return false;
+    this.last = now;
+    if (over) {
+      // Upright again on the other side, it has gone all the way round.
+      const soon = now - over.at < JOLT_MS;
+      if (upside && soon && !away) return null;
+      this.over = null;
+      this.climbs = !upside && Math.abs(dir[1]) > POLE;
+      return away || (soon && dir[1] > 0 === over.up) ? 'jolt' : 'loop'; // nobody has looked for a while: it is not known
+    }
+    if (!was || was[0] * dir[0] + was[1] * dir[1] + was[2] * dir[2] < Math.cos(HOP)) { this.climbs = false; return null; }
+    if (!upside) { this.climbs = Math.abs(dir[1]) > POLE; return null; }
+    if (!this.climbs || Math.abs(dir[1]) > PAST) return null;
     this.climbs = false;
-    return true;
+    this.over = { at: now, up: dir[1] > 0 };
+    return 'over';
   }
+
+  /** Is it still open whether that was a loop? */
+  get open(): boolean { return !!this.over; }
 }
 
 const RISES = 0.55; // how much of straight up it looks: from about there a page has the ground out of its picture, and need not draw it
