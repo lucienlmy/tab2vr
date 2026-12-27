@@ -1,4 +1,5 @@
 // Keeps the screen in VR in step with the page's menus and HUD.
+import { Covered } from './covered';
 import { VrScreen } from './vr-screen';
 import type { Hung } from './flat-world';
 import type { Rig } from './rig';
@@ -24,6 +25,7 @@ import { UnderWorld } from './under-world';
 import type { Settings } from './settings';
 
 const UPDATE_MS = 200;
+const BETWEEN = 1000, NO_MENU = 5000; // ms: a game may move things of its page over all of its window as it is played
 const RETRY_MS = 1000; // the page had nothing yet to make our screen from
 /** ms: a page says for a tenth of a second that a shot has hit. While he shoots, a page that is quick to read is read twice as often. */
 const SHOOTS = 400, QUICK = 8;
@@ -95,6 +97,12 @@ export class UiMirror {
   private step: number | null = null;
   private spent = 0;
   private readonly pace = new ReadingPace();
+  private readonly covered: Covered;
+  /** Until then nothing that comes over the game by itself is taken for a menu; and what has just come was not over one. */
+  private calmUntil = -Infinity;
+  private overGame = false;
+  /** The last reading has found nothing new. */
+  private same = false;
   private again = false;
   /** What is on the screen: its numbers, and how a few of its parts are drawn once more. */
   private live: { numbers: LiveNumber[]; again(places: Rect[]): Generator<void, void> } | null = null;
@@ -166,6 +174,7 @@ export class UiMirror {
   ) {
     this.hints = new Hints(page);
     this.art = new PageArt(win);
+    this.covered = new Covered(win);
     this.reader = new CanvasReader(win);
     this.drawings = new PageDrawings(win, this.art, (text) => applyEdits(text, this.hints.edits(text)));
     this.canvases = new PageCanvases(win, this.reader, (c) => !!this.other?.(c));
@@ -203,10 +212,13 @@ export class UiMirror {
     this.first = true;
     this.resting = { x: this.mouse.x, y: this.mouse.y };
     this.pace.reset();
+    this.covered.reset();
+    this.calmUntil = -Infinity;
     // Reading the page is slow, so it runs between headset frames, not inside them.
     let half = false;
     this.timer = this.win.setInterval(() => {
       half = !half;
+      if (this.covers()) return;
       if (half) this.count();
       if (!half || (this.hole && this.now() - this.aim.shotAt < SHOOTS && this.cost < QUICK)) this.update();
     }, UPDATE_MS / 2);
@@ -319,7 +331,23 @@ export class UiMirror {
     }
   }
 
-  private update(): void {
+  /** Something has come over the game: the page is read at once, and in large pieces. What a reading has found before is no longer so. */
+  private covers(): boolean {
+    const now = this.now(), awaited = this.pace.hurried(now);
+    if (!this.screen || this.first || !this.enabled() || (!awaited && now < this.calmUntil) || !this.covered.changed(awaited)) return false;
+    this.calmUntil = now + BETWEEN;
+    this.overGame = this.state !== 'menu';
+    this.pace.rush(now);
+    if (this.step !== null) this.win.clearTimeout(this.step);
+    if (this.going && this.drawn) this.drawn = 'again'; // it may have been about to show that
+    this.going = this.step = this.counting = null;
+    this.again = false;
+    this.update(true);
+    return true;
+  }
+
+  private update(asked = false): void {
+    if (!asked && this.covers()) return;
     if (this.going || !this.screen) return;
     this.gate.ask();
     this.going = this.updating(this.screen);
@@ -371,6 +399,9 @@ export class UiMirror {
     if (!this.going) return;
     this.going = null;
     this.looks++;
+    if (this.same || this.state !== 'menu') this.pace.calm();
+    if (this.overGame && this.state !== 'menu') this.calmUntil = now + NO_MENU;
+    this.overGame = false;
     this.first = false;
     this.cost = this.cost ? this.cost * 0.8 + this.spent * 0.2 : this.spent;
     if (this.again) { this.again = false; this.update(); }
@@ -396,7 +427,8 @@ export class UiMirror {
 
   /** Yields after each piece of work; true: there is nothing to do yet. */
   private *updating(screen: FlatScreen): Generator<boolean | void, void> {
-    const { settings } = this, began = this.now();
+    const { settings } = this, began = this.now(), was = this.state;
+    this.same = true;
     if (!this.enabled()) { this.state = 'empty'; this.barShift = 0; this.far = []; this.live = null; this.fitter.restore(); return; }
     if (this.page.fitMenus) this.fitter.update(this.page.fitMenus);
     yield;
@@ -502,6 +534,7 @@ export class UiMirror {
     this.live = null;
     const next = visible ? sameness([width, height, view, this.size, content, message, settingsOpen, pointing]) : '';
     const same = next === this.drawn && !content.pictures?.some(unknown); // what is in a canvas can't be compared
+    this.same = same;
     this.drawn = next;
     if (!visible) return;
     screen.fit(shapeOf(this.size, { width, height }, view), content.state === 'hud' ? HUD_PIXELS : undefined);
@@ -519,7 +552,8 @@ export class UiMirror {
       const near = (places: Rect[], p: Part) => contentIn({ state: 'hud', items: places as TextItem[], boxes: [] }, { x: view.x + p.x / s, y: view.y + p.y / s, w: p.w / s, h: p.h / s }).items.length > 0;
       this.live = { numbers, again: (places) => screen.showing(key, paint, (p) => near(places, p)) };
     }
-    if (!same) yield* screen.showing(key, paint);
+    const waited = was !== this.state || this.pace.hurried(this.now());
+    if (!same) yield* screen.showing(key, paint, undefined, content.state === 'menu' || was === 'menu' ? waited ? 'once' : 'parts' : undefined);
   }
 
   /** The page's canvases over its game. One over the whole window is shown by what is on it, and what hangs at its edges is large enough to read. */

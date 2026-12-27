@@ -30,3 +30,25 @@ it('colors as the card blends them', () => {
   premultiply(data);
   expect([...data]).toEqual([200, 100, 50, 255, 40, 20, 10, 51, 0, 0, 0, 0]);
 });
+
+it('a menu comes as a whole: nothing of it is handed over until all of it is drawn, and then in one frame', () => {
+  const screen = new Screen(16), drawing = screen.showing((p) => (p.x === 3 ? '' : 'menu'), () => {}, undefined, 'once');
+  const all = [...Array(16).keys()];
+  for (let i = 0; i < 15; i++) { expect(drawing.next().done).toBe(false); expect(screen.handOver()).toEqual([]); }
+  expect(drawing.next().done).toBe(true);
+  expect(screen.handOver()).toEqual(all); // the empty part is cleared together with the others
+  expect(screen.handOver()).toEqual([]);
+});
+
+it('a moving menu is handed over a few parts a frame', () => {
+  const screen = new Screen(8);
+  for (const _ of screen.showing(() => null, () => {}, undefined, 'parts')) expect(screen.handOver()).toEqual([]);
+  expect(screen.handOver().length).toBe(UPLOADS);
+});
+
+it('a menu that was given up half drawn does not keep the next picture back', () => {
+  const screen = new Screen(4);
+  screen.showing(() => 'menu', () => {}, undefined, 'once').next();
+  screen.show(() => 'game', () => {});
+  expect(screen.handOver().length).toBe(UPLOADS);
+});

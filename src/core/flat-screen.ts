@@ -94,6 +94,7 @@ export abstract class FlatScreen<T extends Tile = Tile> {
     if (pixels.width === w * TILES && pixels.height === h * TILES) return;
     pixels.width = w * TILES;
     pixels.height = h * TILES;
+    this.gone.clear();
     this.tiles.forEach((t, i) => {
       // One pixel more on each side, or the neighbours would not blend into each other.
       t.part = { x: (i % TILES) * w - 1, y: Math.floor(i / TILES) * h - 1, w: w + 2, h: h + 2 };
@@ -110,23 +111,35 @@ export abstract class FlatScreen<T extends Tile = Tile> {
   show(key: (part: Part) => string | null, paint: (ctx: CanvasRenderingContext2D, part: Part) => void): void { for (const _ of this.showing(key, paint)); }
 
   /** `only`: the other parts, and those of which it can't be told, wait for the next time. The same in small steps, one after each part that is drawn: a few of them take longer than there is between two frames of the headset. */
-  *showing(key: (part: Part) => string | null, paint: (ctx: CanvasRenderingContext2D, part: Part) => void, only?: (part: Part) => boolean): Generator<void, void> {
+  /* `whole`: what was there stays until all of it is drawn. Then it is handed over in one frame, or a few parts a frame. */
+  *showing(key: (part: Part) => string | null, paint: (ctx: CanvasRenderingContext2D, part: Part) => void, only?: (part: Part) => boolean, whole?: 'once' | 'parts'): Generator<void, void> {
+    if (!only) this.held = !!whole; // a reading that was given up may have left it so
     for (const t of this.tiles) {
       if (only && !only(t.part)) continue;
       const k = key(t.part);
       if (only && k === null) continue;
       if (k !== null && k === t.key) continue;
       t.key = k;
-      if (k === '') { t.waiting = false; this.clear(t); continue; }
+      if (k === '') { t.waiting = false; if (!this.held) this.clear(t); else this.gone.add(t); continue; }
+      this.gone.delete(t);
       paint(t.ctx, t.part);
       this.soften(t);
       t.waiting = true;
       yield;
     }
+    if (only) return;
+    this.held = false;
+    this.once = whole === 'once';
+    for (const t of this.gone) this.clear(t);
+    this.gone.clear();
   }
+  private held = false;
+  private once = false;
+  /** Nothing is on them in the next picture, and they are still shown. */
+  private readonly gone = new Set<T>();
 
   /** Nothing is on it any more, not even for the frames that the next picture takes to be drawn part by part. */
-  wipe(): void { for (const t of this.tiles) { t.key = ''; t.waiting = false; this.clear(t); } }
+  wipe(): void { this.held = this.once = false; this.gone.clear(); for (const t of this.tiles) { t.key = ''; t.waiting = false; this.clear(t); } }
 
   /** Nothing on the pixels around the whole picture: it ends softly there, whatever buffer it is drawn to. */
   private soften({ ctx, part: { x, y, w, h } }: T): void {
@@ -142,10 +155,13 @@ export abstract class FlatScreen<T extends Tile = Tile> {
   /** The next few parts to hand over. Everyone's turn comes, even if the first ones change all the time. */
   protected next(): T[] {
     const n = this.tiles.length, out: T[] = [];
-    for (let i = 0; i < n && out.length < UPLOADS; i++) {
+    if (this.held) return out;
+    const most = this.once ? n : UPLOADS;
+    this.once = false;
+    for (let i = 0; i < n && out.length < most; i++) {
       const at = (this.turn + i) % n, t = this.tiles[at]!;
       if (t.waiting) out.push(t);
-      if (out.length === UPLOADS) this.turn = at + 1;
+      if (out.length === most) this.turn = at + 1;
     }
     for (const t of out) t.waiting = false;
     return out;

@@ -59,3 +59,15 @@ test('with nothing on our screen yet the first reading is short even at a frame 
   expect(pace.piece(14, true), 'at 72 frames a second it is no more than after a press').toBeLessThan(3);
   expect(pace.piece(50, true)).toBe(5);
 });
+
+test('what has come over the game is read in a few frames, and then the pieces are as small as before', () => {
+  const pace = new ReadingPace();
+  let now = 0, done = 0, frames = 0;
+  pace.rush(now);
+  pace.ends(now);
+  while (done < 90) { now += 28; const ms = pace.piece(now); done += ms; now += ms; frames++; pace.ends(now); }
+  expect(frames).toBeLessThan(7);
+  pace.calm();
+  expect(pace.piece(now + 28)).toBeLessThanOrEqual(6);
+  expect(pace.piece(now + 5000)).toBe(1);
+});

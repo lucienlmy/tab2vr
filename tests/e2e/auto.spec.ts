@@ -1209,3 +1209,35 @@ test('rows of a list at one side, from top to bottom, are a menu though they are
   await list(0.43, 5);
   await expect.poll(state).toBe('menu');
 });
+
+test('a pause menu over a busy game is there at once and as a whole, whatever button has opened it', async ({ page }) => {
+  const errors = await open(page, 'three=three&mode=raf');
+  await enterVr(page);
+  await expect.poll(() => page.evaluate(() => (window.__tab2vr as unknown as { ui: { looks: number } }).ui.looks)).toBeGreaterThan(2);
+  const { shown, handed, log } = await page.evaluate(async () => {
+    type Ui = { state: string; screen: { tiles: Array<{ key: string | null; waiting: boolean }> } };
+    const { ui, frameStats: stats } = window.__tab2vr as unknown as { ui: Ui; frameStats: { end(...a: unknown[]): unknown } };
+    const wait = (ms: number) => new Promise((ok) => setTimeout(ok, ms)), work = (ms: number) => { for (const t = performance.now(); performance.now() - t < ms;); };
+    const log: string[] = [];
+    let before: string[] = [], handed = 0, shown = 0, from = 0;
+    const { end } = stats;
+    stats.end = function (...a) {
+      work(25); // the game is busy in each of its frames
+      const now = ui.screen.tiles.map((t) => (t.waiting ? 'waits' : t.key ? 'there' : ''));
+      if (from && now.some((t, i) => t === 'there' && before[i] !== 'there')) { handed++; shown = performance.now() - from; log.push(`${Math.round(shown)} ${ui.state} ${now.filter((t) => t === 'there').length}`); }
+      before = now;
+      return end.apply(this, a);
+    };
+    await wait(700);
+    from = performance.now();
+    const rows = Array.from({ length: 400 }, (_, i) => `<li style="display:inline-block;width:60px"><b>${i}</b> <i>key</i></li>`).join('');
+    document.body.insertAdjacentHTML('beforeend', `<div id="pause" style="position:fixed;inset:0;z-index:1000;background:#000c;color:#fff;font-size:12px"><button style="width:300px;height:60px">Resume</button><ul>${rows}</ul></div>`);
+    await wait(5000);
+    stats.end = end;
+    return { shown, handed, log };
+  });
+  expect(shown, 'it is there').toBeGreaterThan(0);
+  expect(handed, 'frames in which a part of it has come').toBe(1);
+  expect(shown, `ms until all of it is there: ${log.join('; ')}`).toBeLessThan(1000);
+  expect(errors).toEqual([]);
+});
