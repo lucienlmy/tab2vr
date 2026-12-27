@@ -3,6 +3,7 @@
 // other eye's. What there is to turn, and how, is not guessed: now and then three.js draws the second eye itself, and the two are compared.
 // Wherever they differ in anything else, three.js goes on drawing both.
 import type { Matrix4, Vector3 } from 'three';
+import { asideOf, type Aside } from './aside';
 import { Between, firstWay, inverse, times, Way, waysFor } from './eye-numbers-of';
 import { wideLens } from './second-eye';
 import { keepSeen, sidesOf, type Sides } from './seen-by-one';
@@ -99,6 +100,8 @@ export class GlTape {
   private turn: Between | null = null;
   private lens: { camera: PerspectiveCamera; own: Matrix4 } | null = null;
   private atStart: (() => void) | null = null;
+  /** What is ours is not for the tape. */
+  private readonly ours: Aside;
   private pose: Pose | null = null;
   readonly stats = { played: 0, compared: 0, given: 0, ops: 0, why: '' };
 
@@ -109,6 +112,7 @@ export class GlTape {
 
   constructor(private readonly renderer: WebGLRenderer, private readonly say: (text: string) => void = () => {}) {
     this.gl = renderer.getContext() as Gl;
+    this.ours = asideOf(this.gl);
     this.shapes = new ShapesKept(this.gl, (name) => this.own[op(name)]!);
     NAMES.forEach((name, i) => this.wrap(name, i));
     for (const name of NEVER) this.forbid(this.gl, name);
@@ -343,6 +347,7 @@ export class GlTape {
   }
 
   private note(i: number, args: unknown[]): void {
+    if (this.ours.on) return;
     const { tape } = this;
     if (!tape || tape.bad) return;
     tape.ops.push(i); tape.at.push(tape.args.length);
@@ -359,6 +364,7 @@ export class GlTape {
   }
 
   private flip(i: number, args: unknown[]): void {
+    if (this.ours.on) return;
     if (i === ACTIVE) this.unit = (args[0] as number) - TEXTURE0;
     if (i === TEXTURE && this.tape && this.mates.has(args[1] as object)) this.tape.halves.add(args[1] as object);
     if (i === BIND_FB) {
@@ -427,6 +433,7 @@ export class GlTape {
   }
 
   private deed(i: number, args: unknown[]): void {
+    if (this.ours.on) return;
     const tape = this.tape!, { by } = this;
     if (i < DRAWS) this.by = null;
     if (i < DRAWS) { if (!this.prog?.plain) tape.draws++; if (this.atStart) tape.bad ||= 'a draw before any program'; }

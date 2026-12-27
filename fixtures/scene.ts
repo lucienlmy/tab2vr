@@ -12,6 +12,9 @@
 //                                               the picture small, smears it widely, and adds it to the buffer of the world,
 //                                               where the red at the bottom gets below zero
 //   ?hands=move                        cockpit: every other second the driver's hands move, and the page draws how fast with the camera of the car
+//   ?samples=4                         composer, normals, game, shooter: its buffer has several samples to a pixel
+//   ?wall=6                            a grey wall across the world, so many units ahead of where it begins
+//   ?mirror=off                       without the small mirror that all worlds here have
 //   ?mirror=looks                      hdr: its player looks up, and the camera of the reflection down as steeply: it asks the player's where it looks
 //   ?bend=<n>                          cockpit: bends its finished picture like a lens
 //   ?reversed                          any: the depth buffer the other way round, as games with far views ask for
@@ -129,6 +132,7 @@ const red = box(0xff0000, 0, 1.6, 1.8);
 const spinner = box(0x00ff00, -1.5, 1.6, 0);
 // Yellow is behind the player: visible only after turning the head.
 box(0xffff00, 0, 1.6, 4.5);
+if (params.has('wall')) box(0x808080, 0, 1.6, -Number(params.get('wall'))).scale.set(60, 40, 1);
 if (params.has('cap')) box(0x0000ff, 0, 2.1, 1.8);
 // The portrait for a button: red with a blue hat, drawn in the upper left corner of the page's canvas before the world, and copied from there.
 const face: { scene: THREE.Scene; camera: THREE.PerspectiveCamera; copy: CanvasRenderingContext2D; drawn?: (() => void) | undefined } | null = params.has('face') ? { scene: new THREE.Scene(), camera: new THREE.PerspectiveCamera(40, 1, 0.1, 10), copy: Object.assign(document.createElement('canvas'), { id: 'face', width: 200, height: 200 }).getContext('2d')! } : null;
@@ -164,7 +168,7 @@ if (params.has('lod')) {
 }
 const mirror = new Reflector(new THREE.PlaneGeometry(3, 1), { textureWidth: 128, textureHeight: 128 });
 mirror.position.set(0, 0.6, -1);
-scene.add(mirror);
+if (params.get('mirror') !== 'off') scene.add(mirror);
 
 // A flat overlay drawn over the finished picture.
 if (new URLSearchParams(location.search).get('asks') === 'eye') {
@@ -254,7 +258,7 @@ if (layer) handScene.onBeforeRender = (_r, _s, _c, target) => { (window as unkno
 if (layer) layer.pane.material = new THREE.MeshBasicMaterial({ map: layer.buffer.texture, transparent: true, depthTest: false, depthWrite: false });
 if (over || layer) held.position.set(0.1, -0.08, -0.6);
 if (mode === 'composer' || mode === 'normals' || mode === 'game' || shooter) {
-  composer = params.has('mask') ? new EffectComposer(renderer, new THREE.WebGLRenderTarget(innerWidth, innerHeight, { stencilBuffer: true, type: THREE.HalfFloatType })) : new EffectComposer(renderer);
+  composer = params.has('mask') ? new EffectComposer(renderer, new THREE.WebGLRenderTarget(innerWidth, innerHeight, { stencilBuffer: true, type: THREE.HalfFloatType })) : params.has('samples') ? new EffectComposer(renderer, Object.assign(new THREE.WebGLRenderTarget(innerWidth, innerHeight, { samples: Number(params.get('samples')), type: THREE.HalfFloatType }), { storeMultisampledDepthBuffer: false })) : new EffectComposer(renderer);
   const world = new RenderPass(scene, camera);
   if (turns) { const { render } = world; world.render = function (...a) { turned(() => render.apply(this, a)); }; }
   composer.addPass(world);

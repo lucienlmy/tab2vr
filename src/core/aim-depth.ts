@@ -1,5 +1,6 @@
 // How far away is what the page aims at? The crosshair has to be there, or each eye sees it over something else. The page has just drawn its
 // world for an eye, so the answer is in that picture's depth: a small part of it is copied, and the card walks along the page's line of fire.
+import { aside } from './aside';
 import { ownDepth } from './reversed-depth';
 import type { PerspectiveCamera, WebGLRenderer, WebGLRenderTarget } from './three';
 import type { V3 } from './orbit';
@@ -156,7 +157,7 @@ export class AimDepth {
     const own = Object.getOwnPropertyDescriptor(gl, 'invalidateFramebuffer'), native = gl.invalidateFramebuffer;
     const grab = (many: boolean) => { if (!this.copied) this.copy(target, camera, origin, dir, about ? [about, about] : [FAR, from * 2], many); };
     const many = target.samples > 0 && !target.depthTexture; // else three.js keeps the depth itself
-    gl.invalidateFramebuffer = (...args) => { try { if (many && r.getRenderTarget() === target) grab(true); } catch { this.failed = true; } native.apply(gl, args); };
+    gl.invalidateFramebuffer = (...args) => { try { if (many && r.getRenderTarget() === target) aside(gl, () => grab(true)); } catch { this.failed = true; } native.apply(gl, args); };
     try { draw(); } finally { if (own) Object.defineProperty(gl, 'invalidateFramebuffer', own); else delete (gl as Partial<WebGL2RenderingContext>).invalidateFramebuffer; }
     try {
       const before = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;

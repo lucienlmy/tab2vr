@@ -2,6 +2,7 @@
 // only by how far things have moved aside: so the first one is moved, each point by as much as its depth says. What only the second eye sees is
 // filled with what is beside it: a few pixels, behind the edges of near things.
 import { kindOf, remember } from './aim-depth';
+import { aside } from './aside';
 import type { Pose } from './mirror';
 import { ownDepth } from './reversed-depth';
 import type { WebGLRenderer, WebGLRenderTarget } from './three';
@@ -62,7 +63,7 @@ export class MirrorShift {
     }
     // Smoothed pictures are merged at the end, and their depth is thrown away then: that is the last moment to look at it.
     const own = Object.getOwnPropertyDescriptor(gl, 'invalidateFramebuffer'), native = gl.invalidateFramebuffer;
-    gl.invalidateFramebuffer = (...args) => { if (this.renderer.getRenderTarget() === target) this.try(() => this.copy(target)); native.apply(gl, args); };
+    gl.invalidateFramebuffer = (...args) => { if (this.renderer.getRenderTarget() === target) this.try(() => aside(gl, () => this.copy(target))); native.apply(gl, args); };
     try { draw(); } finally { if (own) Object.defineProperty(gl, 'invalidateFramebuffer', own); else delete (gl as Partial<WebGL2RenderingContext>).invalidateFramebuffer; }
   }
 

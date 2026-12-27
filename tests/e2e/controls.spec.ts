@@ -172,6 +172,58 @@ for (const picture of ['full', 'simple'] as const) test(`a shooter seen from beh
   await right(0, 0);
 });
 
+// three.js tells the card to forget the depth of a smoothed picture: r134 to r139 always, later ones in the browser of a standalone headset.
+// Here the card does so at once, so that nobody gets away with looking too late.
+for (const browser of ['computer', 'headset'] as const) test(`a shooter seen from behind with smooth edges, the browser of a ${browser}: how far away the target is, is known while the second eye is only said again`, async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.addInitScript((headset) => {
+    const { userAgent } = navigator;
+    if (headset) for (const o of [Navigator.prototype, navigator]) Object.defineProperty(o, 'userAgent', { get: () => userAgent + ' OculusBrowser/40.0', configurable: true });
+    const gl = WebGL2RenderingContext.prototype, { invalidateFramebuffer: forget } = gl;
+    gl.invalidateFramebuffer = function (this: WebGL2RenderingContext, target, what) {
+      if (target === this.READ_FRAMEBUFFER && Array.from(what).includes(this.DEPTH_ATTACHMENT)) {
+        const to = this.getParameter(this.DRAW_FRAMEBUFFER_BINDING) as WebGLFramebuffer | null, cut = this.isEnabled(this.SCISSOR_TEST), mask = this.getParameter(this.DEPTH_WRITEMASK) as boolean;
+        gl.bindFramebuffer.call(this, this.DRAW_FRAMEBUFFER, this.getParameter(this.READ_FRAMEBUFFER_BINDING) as WebGLFramebuffer | null);
+        gl.disable.call(this, this.SCISSOR_TEST); gl.depthMask.call(this, true);
+        gl.clearBufferfv.call(this, this.DEPTH, 0, [1]);
+        gl.depthMask.call(this, mask); if (cut) gl.enable.call(this, this.SCISSOR_TEST);
+        gl.bindFramebuffer.call(this, this.DRAW_FRAMEBUFFER, to);
+        const w = window as unknown as { __forgot?: number }; w.__forgot = (w.__forgot ?? 0) + 1;
+      }
+      forget.call(this, target, what);
+    };
+  }, browser === 'headset');
+  await open(page, 'mode=shooter&pad=off&behind=2&mirror=off&samples=4&wall=6');
+  await page.evaluate(() => void document.querySelector<HTMLElement>('canvas[data-engine]')!.requestPointerLock());
+  await expect.poll(() => report(page).then((r) => r.controls.person)).toBe('third');
+  await page.evaluate(() => window.__xrDevice.controllers.right!.quaternion.set(0, 0, 0, 1)); // at the wall
+  type Watch = (target: { samples: number }, camera: object, from: number[], dir: number[], past: number, draw: () => void, about?: number | null) => void;
+  interface Depth { raw: number | null; frame: number; watch: Watch }
+  interface Tab { aimDepth: Depth; eyeFrames: { isSecond: boolean }; tape: { stats: { played: number; compared: number; given: number; why: string }; dispose(): void } | null; frameStats: { frames: number } }
+  await expect.poll(() => page.evaluate(() => (window.__tab2vr as unknown as Tab).tape!.stats.played), { timeout: 15_000 }).toBeGreaterThan(20);
+  /** It looks as often as it can. */
+  const seen = () => page.evaluate(async () => {
+    const t = window.__tab2vr as unknown as Tab, { aimDepth: depth } = t, { watch } = depth, w = window as unknown as { __forgot?: number }, far = new Set<number>(), samples = new Set<number>();
+    let second = 0;
+    depth.watch = function (...a) { this.frame = 2; samples.add(a[0].samples); if (t.eyeFrames.isSecond) second++; watch.apply(this, a); };
+    const wait = async (frames: number, each = () => {}) => { const end = t.frameStats.frames + frames; while (t.frameStats.frames < end) { each(); await new Promise((r) => setTimeout(r, 5)); } };
+    await wait(10); // the looks from before
+    const from = t.frameStats.frames, was = { ...t.tape?.stats }, forgot = w.__forgot ?? 0;
+    await wait(60, () => { far.add(Math.round((depth.raw ?? 0) * 10) / 10); });
+    const now = t.tape?.stats;
+    delete (depth as Partial<Depth>).watch;
+    return { far: [...far], samples: [...samples], second, frames: t.frameStats.frames - from, forgot: (w.__forgot ?? 0) - forgot, ...(now && { played: now.played - was.played!, compared: now.compared - was.compared!, given: now.given - was.given!, why: now.why }) };
+  });
+  const said = await seen();
+  await page.evaluate(() => { const t = window.__tab2vr as unknown as Tab; t.tape!.dispose(); t.tape = null; });
+  const drawn = await seen();
+  expect(said.samples).toEqual([4]);
+  if (browser === 'headset') expect(said.forgot, 'the card forgets').toBeGreaterThan(50); else expect(said.forgot).toBe(0);
+  expect(drawn.far, 'the wall').toEqual([expect.closeTo(7.8, 0)]);
+  expect(said.far, 'the same as when three.js draws both eyes').toEqual(drawn.far);
+  expect(said.played, 'a look at the depth does not send the second eye back to three.js').toBeGreaterThanOrEqual(said.frames - 3);
+});
+
 test('a shooter that keeps the player in its camera: nobody slides, and it walks where the hand aims', async ({ page }) => {
   await open(page, 'mode=shooter&pad=off&drive=steps');
   await expect.poll(() => channel(page)).toBe('keys');
