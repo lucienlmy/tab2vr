@@ -1,5 +1,5 @@
-import { expect, it } from 'vitest';
-import { gaugeIn } from '../../src/core/gauges';
+import { describe, expect, it } from 'vitest';
+import { fadesIn, gaugeIn } from '../../src/core/gauges';
 
 const of = (backgroundImage: string, w = 200, h = 10, maskImage = 'none', backgroundSize = 'auto') => gaugeIn({ backgroundImage, backgroundSize, maskImage }, w, h);
 const at = (g: ReturnType<typeof of>) => g?.stops.map((s) => Math.round(s.at * 1000) / 1000);
@@ -27,4 +27,26 @@ it('what has no hard edge, or is a pattern, is no gauge', () => {
   for (const image of ['none', 'url("a.webp")', 'linear-gradient(90deg, rgb(20, 110, 80), rgb(40, 170, 120))', 'linear-gradient(rgb(0, 0, 0) 30%, rgba(0, 0, 0, 0) 80%)', 'radial-gradient(rgba(0, 0, 0, 0) 40%, rgb(0, 0, 0) 40%)',
     'repeating-linear-gradient(120deg, rgb(15, 60, 92) 0px, rgb(15, 60, 92) 4px, rgb(127, 209, 232) 4px, rgb(127, 209, 232) 6px)', 'linear-gradient(90deg, rgb(1, 1, 1) 50%, rgb(1, 1, 1) 50%)']) expect(of(image), image).toBeNull();
   expect(of('linear-gradient(rgba(255, 255, 255, 0.1) 1px, rgba(0, 0, 0, 0) 1px)', 200, 200, 'none', '40px 40px'), 'a grid').toBeNull();
+});
+
+describe('colours that go over into each other', () => {
+  const fades = (backgroundImage: string, w = 200, h = 100, backgroundSize = 'auto') => fadesIn({ backgroundImage, backgroundSize }, w, h);
+  it('one after the other, the lowest first', () => {
+    const all = fades('radial-gradient(circle at 50% 0%, rgba(255, 255, 255, 0.4), rgba(0, 0, 0, 0) 50px), linear-gradient(to right, rgb(1, 2, 3), rgb(9, 8, 7) 80%)')!;
+    expect(all.map((g) => g.turn)).toEqual([90, 0]);
+    expect(all[0]!.stops.map((s) => s.at)).toEqual([0, 0.8]);
+    expect(all[1]).toMatchObject({ middle: [0.5, 0] });
+    expect(all[1]!.spot![0] * 200, 'to the farthest corner').toBeCloseTo(Math.hypot(100, 100));
+    expect(all[1]!.stops[1]!.color, 'nothing, in the colour that fades').toMatch(/^rgba\(255, ?255, ?255, ?0\)$/);
+  });
+  it('to a corner, and in another space of colours', () => {
+    expect(fades('linear-gradient(to top right, rgb(1, 2, 3), rgb(9, 8, 7))', 100, 100)![0]!.turn).toBeCloseTo(45);
+    expect(fades('linear-gradient(to bottom left, rgb(1, 2, 3), rgb(9, 8, 7))', 200, 100)![0]!.turn).toBeCloseTo(206.57, 1);
+    expect(fades('linear-gradient(135deg in oklab, rgb(1, 2, 3), rgb(9, 8, 7))')![0]!.turn).toBe(135);
+    expect(fades('radial-gradient(30% 50% at 25% 50%, rgb(1, 2, 3), rgb(9, 8, 7))')![0]).toMatchObject({ middle: [0.25, 0.5], spot: [0.3, 0.5] });
+  });
+  it('what is a pattern, a picture or one colour is left as it was', () => {
+    for (const image of ['none', 'url("a.png")', 'linear-gradient(rgb(1, 2, 3), rgb(1, 2, 3))', 'repeating-linear-gradient(rgb(1, 2, 3), rgb(9, 8, 7) 4px)', 'linear-gradient(rgb(1, 2, 3), rgb(9, 8, 7)), url("a.png")']) expect(fades(image), image).toBeNull();
+    expect(fades('linear-gradient(rgb(1, 2, 3), rgb(9, 8, 7))', 200, 100, '4px 4px'), 'a grid').toBeNull();
+  });
 });

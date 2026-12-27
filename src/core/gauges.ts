@@ -2,6 +2,7 @@
 // that stands is what the gauge says. One colour for all of it would be the same for a full tank and an empty one.
 import { alphaOf } from './page-ui';
 import { layersOf } from './page-art';
+import { plainColors } from './plain-colors';
 import { withAlpha } from './page-drawings';
 
 /** `x`, `y`, `w`, `h`: px, its box, from the corner of the plate. */
@@ -13,7 +14,12 @@ export interface Gauge {
   stops: Array<{ at: number; color: string }>;
   /** ring: px, free around the middle */
   hole?: number;
+  /** a light spot instead: how far it goes from its middle, 0–1 of the box, across and down */
+  spot?: [number, number];
 }
+
+/** Colours that go over into each other all over a box, the lowest first. `under`: the colour behind them. */
+export interface Fade { under?: string; layers: Gauge[] }
 
 const MOST_STOPS = 16; // more is a pattern
 const TURNS: Record<string, number> = { deg: 1, turn: 360, rad: 180 / Math.PI, grad: 0.9 };
@@ -99,6 +105,77 @@ function holeIn(mask: string | undefined, w: number, h: number): number {
   return seen < 1 ? 0 : Math.max(0, parts[seen] && wordsOf(parts[seen]!).length > 1 ? stops[seen]!.at : far);
 }
 
+const ALL_OVER = /^(?:auto|cover|100%)(?: (?:auto|100%))?$/;
+
+/** The gradients of these styles in a box of `w` by `h` px, the lowest first. Null: there are none, or something among them that can't be painted like that. */
+export function fadesIn(cs: Pick<CSSStyleDeclaration, 'backgroundImage' | 'backgroundSize'> & { backgroundBlendMode?: string }, w: number, h: number): Array<Omit<Gauge, 'x' | 'y'>> | null {
+  const image = cs.backgroundImage;
+  if (!image || !image.includes('gradient(') || !(w > 0 && h > 0) || /[^,\s]/.test((cs.backgroundBlendMode ?? '').replace(/normal/g, ''))) return null;
+  if (!layersOf(cs.backgroundSize || 'auto').every((size) => ALL_OVER.test(size))) return null;
+  const out: Array<Omit<Gauge, 'x' | 'y'>> = [];
+  for (const layer of layersOf(plainColors(image))) {
+    const kind = /^(linear|radial|conic)-gradient\(/.exec(layer)?.[1], one = kind && fadeIn(kind, layersOf(layer.slice(layer.indexOf('(') + 1, -1)), w, h);
+    if (!one) return null;
+    out.unshift(one);
+  }
+  return out.some(({ stops }) => stops.some((s) => s.color !== stops[0]!.color)) ? out : null;
+}
+
+function fadeIn(kind: string, parts: string[], w: number, h: number): Omit<Gauge, 'x' | 'y'> | null {
+  const head = parts[0]!.replace(/\s*\bin [a-z][\w-]*(?: (?:shorter|longer|increasing|decreasing) hue)?/, '').trim();
+  if (head !== parts[0]) { if (head) parts[0] = head; else parts.shift(); }
+  let turn = kind === 'linear' ? 180 : 0, middle: [number, number] | undefined, spot: [number, number] | undefined;
+  if (kind === 'linear') {
+    const corner = /^to (?:(top|bottom) (left|right)|(left|right) (top|bottom))$/.exec(head), side = /^to (\w+)$/.exec(head)?.[1];
+    if (corner) { // the middle colour goes through the two other corners
+      const down = (corner[1] ?? corner[4]) === 'bottom', left = (corner[2] ?? corner[3]) === 'left', lean = (Math.atan2(h, w) * 180) / Math.PI;
+      turn = down ? (left ? 180 + lean : 180 - lean) : left ? 360 - lean : lean;
+    } else if (side) turn = SIDES[side] ?? NaN;
+    else if (/^-?[\d.]+(?:deg|turn|rad|grad)$/.test(head)) turn = (turnIn(head) ?? NaN) * 360;
+    if (Number.isNaN(turn)) return null;
+    if (corner || side || turnIn(head) !== null) parts.shift();
+  } else {
+    const shape = /^(?:rgb|#|transparent)/.test(head) ? '' : head, at = /(?:^|\s)at (\S+|calc\(.*?\)) (\S+|calc\(.*?\))$/.exec(shape);
+    if (shape) parts.shift();
+    const [x, y] = at ? [lengthIn(at[1]!, w), lengthIn(at[2]!, h)] : [w / 2, h / 2], rest = shape.replace(/(?:^|\s)at .*$/, '').trim();
+    if (x === null || y === null) return null;
+    middle = [x / w, y / h];
+    if (kind === 'conic') {
+      const from = rest ? turnIn(/^from (\S+)$/.exec(rest)?.[1] ?? '-') : 0;
+      if (from === null) return null;
+      turn = from * 360;
+    } else {
+      const far = reachOf(rest, x, y, w, h);
+      if (!far || !(far[0] > 0 && far[1] > 0)) return null;
+      spot = [far[0] / w, far[1] / h];
+    }
+  }
+  const rad = (turn * Math.PI) / 180, long = spot ? spot[0] * w : Math.abs(w * Math.sin(rad)) + Math.abs(h * Math.cos(rad));
+  const stops = stopsIn(parts, kind === 'conic' ? turnIn : (text) => { const n = lengthIn(text, long); return n === null ? null : n / long; });
+  return stops && { w, h, turn, ...(middle && { middle }), ...(spot && { spot }), stops: thinOut(stops) };
+}
+
+/** How far a radial gradient goes from its middle, px across and down. */
+function reachOf(shape: string, x: number, y: number, w: number, h: number): [number, number] | null {
+  const round = /\bcircle\b/.test(shape), rest = shape.replace(/\b(?:circle|ellipse)\b/, '').trim(), near = rest.startsWith('closest');
+  if (rest && !/^(?:closest|farthest)-(?:side|corner)$/.test(rest)) {
+    const [a, b, more] = wordsOf(rest), across = a ? lengthIn(a, w) : null, down = b ? lengthIn(b, h) : across;
+    return across === null || down === null || more ? null : [across, down];
+  }
+  const pick = near ? Math.min : Math.max, dx = pick(Math.abs(x), Math.abs(w - x)), dy = pick(Math.abs(y), Math.abs(h - y));
+  if (rest.endsWith('side')) return round ? [pick(dx, dy), pick(dx, dy)] : [dx, dy];
+  return round ? [Math.hypot(dx, dy), Math.hypot(dx, dy)] : [dx * Math.SQRT2, dy * Math.SQRT2]; // to a corner, as pages have it when they say nothing
+}
+
+/** A page's colour fades to nothing as itself, a canvas takes it through black on the way: "nothing" gets the colour of its neighbour. */
+function thinOut(stops: Gauge['stops']): Gauge['stops'] {
+  return stops.flatMap((s, i) => {
+    if (alphaOf(s.color) > 0) return [s];
+    const near = [stops[i - 1], stops[i + 1]].filter((o) => o && alphaOf(o.color) > 0).map((o) => ({ at: s.at, color: `rgba(${(/\(([^)]+)/.exec(o!.color)?.[1] ?? '0,0,0').split(/[\s,/]+/).slice(0, 3).join(', ')}, 0)` }));
+    return near.length ? near : [s];
+  });
+}
+
 /** Its colours as they are seen through what is only partly there. */
 export const thinned = (g: Omit<Gauge, 'x' | 'y'>, opacity: number): Omit<Gauge, 'x' | 'y'> =>
   opacity >= 0.95 ? g : { ...g, stops: g.stops.map((s) => ({ ...s, color: withAlpha(s.color, opacity) })) };
@@ -108,6 +185,19 @@ export function paintGauge(ctx: CanvasRenderingContext2D, g: Gauge, x: number, y
   const left = (x + g.x) * s, top = (y + g.y) * s, w = g.w * s, h = g.h * s, rad = (g.turn * Math.PI) / 180;
   let fill: CanvasGradient, [cx, cy] = [left + w / 2, top + h / 2];
   let stops = g.stops;
+  if (g.spot) {
+    const [rx, ry] = [g.spot[0] * w, g.spot[1] * h], last = Math.max(1, stops.at(-1)!.at);
+    fill = ctx.createRadialGradient(0, 0, 0, 0, 0, last);
+    for (const { at, color } of stops) fill.addColorStop(Math.max(0, Math.min(1, at / last)), color);
+    ctx.save();
+    ctx.clip();
+    ctx.translate(left + w * g.middle![0], top + h * g.middle![1]);
+    ctx.scale(rx, ry);
+    ctx.fillStyle = fill;
+    ctx.fillRect(-g.middle![0] * w / rx, -g.middle![1] * h / ry, w / rx, h / ry);
+    ctx.restore();
+    return;
+  }
   if (g.middle) {
     [cx, cy] = [left + w * g.middle[0], top + h * g.middle[1]];
     fill = ctx.createConicGradient(rad - Math.PI / 2, cx, cy);

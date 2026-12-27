@@ -7,7 +7,7 @@ import { PageWalk } from './page-walk';
 import { denseSide, fillsOf, gradientColor, hasCut, inLetters, shownPart, solidOf, type Art, type Cut, type PageArt } from './page-art';
 import { plainColors } from './plain-colors';
 import { paintDrawings, withAlpha, type Drawing } from './page-drawings';
-import { gaugeIn, paintGauge, thinned, type Gauge } from './gauges';
+import { fadesIn, gaugeIn, paintGauge, thinned, type Fade, type Gauge } from './gauges';
 import { usedOf } from './hud-extent';
 import { movedLabel } from './far-marks';
 import { overlap } from './hud-pieces';
@@ -50,6 +50,8 @@ export interface Box extends Rect {
   cut?: Cut;
   /** plate, button: what it says with a gradient, over `under`; `color` is what that comes to on the whole */
   gauge?: Gauge & { under?: string };
+  /** wide, plate, button: its colours, where they go over into each other; `color` is their average */
+  fade?: Fade;
   /** what lies over a part of it and lets nothing through */
   without?: Rect[];
   /** checkbox: 0 / 1; slider and bar: 0…1 */
@@ -324,11 +326,11 @@ export function* readingPageUi(win: Window & typeof globalThis, cover?: string, 
       if (!game || el.contains(game) || !isWhole(cs, smears) || !isAbove(win, el, game)) return;
       const lay = (more: Partial<Box>, thick: number) => wide.push([el, { ...box, ...more, thick: thick * opacity }, box]);
       if (smears) lay({ color: withAlpha(GLASS, FROST * opacity) }, FROST);
-      if (color || edge) lay({ ...(color && { color: withAlpha(color, opacity) }), ...(edge && { edge: withAlpha(edge, opacity) }) }, color ? alphaOf(color) : 0);
+      if (color || edge) lay({ ...(color && { color: withAlpha(color, opacity) }), ...(edge && { edge: withAlpha(edge, opacity) }), ...(color && !filling && fadeOf(cs, b, Math.round(l), Math.round(t), opacity)) }, color ? alphaOf(color) : 0);
       return;
     }
     const seen = (c: string) => (opacity < 0.95 ? withAlpha(c, Math.round(opacity * 10) / 10) : c);
-    out.boxes.push({ x: Math.round(l), y: Math.round(t), w: Math.max(1, Math.round(r - l)), h: Math.max(1, Math.round(d - t)), kind: 'plate', own: false, round: roundOf(cs, el, b), ...(color && { color: seen(color) }), ...(edge && { edge: seen(edge) }), ...(!filling && gaugeOf(cs, b, l, t, opacity)) });
+    out.boxes.push({ x: Math.round(l), y: Math.round(t), w: Math.max(1, Math.round(r - l)), h: Math.max(1, Math.round(d - t)), kind: 'plate', own: false, round: roundOf(cs, el, b), ...(color && { color: seen(color) }), ...(edge && { edge: seen(edge) }), ...(!filling && (gaugeOf(cs, b, l, t, opacity) ?? fadeOf(cs, b, l, t, opacity))) });
     if (hides) panels.push({ el, box: out.boxes.at(-1)!, dark });
   };
 
@@ -336,6 +338,12 @@ export function* readingPageUi(win: Window & typeof globalThis, cover?: string, 
   const gaugeOf = (cs: CSSStyleDeclaration, r: DOMRect, x: number, y: number, opacity: number): Pick<Box, 'gauge'> | null => {
     const found = inLetters(cs) ? null : gaugeIn(cs, r.width, r.height), under = found && alphaOf(cs.backgroundColor) > 0.1 ? withAlpha(cs.backgroundColor, opacity) : undefined;
     return found && { gauge: { ...thinned(found, opacity), x: Math.round(r.left - x), y: Math.round(r.top - y), ...(under && { under }) } };
+  };
+
+  const fadeOf = (cs: CSSStyleDeclaration, r: DOMRect, x: number, y: number, opacity: number): Pick<Box, 'fade'> | null => {
+    if (inLetters(cs) || !cs.backgroundImage.includes('gradient(')) return null;
+    const found = fadesIn(cs, r.width, r.height), under = found && alphaOf(cs.backgroundColor) > 0 ? withAlpha(cs.backgroundColor, opacity) : undefined;
+    return found && { fade: { ...(under && { under }), layers: found.map((g) => ({ ...thinned(g, opacity), x: Math.round(r.left - x), y: Math.round(r.top - y) })) } };
   };
 
   const readElement = (el: Element, own: boolean) => {
@@ -364,7 +372,8 @@ export function* readingPageUi(win: Window & typeof globalThis, cover?: string, 
     if (selected && r.width * r.height < width * height * 0.5 && tag !== 'canvas') box('selected', !own && isMark(el, win) ? { mark: true } : {});
     if (button && !plate) {
       const color = coloured ? colorOf(cs) ?? backOf(el, win) : cs.backgroundColor; // of a gradient, its average
-      if (color && alphaOf(color) > 0.1 && cutOf(cs.clipPath, r.width, r.height) >= MOST && !(art && hasCut(cs))) box('button', { color, round: roundOf(cs, el, r), ...(coloured && !own && gaugeOf(cs, r, r.left, r.top, 1)) });
+      const filled = !!color && alphaOf(color) > 0.1, line = coloured && !own && parseFloat(cs.borderTopWidth) && parseFloat(cs.borderBottomWidth) && cs.borderTopStyle !== 'none' && alphaOf(cs.borderTopColor) > 0.1 && r.width * r.height <= width * height * 0.35;
+      if ((filled || line) && cutOf(cs.clipPath, r.width, r.height) >= MOST && !(art && hasCut(cs))) box('button', { ...(filled && { color }), ...(line && { edge: cs.borderTopColor }), round: roundOf(cs, el, r), ...(filled && coloured && !own && (gaugeOf(cs, r, r.left, r.top, 1) ?? fadeOf(cs, r, r.left, r.top, 1))) });
     }
     if (input) {
       if (input.type === 'checkbox' || input.type === 'radio') box('check', { value: +input.checked });
@@ -1256,9 +1265,10 @@ export function drawPageUi(
     if (w <= 0 || h <= 0) return;
     ctx.beginPath(); ctx.rect(all.x * s, all.y * s, all.w * s, all.h * s); ctx.rect(x * s, y * s, w * s, h * s); ctx.clip('evenodd');
   };
-  const fillBox = ({ x, y, color, gauge }: Box) => { // the shape that is there now
-    const plain = gauge ? gauge.under : color;
+  const fillBox = ({ x, y, color, gauge, fade }: Box) => { // the shape that is there now
+    const plain = gauge ? gauge.under : fade ? fade.under : color;
     if (plain) { ctx.fillStyle = plain; ctx.fill(); }
+    for (const g of fade?.layers ?? []) paintGauge(ctx, g, x, y, s);
     if (gauge) paintGauge(ctx, gauge, x, y, s);
   };
   const uncovered = (b: Box, draw: () => void) => {
@@ -1289,8 +1299,11 @@ export function drawPageUi(
   };
   const inside = (i: Rect, b: Rect) => i.x >= b.x - 2 && i.y >= b.y - 2 && i.x + i.w <= b.x + b.w + 2 && i.y + i.h <= b.y + b.h + 2;
   const buttons = content.boxes.filter((b) => b.kind === 'button'), onButton = (d: Rect) => buttons.some((b) => inside(d, b)); // its icon: the colour of the button goes behind it
+  const frames = buttons.filter((b) => b.edge && !b.color); // only an edge: what makes its words readable fills it
   const lighter = new Map<Rect, string>();
   const plates = content.boxes.filter((b) => b.kind === 'plate' && !b.cut), grounds = content.pictures?.filter((p) => p.ground && !p.behind && !onButton(p)) ?? [], front = content.pictures?.filter((p) => !p.behind && !grounds.includes(p));
+  /** On something of the page that is dense enough to read on. */
+  const stands = (i: Rect) => !!content.drawings?.some((d) => d.solid?.some((b) => inside(i, b))) || plates.some((b) => alphaOf(b.color ?? 'transparent') > 0.6 && inside(i, b)) || !!content.wide?.some((b) => b.thick > 0.6 && inside(i, b));
   toPicture();
   ctx.globalAlpha = 1;
   ctx.clearRect(0, 0, width, height);
@@ -1306,11 +1319,10 @@ export function drawPageUi(
       fillBox(b);
       if (b.edge) { ctx.strokeStyle = b.edge; ctx.lineWidth = 2 * s; ctx.stroke(); }
     });
-    const onPlate = (i: Rect) => content.drawings?.some((d) => d.solid?.some((b) => inside(i, b))) || plates.some((b) => alphaOf(b.color ?? 'transparent') > 0.6 && inside(i, b)) || content.wide?.some((b) => b.thick > 0.6 && inside(i, b));
     // A backing behind each text, like subtitles. One big backing would turn a HUD in the corners into a grey window.
     const texts = [...content.boxes.filter((b) => b.kind === 'text'), ...content.items.filter((t) => !t.backed)], backed = new Set<Rect>();
     const backing = (i: Box | TextItem) => {
-      if (backed.has(i) || onPlate(i)) return;
+      if (backed.has(i) || stands(i) || frames.some((b) => inside(i, b))) return;
       backed.add(i);
       const grey = quiet(i.color ?? '');
       if (grey) for (const t of 'text' in i ? [i] : content.items) if (t === i || (t.backed && inside(t, i))) lighter.set(t, grey);
@@ -1330,7 +1342,7 @@ export function drawPageUi(
     paint(front?.filter((p) => !p.src && !p.face));
     if (content.drawings) paintDrawings(ctx, content.drawings.filter((d) => !onButton(d)), s);
     for (const p of content.pictures ?? []) { // a dark icon of a light tab can't be seen against a night
-      if (!p.ink || p.clip || !isDark(p.ink) || onPlate(p)) continue;
+      if (!p.ink || p.clip || !isDark(p.ink) || stands(p)) continue;
       ctx.fillStyle = LIGHT;
       shape(p.x * s - pad / 2, p.y * s - pad / 2, p.w * s + pad, p.h * s + pad, 12);
       ctx.fill();
@@ -1342,7 +1354,16 @@ export function drawPageUi(
   for (const b of content.boxes.filter((o) => o.kind !== 'plate' && o.kind !== 'text').sort((a, c) => order.indexOf(a.kind) - order.indexOf(c.kind))) uncovered(b, () => {
     const [x, y, w, h] = [b.x * s, b.y * s, b.w * s, b.h * s];
     const value = Math.max(0, Math.min(1, b.value ?? 0));
-    if (b.kind === 'button') { shape(x, y, w, h, Math.max(8, Math.min((b.round ?? 0) * s, h / 2))); fillBox({ ...b, color: b.color ?? '#444' }); }
+    if (b.kind === 'button') { shape(x, y, w, h, Math.max(8, Math.min((b.round ?? 0) * s, h / 2)));
+      if (!frames.includes(b)) fillBox({ ...b, color: b.color ?? '#444' });
+      else if (backdrop !== 'solid' && !stands(b)) {
+        const words = content.items.filter((t) => inside(t, b)), first = words[0]?.color ?? '', grey = quiet(first);
+        if (grey) for (const t of words) lighter.set(t, grey);
+        ctx.fillStyle = !grey && isDark(first) ? LIGHT : 'rgba(0,0,0,0.55)';
+        ctx.fill();
+      }
+      if (b.edge) { ctx.strokeStyle = b.edge; ctx.lineWidth = 2 * s; ctx.stroke(); }
+    }
     else if (b.kind === 'bar') {
       const t = Math.max(h, 6 * s), top = y + (h - t) / 2;
       ctx.fillStyle = 'rgba(0,0,0,0.55)'; shape(x - 2 * s, top - 2 * s, w + 4 * s, t + 4 * s, t / 2); ctx.fill();
