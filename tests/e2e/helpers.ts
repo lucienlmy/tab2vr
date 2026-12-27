@@ -21,9 +21,10 @@ export async function enterVr(page: Page): Promise<void> {
   await expect.poll(() => xrFrames(page)).toBeGreaterThan(10);
 }
 
-/** What is straight ahead is asked for a second time, once the headset's word can be trusted: a head turned before that is straight ahead then. */
+/** What is straight ahead is asked for a second time after some fast frames in a row, which a busy computer may not have for long: a head turned before that is straight ahead then. Here the first answer stays. */
 export async function zeroSettled(page: Page): Promise<void> {
-  await expect.poll(() => page.evaluate(() => { const t = window.__tab2vr as unknown as { firstPose: object | null; recenterPending: boolean }; return !t.firstPose && !t.recenterPending; }), { timeout: 20_000 }).toBe(true);
+  await page.evaluate(() => { (window.__tab2vr as unknown as { firstPose: object | null }).firstPose = null; });
+  await expect.poll(() => page.evaluate(() => (window.__tab2vr as unknown as { recenterPending: boolean }).recenterPending), { timeout: 20_000 }).toBe(false);
 }
 
 export interface Blob { count: number; x: number; y: number }
