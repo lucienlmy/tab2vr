@@ -453,6 +453,7 @@ export class Tab2VR {
       };
       this.ui.guess = (l) => {
         const { lock } = this;
+        if (lock?.element && this.ui.state === 'menu' && this.pointer.adjusting) return true; // first the press on it comes to its end
         if (lock?.element) { this.usedCar = false; freed.plays(sightOf(win, l)); return false; }
         const looks = guessMenu(win, l);
         if (lock?.had) {

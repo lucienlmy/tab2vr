@@ -251,9 +251,10 @@ export class UiMirror {
   /**
    * The game has caught the mouse, and with that no page is taken for a menu, see guess: ours goes at once, not after a reading of the page, which takes a
    * second when there are few frames. A reading that has begun before still has the menu's words, and is dropped.
+   * Not in the middle of a press on the menu: a game in a pause may catch the mouse for it and give it back at once, and the press would come to nothing.
    */
   private leaveMenu(): void {
-    if (this.state !== 'menu' || !this.guess || this.page.menus || this.canvases.sheet || this.pointing || this.panel.settingsRect) return;
+    if (this.state !== 'menu' || !this.guess || this.page.menus || this.canvases.sheet || this.pointing || this.adjusting() || this.panel.settingsRect) return;
     if (this.step !== null) this.win.clearTimeout(this.step);
     this.going = this.step = this.counting = this.live = null;
     this.again = this.menu = false;

@@ -427,6 +427,26 @@ test('the menu goes as soon as the game has caught the mouse, not after a readin
   expect(await errors(page)).toEqual([]);
 });
 
+test('a press on a button of the menu goes through, also when the game catches the mouse for it and gives it back at once', async ({ page }) => {
+  await open(page, 'ui=none');
+  await enterVrByKey(page);
+  await page.evaluate(() => {
+    document.body.insertAdjacentHTML('beforeend', '<div id="pause" style="position:fixed;inset:0;z-index:1000;background:#000c;color:#fff"><h1>Paused</h1><button id="on" style="font-size:40px">Go on</button><button style="font-size:40px">Settings</button></div>');
+    const seen: string[] = (globalThis as any).seen = [], canvas = document.querySelector<HTMLElement>('canvas[data-engine]')!, pause = document.getElementById('pause')!;
+    document.addEventListener('mousedown', () => { if (!document.pointerLockElement) void canvas.requestPointerLock(); });
+    document.addEventListener('pointerlockchange', () => { seen.push(document.pointerLockElement ? 'caught' : 'free'); if (document.pointerLockElement && pause.isConnected) document.exitPointerLock(); });
+    document.getElementById('on')!.addEventListener('click', () => { seen.push('click'); pause.remove(); });
+  });
+  await expect.poll(() => screen(page)).toMatchObject({ state: 'menu' });
+  await aimAt(page, page.locator('#on'));
+  await button(page, 'trigger', 1);
+  await expect.poll(() => page.evaluate(() => (globalThis as any).seen)).toEqual(['caught', 'free']);
+  await page.waitForTimeout(300);
+  await button(page, 'trigger', 0);
+  await expect.poll(() => page.evaluate(() => (globalThis as any).seen)).toEqual(['caught', 'free', 'click']);
+  expect(await errors(page)).toEqual([]);
+});
+
 test('a mark on a thing of the world is no menu, also when it is picked and straight ahead; one that is picked in a list is', async ({ page }) => {
   await open(page, 'ui=none');
   await enterVrByKey(page);
