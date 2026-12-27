@@ -100,6 +100,7 @@ export class UiMirror {
   private readonly covered: Covered;
   /** Until then nothing that comes over the game by itself is taken for a menu; and what has just come was not over one. */
   private calmUntil = -Infinity;
+  private cameAt = -Infinity;
   private overGame = false;
   /** The last reading has found nothing new. */
   private same = false;
@@ -213,7 +214,7 @@ export class UiMirror {
     this.resting = { x: this.mouse.x, y: this.mouse.y };
     this.pace.reset();
     this.covered.reset();
-    this.calmUntil = -Infinity;
+    this.calmUntil = this.cameAt = -Infinity;
     // Reading the page is slow, so it runs between headset frames, not inside them.
     let half = false;
     this.timer = this.win.setInterval(() => {
@@ -333,8 +334,12 @@ export class UiMirror {
 
   /** Something has come over the game: the page is read at once, and in large pieces. What a reading has found before is no longer so. */
   private covers(): boolean {
-    const now = this.now(), awaited = this.pace.hurried(now);
-    if (!this.screen || this.first || !this.enabled() || (!awaited && now < this.calmUntil) || !this.covered.changed(awaited)) return false;
+    const now = this.now(), asked = this.pace.asked(now), awaited = asked !== null;
+    if (!this.screen || this.first || !this.enabled()) return false;
+    // A press is answered at once, and after that no more often than the rest, or a page that moves would never be read to its end.
+    if (now < this.calmUntil && !(awaited && (asked > this.cameAt || now >= this.cameAt + BETWEEN))) return false;
+    if (!this.covered.changed(awaited)) return false;
+    this.cameAt = now;
     this.calmUntil = now + BETWEEN;
     this.overGame = this.state !== 'menu';
     this.pace.rush(now);

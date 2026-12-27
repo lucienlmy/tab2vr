@@ -1210,6 +1210,29 @@ test('rows of a list at one side, from top to bottom, are a menu though they are
   await expect.poll(state).toBe('menu');
 });
 
+test('parts of a page that move over all of its game are not taken for a menu again and again', async ({ page }) => {
+  const errors = await open(page, 'three=three&mode=raf');
+  await enterVr(page);
+  await expect.poll(() => page.evaluate(() => (window.__tab2vr as unknown as { ui: { looks: number } }).ui.looks)).toBeGreaterThan(2);
+  const { rushes, looks } = await page.evaluate(async () => {
+    const { ui } = window.__tab2vr as unknown as { ui: { looks: number; pace: { rush(now: number): void } } };
+    const { rush } = ui.pace, from = ui.looks;
+    let rushes = 0;
+    ui.pace.rush = function (now) { rushes++; return rush.call(this, now); };
+    const signs = Array.from({ length: 2 }, () => document.body.appendChild(Object.assign(document.createElement('div'), { textContent: 'Enemy' })));
+    let n = 0;
+    const id = setInterval(() => { n++; signs.forEach((el, i) => { el.style.cssText = `position:fixed;top:0;bottom:0;left:0;right:0;z-index:${1000 + ((n + i) % 2)};color:#fff`; }); }, 60);
+    await new Promise((ok) => setTimeout(ok, 4500));
+    clearInterval(id);
+    signs.forEach((el) => el.remove());
+    return { rushes, looks: ui.looks - from };
+  });
+  expect(rushes, 'times it was taken for a menu').toBeGreaterThan(0);
+  expect(rushes, 'times it was taken for a menu').toBeLessThan(6);
+  expect(looks, 'the page is read to its end meanwhile').toBeGreaterThan(4);
+  expect(errors).toEqual([]);
+});
+
 test('a pause menu over a busy game is there at once and as a whole, whatever button has opened it', async ({ page }) => {
   const errors = await open(page, 'three=three&mode=raf');
   await enterVr(page);

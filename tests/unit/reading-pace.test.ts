@@ -71,3 +71,13 @@ test('what has come over the game is read in a few frames, and then the pieces a
   expect(pace.piece(now + 28)).toBeLessThanOrEqual(6);
   expect(pace.piece(now + 5000)).toBe(1);
 });
+
+test('what comes over the game by itself is not taken for something the player has pressed', () => {
+  const pace = new ReadingPace();
+  pace.rush(0);
+  expect(pace.hurried(100)).toBe(true);
+  expect(pace.asked(100)).toBe(null);
+  pace.hurry(200);
+  expect(pace.asked(300)).toBe(200);
+  expect(pace.asked(5000)).toBe(null);
+});

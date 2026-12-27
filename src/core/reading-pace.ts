@@ -12,15 +12,18 @@ export class ReadingPace {
   private until = -Infinity;
   private left = 0;
   private rushed = -Infinity;
+  private pressed = -Infinity;
 
   /** The page is about to look different, and the player waits for it. */
-  hurry(now: number): void { this.until = now + HURRY; }
+  hurry(now: number): void { this.until = now + HURRY; this.pressed = now; }
 
   /** Something has come over the game, and there is nothing of it on our screen yet. */
-  rush(now: number): void { this.rushed = now + RUSH; this.hurry(now); }
+  rush(now: number): void { this.rushed = now + RUSH; this.until = now + HURRY; }
   /** It is on our screen now. */
   calm(): void { this.rushed = -Infinity; }
   hurried(now: number): boolean { return now < this.until; }
+  /** When the player has last pressed something that a menu comes with, null: too long ago. What comes over the game by itself is no such thing. */
+  asked(now: number): number | null { return now < this.pressed + HURRY ? this.pressed : null; }
 
   /** ms for the piece that begins now. `first`: there is nothing on our screen yet, and on a very slow page it stayed so for a minute. */
   piece(now: number, first = false): number {
@@ -33,5 +36,5 @@ export class ReadingPace {
   /** A piece has ended, or a reading begins. */
   ends(now: number): void { this.left = now; }
 
-  reset(): void { this.until = this.rushed = -Infinity; }
+  reset(): void { this.until = this.rushed = this.pressed = -Infinity; }
 }
