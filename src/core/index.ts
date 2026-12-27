@@ -976,7 +976,7 @@ export class Tab2VR {
     }
     const world = () => { v.graphics.draw(this.frameStats.frames, this.settings, drawn); }, line = fire?.(), into = r.getRenderTarget() as WebGLRenderTarget | null;
     try {
-      if (main && line && into) this.aimDepth!.watch(into, args[1] as PerspectiveCamera, line.from, line.dir, this.orbit.radius ? this.orbit.radius + 0.5 : 0.7, () => this.watchHand(into, args[1] as PerspectiveCamera, world));
+      if (main && line && into) this.aimDepth!.watch(into, args[1] as PerspectiveCamera, line.from, line.dir, this.orbit.radius ? this.orbit.radius + 0.5 : 0.7, () => this.watchHand(into, args[1] as PerspectiveCamera, world), this.orbit.reach);
       else if (main) world();
       else if (toScreen && v.depth === 1) {
         const [scene, camera] = args as [Scene, PerspectiveCamera], { bend } = eyeFrames!;
@@ -2135,6 +2135,7 @@ export class Tab2VR {
     this.aimDepth?.read(this.win.performance.now());
     this.handDepth?.read(this.win.performance.now());
     this.handPast = 0;
+    this.orbit.reach = null;
     const place = placeOf(v.camera, rig.zUp), view = this.own ? anglesOf(v.camera.quaternion) : anglesOfRay(place.dir);
     const probe = this.controls && playing ? this.probe.poll(this.controls.knowsPerson, aim.level ?? view.pitch, this.win.performance.now(), view.yaw, place.pos) : null;
     this.probe.onDone ??= (sure, ms) => this.log.note(`controls: the page has looked around for ${ms} ms: ${sure ? `it shows the ${this.controls!.person} person` : 'nobody can tell yet whose eyes it shows'}`);

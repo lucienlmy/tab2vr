@@ -83,6 +83,14 @@ describe('Orbit', () => {
     expect(worst(true)).toBeLessThan(0.3);
     expect(worst(false)).toBeGreaterThan(2);
   });
+  it('says how far from the page\'s camera the place is that the hand points at', () => {
+    const o = new Orbit(), hand = { yaw: 1, pitch: 0 }, eye = camera([0, 0, 0], { yaw: 0, pitch: 0 });
+    play(o, 4);
+    const to = o.through(hand, 0, 0, 6, true), from = camera([0, 0, 0], to), u = axesOf(hand)[2];
+    expect(o.reach).toBeCloseTo(Math.hypot(...[0, 1, 2].map((i) => eye[i]! - u[i]! * 6 - from[i]!)), 1);
+    o.through(hand, 0, 0, 6);
+    expect(o.reach).toBeNull();
+  });
   it('knows where the hero is in the way of the hand', () => {
     const o = new Orbit();
     play(o, 4);

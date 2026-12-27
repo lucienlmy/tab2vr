@@ -41,7 +41,8 @@ void main() {
   }
   float s = hit > 0.0 ? reach.x / hit : 0.0;
   vec3 e = fract(s * 0.999 * vec3(1.0, 255.0, 65025.0)); e -= e.yzz * vec3(1.0 / 255.0, 1.0 / 255.0, 0.0);
-  color = vec4(e, hidden && hit == 0.0 ? 0.0 : 1.0);
+  bool open = behind(reach.y).y > 0.5 && behind(reach.y).x <= 0.0; // nothing there, as far as one can see
+  color = vec4(e, hit > 0.0 || open ? 1.0 : hidden ? 0.0 : 0.5);
 }`;
 
 interface Kit { program: WebGLProgram; vao: WebGLVertexArrayObject; out: WebGLFramebuffer; color: WebGLTexture; pack: WebGLBuffer; at: Record<string, WebGLUniformLocation | null> }
@@ -92,7 +93,9 @@ export class AimDepth {
   private copied: Copy | null = null;
   private corner: [number, number] = [0, 0];
   private shift: [number, number] = [0, 0];
-  private waits: { sync: WebGLSync; from: number } | null = null;
+  private waits: { sync: WebGLSync; from: number; about: number | null } | null = null;
+  /** Has the picture shown it, or do we only know where it should be? */
+  found = false;
   private at = 0;
   private raw: number | null = null;
   private failed = false;
@@ -125,7 +128,9 @@ export class AimDepth {
       gl.deleteSync(waits.sync);
       this.waits = null;
       const s = (bytes[0]! + bytes[1]! / 255 + bytes[2]! / 65025) / 255 / 0.999;
-      if (bytes[3]) this.raw = s > 0.0001 ? Math.min(LIMIT, waits.from / s) : LIMIT;
+      this.found = bytes[3]! > 200;
+      if (!this.found && waits.about !== null) this.raw = Math.min(LIMIT, waits.about);
+      else if (bytes[3]) this.raw = s > 0.0001 ? Math.min(LIMIT, waits.from / s) : LIMIT;
     }
     if (this.raw === null) return;
     const near = (d: number | null, time: number) => (d === null ? this.raw! : 1 / (1 / d + (1 / this.raw! - 1 / d) * (1 - Math.exp(-dt / time)))); // the eyes turn by 1 / distance
@@ -135,15 +140,16 @@ export class AimDepth {
 
   /**
    * `draw` draws the world for an eye with `camera` into `target`. `origin`, `dir`: the page's line of fire in the scene;
-   * `from`: what is nearer than that is the hero.
+   * `from`: what is nearer than that is the hero. `about`: so far away it should be, if somebody knows: the part that is looked at lies
+   * round that place then, and what cannot be seen there is taken to be there.
    */
-  watch(target: WebGLRenderTarget, camera: PerspectiveCamera, origin: V3, dir: V3, from: number, draw: () => void): void {
+  watch(target: WebGLRenderTarget, camera: PerspectiveCamera, origin: V3, dir: V3, from: number, draw: () => void, about: number | null = null): void {
     const { gl, renderer: r } = this;
     if (this.failed || this.waits || ++this.frame % EVERY || r.capabilities.logarithmicDepthBuffer || !this.ready) return draw();
     this.copied = null;
     // Smoothed pictures are merged at the end, and their depth is thrown away then: that is the last moment to look at it.
     const own = Object.getOwnPropertyDescriptor(gl, 'invalidateFramebuffer'), native = gl.invalidateFramebuffer;
-    const grab = (many: boolean) => { if (!this.copied) this.copy(target, camera, origin, dir, from, many); };
+    const grab = (many: boolean) => { if (!this.copied) this.copy(target, camera, origin, dir, about ? [about, about] : [FAR, from * 2], many); };
     const many = target.samples > 0 && !target.depthTexture; // else three.js keeps the depth itself
     gl.invalidateFramebuffer = (...args) => { try { if (many && r.getRenderTarget() === target) grab(true); } catch { this.failed = true; } native.apply(gl, args); };
     try { draw(); } finally { if (own) Object.defineProperty(gl, 'invalidateFramebuffer', own); else delete (gl as Partial<WebGL2RenderingContext>).invalidateFramebuffer; }
@@ -158,18 +164,18 @@ export class AimDepth {
         grab(smooth);
         gl.bindFramebuffer(gl.READ_FRAMEBUFFER, before);
       }
-      if (this.copied) this.walk(target, camera, origin, dir, from);
+      if (this.copied) this.walk(target, camera, origin, dir, from, about);
     } catch { this.failed = true; }
   }
 
   /** From the framebuffer that is bound for reading. */
-  private copy(target: WebGLRenderTarget, camera: PerspectiveCamera, origin: V3, dir: V3, from: number, many: boolean): void {
+  private copy(target: WebGLRenderTarget, camera: PerspectiveCamera, origin: V3, dir: V3, reach: [number, number], many: boolean): void {
     const { gl } = this, source = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
     if (!source) return;
     let kind = this.kinds.get(source);
     if (kind === undefined) this.kinds.set(source, kind = kindOf(gl));
     // The far end is what matters: near ones are further off to the side.
-    const ends = [FAR, from * 2].map((t) => this.pixel(target, camera, origin, dir, t)), [a, b] = [ends[0], ends[1] ?? ends[0]];
+    const ends = reach.map((t) => this.pixel(target, camera, origin, dir, t)), [a, b] = [ends[0], ends[1] ?? ends[0]];
     if (!a || !b) return;
     const { x, y, z, w } = target.viewport, pick = (i: 0 | 1, low: number, size: number) => {
       const half = Math.max(-SIDE / 2 + 16, Math.min(SIDE / 2 - 16, (b[i] - a[i]) / 2));
@@ -215,7 +221,7 @@ export class AimDepth {
     return copy;
   }
 
-  private walk(target: WebGLRenderTarget, camera: PerspectiveCamera, origin: V3, dir: V3, from: number): void {
+  private walk(target: WebGLRenderTarget, camera: PerspectiveCamera, origin: V3, dir: V3, from: number, about: number | null): void {
     const { gl, renderer: r } = this, back = remember(gl), kit = this.kit ??= this.make(), { at } = kit;
     const inv = camera.matrixWorldInverse, o = camera.position.clone().set(...origin).applyMatrix4(inv), d = camera.position.clone().set(...dir).transformDirection(inv);
     const { x, y, z, w } = target.viewport;
@@ -241,7 +247,7 @@ export class AimDepth {
     gl.bindBuffer(gl.PIXEL_PACK_BUFFER, kit.pack);
     gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, 0);
     gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pack);
-    this.waits = { sync: gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)!, from };
+    this.waits = { sync: gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)!, from, about };
     back();
   }
 

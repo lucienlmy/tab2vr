@@ -137,12 +137,16 @@ export class Orbit {
     return along > 0 && aside < radius * WIDE ? radius + 0.5 : Math.min(radius, 0.4);
   }
 
+  /** So far from the page's camera is what the player points at; null: that has not been measured along his own hand. */
+  reach: number | null = null;
+
   /**
    * Which way the page's camera has to look, for its middle to be where the hand points: both see that point from different places.
    * `distance`: to what is aimed at, from the player (`own`), or else from that camera. The two differ, the more so the further he points
    * to the side. What the camera sees changes as it turns, and at an edge the two would chase each other: the player's own is better.
    */
   through(hand: Angles, heading: number, level: number, distance: number, own = false): Angles {
+    this.reach = null;
     if (!this.radius) return hand;
     const { offset } = this.arm, u = axesOf(hand)[2], stand = this.stand(heading, level);
     const least = this.radius * NEAREST;
@@ -150,7 +154,8 @@ export class Orbit {
     for (let i = 0; i < ROUNDS; i++) {
       const d = add(add(stand, u, -far), turned(axesOf(to), offset), -1); // from the camera to that point; both are counted from the hero
       to = { yaw: Math.atan2(-d[0], -d[2]), pitch: Math.atan2(d[1], Math.hypot(d[0], d[2])) };
-      if (!own) far = Math.max(least, far + distance - long(d));
+      if (own) this.reach = long(d);
+      else far = Math.max(least, far + distance - long(d));
     }
     return to;
   }
