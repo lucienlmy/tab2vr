@@ -242,6 +242,18 @@ describe('what a page is played with', () => {
     expect({ skier: skier.smooth, lanes: lanes.smooth, slides: slides.smooth, road: road.smooth, feet: feet.smooth }).toEqual({ skier: 'sides', lanes: 'none', slides: 'none', road: 'none', feet: 'none' });
     expect(skier.wheel, 'the buttons stay where they are').toBe(false);
   });
+  it('gas ahead and a brake back are pedals: steered by halves from the first turn, unless somebody walks there or gets out', () => {
+    const of = (pairs: Array<[string, Act]>) => {
+      const { c, run } = game();
+      run(100);
+      for (const [code, act] of pairs) c.words.words.push({ code, act });
+      c.words.way = 'walk';
+      return c.smooth;
+    };
+    const skis: Array<[string, Act]> = [['ArrowUp', 'gas'], ['ArrowDown', 'brake'], ['Space', 'jump']];
+    expect(of(skis)).toBe('sides');
+    expect([of([...skis, ['KeyF', 'car']]), of([...skis, ['KeyC', 'crouch']]), of([['KeyT', 'gas'], ['ArrowDown', 'brake']])]).toEqual(['none', 'none', 'none']);
+  });
   it('a click in a menu, the gas in play', () => {
     expect(layoutOf('keys', { menu: true })['right-trigger']).toBe('Button0');
     expect(layoutOf('keys', { arrows: true })['right-trigger']).toBe('Button0+ArrowUp');

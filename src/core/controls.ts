@@ -787,7 +787,7 @@ export class ControlChoice {
   /** The left stick turns wheels. */
   get wheel(): boolean { return !this.flies && (this.wheels.wheel || this.toldWheel) && (this.channel === 'keys' || (this.channel === 'mouse' && this.person === 'third')); }
   /** Which ways of the left stick may be pressed for a part of the time: half of its way is half of a turn. */
-  get smooth(): Smooth { return this.flies && this.keysFly ? 'both' : this.wheel || ((this.roll.rolls || this.carry.turns) && this.channel === 'keys' && !this.side.sidles) ? 'sides' : 'none'; }
+  get smooth(): Smooth { return this.flies && this.keysFly ? 'both' : this.wheel || ((this.roll.rolls || this.carry.turns || this.known.pedals) && this.channel === 'keys' && !this.side.sidles) ? 'sides' : 'none'; }
   get keys(): KeyMap { return layoutOf(this.channel, { menu: this.menu, arrows: this.arrows, wheel: this.wheel, flies: this.flies, clicks: this.cares && !this.menu && !this.locked && !this.deafMouse && this.tries < TRIES, cursor: this.channel === 'keys' && this.cursor.steers, points: this.points && !this.cued, words: this.known, ...(this.settled && { late: this.words }), strolls: this.strolls, sidles: this.side.sidles }); }
 
   /** Does this key use what stands before the player, a door or a car? */

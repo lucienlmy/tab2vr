@@ -202,6 +202,11 @@ export class KeyWords {
   private moves = false;
   /** The page says outright that one walks here, and tells of no car: "move" alone may be anything. */
   get walks(): boolean { return this.onFoot && this.way === 'walk' && !this.words.some((w) => /^(?:gas|brake|handbrake|gear|horn|car)$/.test(w.act)); }
+  /** Gas on the key ahead and a brake on the key back, and not a word of somebody on foot: a sled, skis, a boat. How it turns such a page often says without a word for it. */
+  get pedals(): boolean {
+    const on = (act: Act, codes: RegExp) => this.words.some((w) => w.act === act && codes.test(w.code));
+    return on('gas', /^(?:KeyW|ArrowUp)$/) && on('brake', /^(?:KeyS|ArrowDown)$/) && !this.onFoot && !this.alsoOnFoot && !this.words.some((w) => w.act === 'car');
+  }
   /** What has turned out to be the pause, whatever the page says. */
   pauseBy: 'escape' | 'key' | null = null;
   /** Nothing has paused the page: it is not to be called a pause then. */
