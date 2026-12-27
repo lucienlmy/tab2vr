@@ -86,6 +86,42 @@ test('leaves out hidden, clipped and fading text', async ({ page }) => {
   await expect.poll(() => screen(page)).toMatchObject({ state: 'menu', texts: 1 });
 });
 
+test('a text that is wider than its place ends there in VR, too: with dots where the page has them', async ({ page }, info) => {
+  await page.addInitScript(() => {
+    // Each line as it is drawn for VR, and how much of its colour is to the right of its place.
+    const drawn: Record<string, [string, number]> = (window as unknown as { drawn: Record<string, [string, number]> }).drawn = {}, { fillText } = CanvasRenderingContext2D.prototype;
+    CanvasRenderingContext2D.prototype.fillText = function (...a) {
+      fillText.apply(this, a);
+      const name = /^(Dots|Plain|Whole)/.exec(a[0])?.[0], s = parseFloat(/([\d.]+)px/.exec(this.font)![1]!) / 24;
+      if (!name) return;
+      const at = this.getTransform().transformPoint({ x: a[1] + 203 * s, y: a[2] - 12 * s }), x = Math.round(at.x), w = Math.min(Math.round(90 * s), this.canvas.width - x);
+      if (x < 0 || w < 60 * s || at.y < 0 || at.y + 24 * s > this.canvas.height) return; // another part of the screen
+      const { data } = this.getImageData(x, Math.round(at.y), w, Math.round(24 * s));
+      let n = 0;
+      for (let i = 0; i < data.length; i += 4) if (data[i + 1]! > 150 && data[i]! < 90) n++;
+      drawn[name] = [a[0], n];
+    };
+  });
+  await open(page, 'ui=hud');
+  await page.evaluate(() => {
+    const line = (top: number, text: string, css: string) => `<div style="position:fixed;left:300px;top:${top}px;width:200px;font:24px sans-serif;color:#0ff;white-space:nowrap;${css}">${text}</div>`;
+    document.body.insertAdjacentHTML('beforeend', line(200, 'Dots after the words there is room for', 'overflow:hidden;text-overflow:ellipsis') + line(260, 'Plain words that end in the middle', 'overflow:hidden') + line(320, 'Whole words over the edge of it', ''));
+  });
+  await enterVr(page);
+  const drawn = () => page.evaluate(() => (window as unknown as { drawn: Record<string, [string, number]> }).drawn);
+  await expect.poll(async () => Object.keys(await drawn()).length).toBe(3);
+  await info.attach('texts', { body: await page.screenshot(), contentType: 'image/png' });
+  const { Dots, Plain, Whole } = await drawn();
+  expect(Whole![1], 'the measure sees what goes over').toBeGreaterThan(20);
+  expect(Dots![0]).toMatch(/^Dots after .*…$/);
+  expect(Dots![0].length).toBeLessThan(24);
+  expect(Dots![1]).toBe(0);
+  expect(Plain).toEqual(['Plain words that end in the middle', 0]);
+  // What lies under the words is as wide as they are.
+  const wide = await page.evaluate(() => (window.__tab2vr as unknown as { ui: { last: { items: Array<{ text: string; w: number }> } } }).ui.last.items.filter((i) => /^(Dots|Plain)/.test(i.text)).map((i) => i.w));
+  expect(wide).toEqual([200, 200]);
+});
+
 test('a page that loads its scene after the start of VR has its menu and the pictures of the controllers before that, too', async ({ page }) => {
   await open(page, 'ui=menu&loads');
   await page.keyboard.press('Alt+h'); // our own row would count as text of the menu

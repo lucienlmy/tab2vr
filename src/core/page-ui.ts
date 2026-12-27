@@ -40,6 +40,8 @@ export interface TextItem extends Rect {
   backed?: boolean;
   /** its letters lean, see `slantOf`; `x` and `w` are the whole space they take */
   slant?: number;
+  /** wider than the page has room for: `x` and `w` are of the part that shows, these are of all of it, and whether it ends with dots */
+  whole?: { x: number; w: number; dots: boolean };
 }
 export interface Box extends Rect {
   /** text: the backing of a paragraph */
@@ -148,14 +150,16 @@ export function* readingPageUi(win: Window & typeof globalThis, cover?: string, 
   const numbers: LiveNumber[] = out.numbers = [];
   const isUnder = (it: TextItem): boolean => { const el = from.get(it); return !!el && isHidden(win, panels, el, it); };
 
-  const addText = (r: DOMRect, text: string, cs: CSSStyleDeclaration, opacity: number, own: boolean, zoom: number, slant = 0) => {
+  const addText = (r: DOMRect, text: string, cs: CSSStyleDeclaration, opacity: number, own: boolean, zoom: number, slant = 0, clip: Clip | null = null, dots = false) => {
+    const left = Math.max(r.left, clip?.left ?? -Infinity), right = Math.min(r.right, clip?.right ?? Infinity);
+    const whole = !slant && right - left < r.width - 2 && { x: Math.round(r.left), w: Math.round(r.width), dots: (dots || cs.textOverflow === 'ellipsis') && right < r.right };
     // Gradient text is transparent text that shows its background: it gets the colour of that.
     const fill = cs.getPropertyValue('-webkit-text-fill-color') || cs.color;
     out.items.push({
       ...rect(r), text: cs.textTransform === 'uppercase' ? text.toUpperCase() : text,
       color: alphaOf(fill) < 0.1 ? (inLetters(cs) && fillOf(cs)) || '#fff' : fill,
       style: cs.fontStyle, weight: cs.fontWeight, size: Math.min(parseFloat(cs.fontSize) * zoom, r.height), family: cs.fontFamily,
-      spacing: (parseFloat(cs.letterSpacing) || 0) * zoom, opacity: Math.round(opacity * 10) / 10, own, ...(slant && { slant }),
+      spacing: (parseFloat(cs.letterSpacing) || 0) * zoom, opacity: Math.round(opacity * 10) / 10, own, ...(slant && { slant }), ...(whole && { x: Math.round(left), w: Math.round(right - left), whole }),
     });
   };
 
@@ -168,6 +172,7 @@ export function* readingPageUi(win: Window & typeof globalThis, cover?: string, 
   /** The last text gets another wording: how much wider is it now? */
   const reword = (before: string, after: string, cs: CSSStyleDeclaration, listed = false) => {
     const item = out.items.at(-1)!;
+    if (item.whole) { item.x = item.whole.x; item.w = item.whole.w; delete item.whole; } // the room was for the words of the page
     item.text = cs.textTransform === 'uppercase' ? after.toUpperCase() : after;
     const k = widthOf(doc, item.text, cs) / (widthOf(doc, cs.textTransform === 'uppercase' ? before.toUpperCase() : before, cs) || 1);
     const w = Math.round(item.w * k);
@@ -194,12 +199,14 @@ export function* readingPageUi(win: Window & typeof globalThis, cover?: string, 
     if (cs.visibility !== 'visible' || opacity < MIN_OPACITY) return;
     const edits = own || !hints ? [] : editsOf(raw, el), paragraph = paragraphOf(el), before = out.items.length;
     const together = () => { paragraph.items.push(...out.items.slice(before)); };
-    if (rects.length === 1) {
-      if (!shown(rects[0]!, clip)) return;
+    // Of a line that ends with dots the browser tells the whole of it, and the part that shows.
+    const [line, part] = rects, dots = rects.length === 2 && part!.left === line!.left && part!.top === line!.top && part!.width < line!.width;
+    if (rects.length === 1 || dots) {
+      if (!shown(dots ? part! : line!, clip)) return;
       const text = tidy(raw);
-      addText(rects[0]!, text, cs, opacity, own, zoomOf(el), slant);
+      addText(line!, text, cs, opacity, own, zoomOf(el), slant, clip, dots);
       if (edits.length) reword(text, tidy(applyEdits(raw, edits)), cs, hints!.lists(el));
-      else if (!own && hasNumber(raw)) { const n = liveNumber(node, out.items.at(-1)!, raw, cs.textTransform === 'uppercase'); if (n) numbers.push(n); }
+      else if (!own && hasNumber(raw) && !out.items.at(-1)!.whole) { const n = liveNumber(node, out.items.at(-1)!, raw, cs.textTransform === 'uppercase'); if (n) numbers.push(n); }
       together();
       return;
     }
@@ -215,10 +222,10 @@ export function* readingPageUi(win: Window & typeof globalThis, cover?: string, 
       // A name of several words is drawn in the place of the first one.
       if (inside.length && inside.every((e) => e.start < m.index)) {
         if (inside[0]!.end >= end) continue;
-        addText(r, m[0].slice(inside[0]!.end - m.index), cs, opacity, own, zoomOf(el), slant);
+        addText(r, m[0].slice(inside[0]!.end - m.index), cs, opacity, own, zoomOf(el), slant, clip);
         continue;
       }
-      addText(r, m[0], cs, opacity, own, zoomOf(el), slant);
+      addText(r, m[0], cs, opacity, own, zoomOf(el), slant, clip);
       if (!inside.length) continue;
       reword(m[0], applyEdits(m[0], inside.map((e) => ({ ...e, start: e.start - m.index, end: Math.min(e.end, end) - m.index }))), cs);
       const item = out.items.at(-1)!;
@@ -1299,6 +1306,13 @@ const LIGHT = 'rgba(255,255,255,0.75)';
 /** Where a message is, a fraction of the height of the picture. */
 export const MESSAGE_AT = 0.18;
 
+/** As much of a text as there is room for, and dots after it, as the page shows it. */
+function withDots(ctx: CanvasRenderingContext2D, text: string, room: number): string {
+  let n = Math.min(text.length, Math.ceil(text.length * room / (ctx.measureText(text).width || 1)) + 2);
+  while (n > 0 && ctx.measureText(text.slice(0, n).trimEnd() + '…').width > room) n--;
+  return text.slice(0, n).trimEnd() + '…';
+}
+
 /** `whole`: size of the whole picture, `part`: where the canvas is on it, pixels. */
 export function drawPageUi(
   ctx: CanvasRenderingContext2D, view: Rect, content: Content, message: string, backdrop: 'none' | 'frame' | 'solid',
@@ -1458,10 +1472,18 @@ export function drawPageUi(
     ctx.fillStyle = lighter.get(i) ?? i.color;
     ctx.font = `${i.style} ${i.weight} ${i.size * s}px ${i.family}`;
     ctx.letterSpacing = i.spacing * s + 'px';
-    const lean = i.slant ?? 0, y = (i.y + i.h / 2) * s, aside = Math.min(i.w * 0.45, Math.abs(lean) * i.h / 2); // where it begins, half way up
-    if (lean) ctx.transform(1, 0, lean, 1, -lean * y, 0);
-    ctx.fillText(i.text, (i.x + aside) * s, y, (i.w - aside * 2) * s * 1.08 + 4);
-    if (lean) toView();
+    const { whole } = i, y = (i.y + i.h / 2) * s, most = (whole ?? i).w * s * 1.08 + 4;
+    if (!whole) {
+      const lean = i.slant ?? 0, aside = Math.min(i.w * 0.45, Math.abs(lean) * i.h / 2); // where it begins, half way up
+      if (lean) ctx.transform(1, 0, lean, 1, -lean * y, 0);
+      ctx.fillText(i.text, (i.x + aside) * s, y, (i.w - aside * 2) * s * 1.08 + 4);
+      if (lean) toView();
+      continue;
+    }
+    ctx.save();
+    ctx.beginPath(); ctx.rect(i.x * s, (i.y - i.h) * s, i.w * s, i.h * 3 * s); ctx.clip();
+    ctx.fillText(whole.dots ? withDots(ctx, i.text, (i.x + i.w - whole.x) * s) : i.text, whole.x * s, y, most);
+    ctx.restore();
   }
   if (message) {
     toPicture();
