@@ -109,7 +109,7 @@ export class PagePull {
     this.since++;
     this.all.sent += sent;
     this.all.by += by;
-    const { much, rest, off } = this.answer(), slow = Math.max(REST, SHARE * much), prompt = rest + off < slow, says = much - off > this.usual * FULL ? 1 : prompt && much + off < this.usual * WEAK ? -1 : 0;
+    const { much, rest, off } = this.answer(), slow = Math.max(REST, SHARE * much), prompt = rest + off < slow, says = much - off > this.usual * (this.held ? WEAK : FULL) ? 1 : prompt && much + off < this.usual * WEAK ? -1 : 0;
     this.twice = says && (says * this.twice > 0 ? this.twice + says : says);
     const weak = this.twice <= -2, full = this.twice >= 2;
     if (!this.held) this.trails = Math.max(0, this.trails + (rest - off > slow && Math.abs(view - this.meant) < NEAR * Math.max(...this.seen.map(([x]) => Math.abs(x))) ? 3 : rest - off > slow ? 1 : prompt ? -3 : 0));
