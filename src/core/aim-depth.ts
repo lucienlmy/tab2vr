@@ -7,7 +7,7 @@ import type { V3 } from './orbit';
 const SIDE = 384; // pixels
 const EVERY = 3; // frames
 const FAR = 250, LIMIT = 150; // scene units
-const LOST = 1000; // ms
+const NEARLY = 1.33; // times: seen from the side, the page's line of fire passes behind the edge of something next to it and seems to end there
 const QUICK = 0.05, SLOW = 0.5; // seconds
 const COMPLETION = 0x91b1; // of KHR_parallel_shader_compile
 const SHADER = `#version 300 es
@@ -97,7 +97,6 @@ export class AimDepth {
   private waits: { sync: WebGLSync; from: number; about: number | null } | null = null;
   /** Has the picture shown it, or do we only know where it should be? */
   found = false;
-  private foundAt = -Infinity;
   private at = 0;
   private raw: number | null = null;
   private failed = false;
@@ -133,12 +132,11 @@ export class AimDepth {
       gl.deleteSync(waits.sync);
       this.waits = null;
       const s = (bytes[0]! + bytes[1]! / 255 + bytes[2]! / 65025) / 255 / 0.999;
+      const { about } = waits, seen = s > 0.0001 ? Math.min(LIMIT, waits.from / s) : LIMIT;
       this.found = bytes[3]! > 200;
-      if (this.found) this.foundAt = now;
-      if (!this.found && waits.about !== null) this.raw = Math.min(LIMIT, waits.about);
-      else if (this.found || (bytes[3] && !this.strict)) this.raw = s > 0.0001 ? Math.min(LIMIT, waits.from / s) : LIMIT;
+      if (about !== null && (!this.found || (seen < about * NEARLY && seen > about / NEARLY))) this.raw = Math.min(LIMIT, about);
+      else if (this.found || (bytes[3] && !this.strict)) this.raw = seen;
     }
-    if (this.strict && now - this.foundAt > LOST) this.raw = this.distance = this.calm = null;
     if (this.raw === null) return;
     const near = (d: number | null, time: number) => (d === null ? this.raw! : 1 / (1 / d + (1 / this.raw! - 1 / d) * (1 - Math.exp(-dt / time)))); // the eyes turn by 1 / distance
     this.distance = near(this.distance, QUICK);
@@ -148,7 +146,7 @@ export class AimDepth {
   /**
    * `draw` draws the world for an eye with `camera` into `target`. `origin`, `dir`: the page's line of fire in the scene;
    * `from`: what is nearer than that is the hero. `about`: so far away it should be, if somebody knows: the part that is looked at lies
-   * round that place then, and what cannot be seen there is taken to be there.
+   * round that place then, and what cannot be seen, or is seen close to it, is taken to be there.
    */
   watch(target: WebGLRenderTarget, camera: PerspectiveCamera, origin: V3, dir: V3, from: number, draw: () => void, about: number | null = null): void {
     const { gl, renderer: r } = this;
