@@ -63,6 +63,8 @@ export interface Box extends Rect {
   without?: Rect[];
   /** checkbox: 0 / 1; slider and bar: 0…1 */
   value?: number;
+  /** plate: it lies over the pictures of a button, under its words, see `readOver` */
+  over?: true;
   /** selected: it marks a thing of the game's world, see isMark */
   mark?: true;
 }
@@ -362,6 +364,22 @@ export function* readingPageUi(win: Window & typeof globalThis, cover?: string, 
     return found && { fade: { ...(under && { under }), layers: found.map((g) => ({ ...thinned(g, opacity), x: Math.round(r.left - x), y: Math.round(r.top - y) })) } };
   };
 
+  /** What a button has over its picture in a `::before` or `::after`: a stripe under its name, a corner in the colour of the chosen one. One that would hide the rest is left out: what is over it can't be told. */
+  const readOver = (el: HTMLElement, r: DOMRect, back: Hung | null, opacity: number) => {
+    const [kx, ky] = [r.width / (el.offsetWidth || r.width), r.height / (el.offsetHeight || r.height)];
+    for (const { x, y, w, h, fill, a, z, round, by, turn: [ta, tb, tc, td, te, tf] } of hungOn(el, win)) {
+      if (!fill || z < 0 || by === back?.by || Math.abs(tb!) > 0.01 || Math.abs(tc!) > 0.01 || ta! <= 0 || td! <= 0) continue;
+      const cs = win.getComputedStyle(el, by), at = new win.DOMRect(r.x + (ta! * x + te!) * kx, r.y + (td! * y + tf!) * ky, w * ta! * kx, h * td! * ky), seen = a * opacity;
+      const left = Math.max(at.left, r.left), top = Math.max(at.top, r.top), place = { left, top, width: Math.min(at.right, r.right) - left, height: Math.min(at.bottom, r.bottom) - top };
+      if (place.width < 1 || place.height < 1) continue;
+      const fade = fadeOf(cs, at, left, top, seen)?.fade, clear = !fade?.under && !!fade?.layers.every((l) => l.stops.some((s) => alphaOf(s.color) < 0.1));
+      if (!clear && (cs.backgroundImage !== 'none' || at.width * at.height > r.width * r.height * 0.35)) continue;
+      const cut = polygonOf(cs.clipPath, w, h), outline = cut && outlineOf({ w, h }, at, 0, cut, place);
+      if (cut ? !outline : cs.clipPath !== 'none') continue;
+      out.boxes.push({ x: left, y: top, w: place.width, h: place.height, kind: 'plate', own: false, over: true, round: Math.round(round * kx), color: seen < 0.95 ? withAlpha(fill, Math.round(seen * 10) / 10) : fill, ...(outline && { outline }), ...(clear && { fade }) });
+    }
+  };
+
   const readElement = (el: Element, own: boolean) => {
     const tag = el.localName;
     const input = tag === 'input' ? (el as HTMLInputElement) : null;
@@ -390,6 +408,7 @@ export function* readingPageUi(win: Window & typeof globalThis, cover?: string, 
       const plain = coloured ? colorOf(cs) : cs.backgroundColor, back = plain ? null : backOf(el, win), color = plain ?? (back && backColor(back)); // of a gradient, its average
       const filled = !!color && alphaOf(color) > 0.1, line = coloured && !own && parseFloat(cs.borderTopWidth) && parseFloat(cs.borderBottomWidth) && cs.borderTopStyle !== 'none' && alphaOf(cs.borderTopColor) > 0.1 && r.width * r.height <= width * height * 0.35;
       if ((filled || line) && cutOf(cs.clipPath, r.width, r.height) >= MOST && !(art && hasCut(cs))) box('button', { ...(filled && { color }), ...(line && { edge: cs.borderTopColor }), round: roundOf(cs, el, r), ...(coloured && !own && el instanceof win.HTMLElement && shapeOf(el, cs, r, linear, back)), ...(filled && coloured && !own && (gaugeOf(cs, r, r.left, r.top, 1) ?? fadeOf(cs, r, r.left, r.top, 1))) });
+      if (coloured && !own && el.childElementCount && el instanceof win.HTMLElement && r.width * r.height <= width * height * 0.35) readOver(el, r, back, opacity);
     }
     if (input) {
       if (input.type === 'checkbox' || input.type === 'radio') box('check', { value: +input.checked });
@@ -601,11 +620,11 @@ function toldBy(cs: CSSStyleDeclaration, el: Element): string | null {
 }
 
 /** What a page hangs on an element with `::before` and `::after`: a box of its own, without words. Crosshairs are often nothing else. */
-export interface Hung { /** px of the element, from its edge */ x: number; y: number; w: number; h: number; fill?: string; line?: string; /** px, of the line */ wide: number; round: number; /** a b c d e f, around its own point */ turn: number[]; a: number; z: number }
+export interface Hung { /** px of the element, from its edge */ x: number; y: number; w: number; h: number; fill?: string; line?: string; /** px, of the line */ wide: number; round: number; /** a b c d e f, around its own point */ turn: number[]; a: number; z: number; by: '::before' | '::after' }
 interface Side { wide: number; color: string }
 export function hungOn(el: Element, win: Pick<Window, 'getComputedStyle'>): Hung[] {
   const out: Hung[] = [], px = (v: string) => parseFloat(v) || 0;
-  for (const which of ['::before', '::after']) {
+  for (const which of ['::before', '::after'] as const) {
     const cs = win.getComputedStyle(el, which);
     if (!/^["']["']$/.test(cs.content) || cs.position !== 'absolute' || cs.display === 'none' || cs.visibility !== 'visible' || +cs.opacity < MIN_OPACITY) continue;
     const line = px(cs.borderTopWidth) > 0 && cs.borderTopStyle !== 'none' && alphaOf(cs.borderTopColor) > 0.1 ? cs.borderTopColor : undefined, fill = colorOf(cs) ?? undefined;
@@ -619,7 +638,7 @@ export function hungOn(el: Element, win: Pick<Window, 'getComputedStyle'>): Hung
     const of = win.getComputedStyle(el), x = px(of.borderLeftWidth) + px(cs.left) + px(cs.marginLeft), y = px(of.borderTopWidth) + px(cs.top) + px(cs.marginTop);
     const corner = cs.borderTopLeftRadius, m = /^matrix\(([^)]*)\)$/.exec(cs.transform)?.[1]!.split(',').map(Number) ?? [1, 0, 0, 1, 0, 0], [ox = w / 2, oy = h / 2] = cs.transformOrigin.split(' ').map(px);
     const [a, b, c, d, e, f] = m as [number, number, number, number, number, number], [cx, cy] = [x + ox, y + oy];
-    const all: Hung = { x, y, w, h, ...(fill && { fill }), ...(line && !some && { line }), wide: px(cs.borderTopWidth), round: Math.min(w / 2, h / 2, corner.endsWith('%') ? (px(corner) / 100) * Math.min(w, h) : px(corner)), turn: [a, b, c, d, cx + e - a * cx - c * cy, cy + f - b * cx - d * cy], a: +cs.opacity, z: parseInt(cs.zIndex) || 0 };
+    const all: Hung = { x, y, w, h, ...(fill && { fill }), ...(line && !some && { line }), wide: px(cs.borderTopWidth), round: Math.min(w / 2, h / 2, corner.endsWith('%') ? (px(corner) / 100) * Math.min(w, h) : px(corner)), turn: [a, b, c, d, cx + e - a * cx - c * cy, cy + f - b * cx - d * cy], a: +cs.opacity, z: parseInt(cs.zIndex) || 0, by: which };
     if (fill || !some) out.push(all);
     if (some) [{ y, h: top.wide }, { x: x + w - right.wide, w: right.wide }, { y: y + h - bottom.wide, h: bottom.wide }, { w: left.wide }].forEach((strip, i) => { if (seen[i]) out.push({ ...all, ...strip, fill: sides[i]!.color, wide: 0, round: 0 }); });
   }
@@ -1331,10 +1350,10 @@ export function drawPageUi(
   const inside = (i: Rect, b: Rect) => i.x >= b.x - 2 && i.y >= b.y - 2 && i.x + i.w <= b.x + b.w + 2 && i.y + i.h <= b.y + b.h + 2;
   const buttons = content.boxes.filter((b) => b.kind === 'button'), onButton = (d: Rect) => buttons.some((b) => inside(d, b)); // its icon: the colour of the button goes behind it
   const badges = new Set<Box>(), before: Box[] = []; // plates on a button come after it on the page: the letter of a class on a card, the knob of a switch
-  for (const b of content.boxes) if (b.kind === 'button') before.push(b); else if (b.kind === 'plate' && !b.cut && before.some((o) => inside(b, o))) badges.add(b);
+  for (const b of content.boxes) if (b.kind === 'button') before.push(b); else if (b.kind === 'plate' && !b.cut && !b.over && before.some((o) => inside(b, o))) badges.add(b);
   const frames = buttons.filter((b) => b.edge && !b.color); // only an edge: what makes its words readable fills it
   const lighter = new Map<Rect, string>();
-  const plates = content.boxes.filter((b) => b.kind === 'plate' && !b.cut), grounds = content.pictures?.filter((p) => p.ground && !p.behind && !onButton(p)) ?? [], front = content.pictures?.filter((p) => !p.behind && !grounds.includes(p));
+  const plates = content.boxes.filter((b) => b.kind === 'plate' && !b.cut && !b.over), grounds = content.pictures?.filter((p) => p.ground && !p.behind && !onButton(p)) ?? [], front = content.pictures?.filter((p) => !p.behind && !grounds.includes(p));
   /** On something of the page that is dense enough to read on. */
   const stands = (i: Rect) => !!content.drawings?.some((d) => d.solid?.some((b) => inside(i, b))) || plates.some((b) => alphaOf(b.color ?? 'transparent') > 0.6 && inside(i, b)) || !!content.wide?.some((b) => b.thick > 0.6 && inside(i, b));
   const lay = (b: Box) => uncovered(b, () => {
@@ -1421,6 +1440,7 @@ export function drawPageUi(
   lit.filter((b) => b.kind !== 'button').forEach(put);
   if (backdrop !== 'solid' && content.drawings) paintDrawings(ctx, content.drawings.filter(onButton), s);
   paint(front?.filter((p) => p.src || p.face)); // icons are often inside buttons
+  if (backdrop !== 'solid') content.boxes.filter((b) => b.over).forEach(lay);
   ctx.textBaseline = 'middle';
   for (const i of content.items) {
     ctx.globalAlpha = Math.min(1, i.opacity);

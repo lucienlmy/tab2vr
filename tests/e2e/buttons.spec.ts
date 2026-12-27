@@ -279,6 +279,33 @@ test('a menu with slanted and cut out buttons has them so in VR, and its words l
   await expect.poll(look, { timeout: 15000 }).toEqual({ race: '0101', garage: '1101', leaning: '0101', plain: '1111', Race: 0, Garage: 0, Leaning: -0.364, Plain: 0 });
 });
 
+test('a stripe that a page lays over the picture of the chosen card, under its name, is there in VR', async ({ page }) => {
+  await page.route(/\/\?/, async (route) => {
+    const r = await route.fetch();
+    await route.fulfill({ response: r, body: await r.text() + `<style>.card{position:fixed;left:240px;top:240px;width:200px;height:200px;border:0;padding:0;background:rgb(20,40,60)}.card img{position:absolute;inset:0;width:100%;height:100%}
+      .card::after{content:'';position:absolute;inset:0;background:linear-gradient(0deg,rgb(255,112,40) 0 22%,transparent 22%)}.card::before{content:'';position:absolute;z-index:3;left:0;top:0;width:40px;height:40px;background:rgb(0,200,90);clip-path:polygon(0 0,100% 0,0 100%)}
+      .card strong{position:absolute;z-index:2;left:60px;bottom:12px}</style><button class="card"><img src="data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200"><rect width="200" height="200" fill="#1040c0"/></svg>')}"><strong>Runner</strong></button>` });
+  });
+  await page.addInitScript({ path: 'dist/test/emulator.js' });
+  await page.addInitScript({ path: 'dist/tab2vr.user.js' });
+  await page.goto('/?mode=raf');
+  await expect.poll(() => frames(page)).toBeGreaterThan(5);
+  await enterVr(page);
+  const shares = () => page.evaluate(() => {
+    const { ui } = window.__tab2vr as unknown as { ui: { screen: { pixels: { width: number; height: number }; tiles: Array<{ ctx: CanvasRenderingContext2D; part: { x: number; y: number } }> } | null } };
+    if (!ui.screen) return null;
+    const o = document.createElement('canvas'), { width, height } = ui.screen.pixels, n = [0, 0, 0];
+    Object.assign(o, { width, height });
+    const c = o.getContext('2d', { willReadFrequently: true })!;
+    for (const t of ui.screen.tiles) c.drawImage(t.ctx.canvas, t.part.x, t.part.y);
+    const { data } = c.getImageData(0, 0, width, height);
+    for (let i = 0; i < data.length; i += 4) [[255, 112, 40], [0, 200, 90], [16, 64, 192]].forEach(([r, g, b], k) => { if (Math.abs(data[i]! - r!) + Math.abs(data[i + 1]! - g!) + Math.abs(data[i + 2]! - b!) < 12) n[k]!++; });
+    const all = n[0]! + n[1]! + n[2]!;
+    return all > 1000 ? { stripe: n[0]! / all > 0.15 && n[0]! / all < 0.25, corner: n[1]! / all > 0.01 && n[1]! / all < 0.03, picture: n[2]! / all > 0.7 } : null;
+  });
+  await expect.poll(shares, { timeout: 15000 }).toEqual({ stripe: true, corner: true, picture: true });
+});
+
 test('the pictures of the controllers are there only for who has switched them on; the ring of the right stick is for everybody', async ({ page }) => {
   await open(page, undefined, false);
   await expect.poll(async () => (await buttons(page)).ring.length, { timeout: 15000 }).toBeGreaterThan(0);
