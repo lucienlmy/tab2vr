@@ -45,3 +45,16 @@ it('what is hidden, or what the page always draws, stays as it is', () => {
   keepSeen(scene, both.first, both.second)();
   expect([always.frustumCulled, hidden.frustumCulled]).toEqual([false, true]);
 });
+
+it('a thing that is new, and that nobody has measured yet, is drawn at once: also a row that has a new house', () => {
+  const { camera, views } = eyes(), both = forBoth(camera, views)!, [a, b] = views.map((v) => seenBy(v.projectionMatrix, v.matrixWorld));
+  const fresh = new Mesh(new BoxGeometry(), new MeshBasicMaterial()), row = new InstancedMesh(new BoxGeometry(), new MeshBasicMaterial(), 1), scene = new Scene();
+  fresh.position.set(12, 1.6, -10); row.setMatrixAt(0, new Matrix4().makeTranslation(12, 1.6, -10));
+  row.geometry.computeBoundingSphere(); // that of one house, not of the row
+  scene.add(fresh, row); scene.updateMatrixWorld();
+  for (const o of [fresh, row]) expect([a!(o), b!(o)]).toEqual([false, true]);
+  fresh.geometry.boundingSphere = row.boundingSphere = null;
+  const back = keepSeen(scene, both.first, both.second);
+  expect([fresh.frustumCulled, row.frustumCulled]).toEqual([false, false]);
+  back();
+});

@@ -6,7 +6,8 @@ import type { Matrix4 } from 'three';
 import type { Object3D } from './three';
 
 type Ball = { center: { x: number; y: number; z: number }; radius: number };
-type Thing = Object3D & { frustumCulled: boolean; isSprite?: boolean; center?: { x: number; y: number }; boundingSphere?: Ball | null; geometry?: { boundingSphere?: Ball | null } };
+type Thing = Object3D & { frustumCulled: boolean; isSprite?: boolean; center?: { x: number; y: number }; boundingSphere?: Ball | null; computeBoundingSphere?(): void; geometry?: Round };
+interface Round { boundingSphere?: Ball | null; computeBoundingSphere?(): void }
 /** The six sides of what a camera sees, four numbers each: inside they are above zero. */
 export type Sides = readonly number[];
 
@@ -24,6 +25,12 @@ const touches = (s: Sides, x: number, y: number, z: number, r: number): boolean 
   for (let i = 0; i < 24; i += 4) if (s[i]! * x + s[i + 1]! * y + s[i + 2]! * z + s[i + 3]! < -r) return false;
   return true;
 };
+/** As three.js takes it: that of the thing if it has one, like a row of houses, else that of its shape. One that is new has none until three.js looks. */
+const ballOf = (o: Thing): Ball | null => {
+  const of: Round | undefined = o.boundingSphere !== undefined ? o : o.geometry;
+  if (of?.boundingSphere === null) of.computeBoundingSphere?.();
+  return of?.boundingSphere ?? null;
+};
 const flat: Ball = { center: { x: 0, y: 0, z: 0 }, radius: 0 };
 
 /** Until the returned function is called, three.js draws with the lens of the `first` eye also what only the `second` one sees. */
@@ -31,7 +38,7 @@ export function keepSeen(scene: Object3D, first: Sides, second: Sides): () => vo
   const kept: Thing[] = [];
   const look = (o: Thing): void => {
     if (!o.visible) return;
-    let ball = o.frustumCulled ? o.boundingSphere ?? o.geometry?.boundingSphere : null;
+    let ball = o.frustumCulled ? ballOf(o) : null;
     if (o.isSprite && o.frustumCulled) { flat.radius = Math.SQRT1_2 + Math.hypot((o.center?.x ?? 0.5) - 0.5, (o.center?.y ?? 0.5) - 0.5); ball = flat; }
     if (ball) {
       const e = o.matrixWorld.elements, { x: a, y: b, z: c } = ball.center;
