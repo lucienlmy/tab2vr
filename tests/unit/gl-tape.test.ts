@@ -285,6 +285,17 @@ describe('the second eye on WebGL', () => {
     for (; t < 102; t++) { const { second, turns } = w.frame(t * 0.01, (i) => { eye = i; }); expect(turns, 'said again').toBe(1); alike(second, w.truth()); }
   });
 
+  it('numbers that become others for each eye in every picture leave the second eye to three.js, and it is not compared for nothing', () => {
+    const w = world();
+    let t = 0;
+    for (; t < 500; t++) w.frame(t * 0.01, undefined, 1, t);
+    expect(w.tape.stats.played).toBe(0);
+    expect(w.tape.stats.compared).toBeLessThan(30);
+    expect(w.tape.stats.why).toContain('all the time');
+    for (; t < 700; t++) w.frame(t * 0.01, undefined, 1, 500);
+    expect(w.frame(7, undefined, 1, 500).turns, 'they no longer do: said again').toBe(1);
+  });
+
   it('nor do things that have come in another order for one eye, but always another order does', () => {
     const shapes = [{}, {}], run = (from: number, to: number): ReturnType<typeof world> => {
       const w = world();

@@ -63,6 +63,7 @@ const isTurned = (u: Uniform): boolean => u.given || (u.ways > 1 && !(u.ways & 1
 const OWN = 'each eye has a picture of its own there, and not always the same one';
 const SURE = 3; // pictures that have shown the same
 const CHECK = 240; // pictures after which it is looked again
+const PARTINGS = 20; // then nothing will ever be played, and to compare costs more than to draw
 const FAR = 200; // deeds: so far on a thing of the other eye is looked for
 const REST = 600; // pictures, the first time: whoever draws like that today will hardly do otherwise in a moment
 const same = (a: ArrayLike<unknown>, b: ArrayLike<unknown>): boolean => { if (a.length !== b.length) return false; for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false; return true; };
@@ -151,7 +152,11 @@ export class GlTape {
   second(scene: Object3D, camera: PerspectiveCamera, draw: () => void, parted = 0): void {
     const { first, batchEye } = this;
     this.first = this.batchEye = null;
-    if (parted !== this.parted) { this.parted = parted; this.reset(); if (first && !first.tape.deeds) { this.stats.given++; return draw(); } } // what has been compared is no longer so
+    if (parted !== this.parted) { // what has been compared is no longer so
+      this.parted = parted; this.reset();
+      if (first && ++this.partings > PARTINGS) { this.giveUp('its numbers become others for each eye all the time'); return draw(); }
+      if (first && !first.tape.deeds) { this.stats.given++; return draw(); }
+    }
     if (!first || this.tape || first.scene !== scene || first.camera !== camera) return draw();
     const { tape } = first;
     for (const g of this.gifts) g.second = Array.from(elementsOf(g.of));
@@ -166,7 +171,7 @@ export class GlTape {
     if (outs.length < tape.outs.length) { this.lookFor(here ?? this); return draw(); } // where this eye's picture goes to is not known yet
     this.turn = turn;
     this.play(tape, outs);
-    this.stats.played++; this.stats.ops = tape.ops.length;
+    this.stats.played++; this.partings = 0; this.stats.ops = tape.ops.length;
   }
 
   // ---- writing
@@ -565,7 +570,7 @@ export class GlTape {
     if (soon && this.misses++ < 20) return;
     this.misses = 0;
     if (this.stats.why !== why) this.say(`the second eye is drawn by three.js: ${this.stats.why = why}`);
-    this.reset();
+    this.reset(); this.partings = 0;
     this.rest = this.pause; this.pause = Math.min(this.pause * 2, REST * 16);
   }
   /** Something that has not been compared yet: the next picture is. If it is not in that one, as when it blinks or is drawn in every other picture,
@@ -580,6 +585,8 @@ export class GlTape {
   private watch = 0;
   private misses = 0;
   private parted = 0;
+  /** how many times that has been so since the tape was last played */
+  private partings = 0;
   /** by the buffer that an eye is drawn to: those that its picture is copied to */
   private readonly sent = new Set<unknown>(); // pictures that the page has sent to the card in this tape
   private readonly outs = new WeakMap<object, readonly object[]>();
