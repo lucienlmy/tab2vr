@@ -296,16 +296,18 @@ export class TurnWatch {
 const NUDGE_PX = 12, NUDGE_MS = 100, NUDGE_FRAMES = 5;
 /**
  * Does the page listen to the mouse? It is moved a little to one side, twice back and once there again: a view that turns evenly by itself
- * comes to nothing in that, and one that is at its end on one side still turns to the other. Who seems to follow is asked a second time.
+ * comes to nothing in that, and one that is at its end on one side still turns to the other. Who seems to follow is asked a second time, unless it has followed the hand before.
  */
 export class MouseQuestion {
   private step = -1;
+  private rounds = 2;
   private at = 0;
   private frames = 0;
   private yaw = 0;
   private sum = 0;
   get goes(): boolean { return this.step >= 0; }
-  begin(): void { this.step = 0; this.frames = this.sum = 0; }
+  /** `rounds`: so many times it has to follow. */
+  begin(rounds = 2): void { this.rounds = rounds; this.step = 0; this.frames = this.sum = 0; }
   drop(): void { this.step = -1; }
   /** Once per frame while it goes. `yaw`: the page's view; `turn`: what it turns for a pixel. `x`: the mouse is to be moved so far now; `answer`: it is over. */
   poll(yaw: number, turn: number, now: number): { x?: number; answer?: boolean } {
@@ -317,7 +319,7 @@ export class MouseQuestion {
     this.step++;
     if (this.step % 4 === 0) {
       const share = this.sum / (4 * NUDGE_PX * turn), follows = share > 0.2 && share < 4;
-      if (!follows || this.step === 8) { this.step = -1; return { answer: follows }; }
+      if (!follows || this.step === 4 * this.rounds) { this.step = -1; return { answer: follows }; }
       this.sum = 0;
     }
     return this.send(yaw, now);
@@ -529,7 +531,7 @@ export interface InputFacts {
 
 const TRIES = 4, DEAF_PX = 150;
 // ms: of a page that hangs, shows a scene or throws the player about for a moment nothing is told, least of all when it has followed the hand before
-const DEAF_MS = 1000, SCENE_MS = 3000;
+const DEAF_MS = 1000, SCENE_MS = 3000, HITCH = 50; // a longer frame counts for no more
 const ASK_SOON = 1000, ASK_OFTEN = 3000, ASK_LATER = 2000, ASK_SELDOM = 20000;
 const ANSWER = 300; // ms for the page to ask for the mouse after a click
 const UNREAD = 1000; // ms with the stick pushed
@@ -735,11 +737,11 @@ export class ControlChoice {
       return;
     }
     if (this.deafMouse) { if (f.now >= this.askAt) question.begin(); return; }
-    if (this.pushed) this.pushedFor += dt;
+    if (this.pushed) this.pushedFor += Math.min(HITCH, dt);
     if (this.pushed <= DEAF_PX) return;
     const follows = this.went >= this.pushed * 0.0001;
     if (!follows && (this.pushedFor < (this.gain.heard ? SCENE_MS : DEAF_MS) || f.now < this.askAt)) return;
-    if (follows) this.askWait = 0; else question.begin();
+    if (follows) this.askWait = 0; else question.begin(this.gain.heard ? 1 : 2); // the hand has to wait meanwhile
     this.pushed = this.went = this.pushedFor = 0;
   }
 

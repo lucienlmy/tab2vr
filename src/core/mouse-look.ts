@@ -153,6 +153,12 @@ export class Probe {
   }
 }
 
+function pullsAnew(): { yaw: PagePull; pitch: PagePull } {
+  const yaw = new PagePull(), pitch = new PagePull();
+  yaw.other = pitch; pitch.other = yaw;
+  return { yaw, pitch };
+}
+
 export class MouseAim {
   /** Where the player's body faces in the scene, radians; null: where the page's camera does. */
   heading: number | null = null;
@@ -167,18 +173,17 @@ export class MouseAim {
   private rest = { x: 0, y: 0 };
   /** how far the mouse was to turn the page's view since the last frame */
   private sent: Angles = { yaw: 0, pitch: 0 };
-  private readonly pulls = { yaw: new PagePull(), pitch: new PagePull() };
+  private pulls = pullsAnew();
   /** where the page's view is, without full turns: for `pulls` */
   private round = 0;
   private armed = false;
   private again = 0;
+  /** The mouse is in use for something else: nothing is sent, and what the page's view does meanwhile says nothing. The hand's way is made up for after it. */
+  waits = false;
   /** The body has just turned about. */
   onAbout: (() => void) | null = null;
 
-  constructor(readonly options: MouseLook, private readonly move: (x: number, y: number) => void) {
-    const { yaw, pitch } = this.pulls;
-    yaw.other = pitch; pitch.other = yaw;
-  }
+  constructor(readonly options: MouseLook, private readonly move: (x: number, y: number) => void) {}
 
   /**
    * Once per headset frame, before the page's. `view`: the page's camera; `ray`: the controller, relative to the body;
@@ -202,6 +207,7 @@ export class MouseAim {
     const aimed = this.aimed(view, now, sight);
     this.turn(stick, now, Math.min(LONGEST, dt));
     if (!ray) return this.letGo();
+    if (this.waits) { this.pulls = pullsAnew(); return; }
     const held = this.steady.poll(ray, dt, steady, sight); // the hand only: a turn of the body is sharp
     const to = bend({ yaw: this.heading + held.yaw, pitch: Math.max(-MAX_PITCH, Math.min(MAX_PITCH, held.pitch)) }, this.heading, this.level);
     const from = this.hand ?? to;

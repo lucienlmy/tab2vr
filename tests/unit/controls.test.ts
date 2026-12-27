@@ -319,6 +319,14 @@ describe('the person', () => {
     p.play(200, () => 0.5);
     expect(p.yaw).toBeCloseTo(0.5, 1);
   });
+  it('long frames say nothing: a page that hangs again and again is not asked', () => {
+    let on = true;
+    const p = caught(() => on);
+    let asked = 0;
+    on = false; p.play(55, () => { if (p.c.asks) asked++; return 1.5; });
+    on = true; p.play(20, () => 1.5);
+    expect(asked).toBe(0);
+  });
   it('a view that is at its end while the hand points past it has not stopped listening', () => {
     const p = caught(() => true, 1.1);
     let without = 0;

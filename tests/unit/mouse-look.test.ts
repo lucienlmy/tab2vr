@@ -56,6 +56,17 @@ describe('MouseAim', () => {
       expect(Math.abs(view.pitch + i * 0.01)).toBeLessThan(0.0002);
     }
   });
+  it('while the mouse is in use for something else nothing is sent, and the hand has its way right after it', () => {
+    const g = game();
+    g.run(30, { yaw: 0, pitch: 0 });
+    g.sent.length = 0;
+    g.aim.waits = true;
+    for (let i = 0; i < 60; i++) { g.run(1, { yaw: i * 0.01, pitch: 0 }); g.view.yaw += 0.03 * Math.cos(i / 5); }
+    expect(g.sent).toEqual([]);
+    g.aim.waits = false;
+    g.run(60, { yaw: 0.6, pitch: 0 });
+    expect(g.view.yaw).toBeCloseTo(0.6, 2);
+  });
   it('the stick turns the body once for each push', () => {
     const g = game();
     const ray = { yaw: 0, pitch: 0 };

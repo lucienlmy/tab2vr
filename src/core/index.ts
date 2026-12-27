@@ -1425,7 +1425,7 @@ export class Tab2VR {
     this.stickLook = this.mouseAim = null;
     if (!lock || !mouse) return;
     const move = (x: number, y: number) => {
-      if (this.controls?.asks) return;
+      if (this.controls?.asks) return; // the stick; a hand waits by itself
       this.controls?.sent(x);
       // Many pages take a large jump of the mouse for a mistake of the browser, and leave it out or cut it.
       const n = this.own ? 1 : Math.min(20, Math.ceil(Math.hypot(x, y) / 100));
@@ -2170,6 +2170,7 @@ export class Tab2VR {
     const probe = this.controls && playing ? this.probe.poll(this.controls.knowsPerson, aim.level ?? view.pitch, this.win.performance.now(), view.yaw, place.pos) : null;
     this.probe.onDone ??= (sure, ms) => this.log.note(`controls: the page has looked around for ${ms} ms: ${sure ? `it shows the ${this.controls!.person} person` : 'nobody can tell yet whose eyes it shows'}`);
     if (this.controls) this.controls.swings = !!probe && !this.probe.rests;
+    aim.waits = !!this.controls?.asks;
     aim.poll(
       view, probe ?? (ray && free ? { yaw: ray.yaw - rig.centerYaw, pitch: this.help?.pitch(ray.pitch, stick, this.win.performance.now()) ?? ray.pitch } : null), this.help?.takesStick ? { x: stick.x, y: 0 } : stick, playing,
       this.win.performance.now(), this.settings.steadyAim, sighting,
