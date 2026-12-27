@@ -440,14 +440,19 @@ test('a canvas is read without waiting for the graphics card, and what is read i
     for (const [i, color] of ['#ff2000', '#20ff0080', '#0040ff30'].entries()) { ctx.fillStyle = color; ctx.fillRect(40 + i * 330, 100 + i * 200, 250, 300); }
     const get = async (g: Way) => { for (let s = g.next(); ; s = g.next()) { if (s.done) return s.value!; await new Promise((done) => setTimeout(done, 4)); } };
     const all = async () => [await get(reader.small(c, 96, 96)), await get(reader.part(c, 700, 500))];
+    // Chrome up to 160 waits for the graphics card when it is asked for them in the page's own thread, even for what is there.
+    const G = WebGL2RenderingContext.prototype, { getBufferSubData } = G;
+    let here = 0;
+    G.getBufferSubData = function (this: WebGL2RenderingContext, ...a: unknown[]) { here++; return (getBufferSubData as (...a: unknown[]) => void).apply(this, a); } as typeof getBufferSubData;
     const quick = await all(), still = !reader.broken;
+    G.getBufferSubData = getBufferSubData;
     reader.broken = true;
     const usual = await all();
     // Pixels that let little through have hardly any colour left to compare: with their alpha, as they are shown.
     const off = quick.map((q, k) => { let most = 0, wrong = 0; for (let i = 0; i < q.length; i++) { const at = i | 3, d = Math.abs(q[i]! * (i === at ? 1 : q[at]! / 255) - usual[k]![i]! * (i === at ? 1 : usual[k]![at]! / 255)); most = Math.max(most, d); if (d > 3) wrong++; } return { most, wrong: wrong / q.length }; });
-    return { used, still, off, sizes: quick.map((q) => q.length), empty: quick.map((q) => !q.some((n) => n > 0)) };
+    return { used, still, here, off, sizes: quick.map((q) => q.length), empty: quick.map((q) => !q.some((n) => n > 0)) };
   });
-  expect(r).toMatchObject({ used: true, still: true, sizes: [96 * 96 * 4, 700 * 500 * 4], empty: [false, false] });
+  expect(r).toMatchObject({ used: true, still: true, here: 0, sizes: [96 * 96 * 4, 700 * 500 * 4], empty: [false, false] });
   expect(r.off[1]!.most, 'as it is').toBeLessThanOrEqual(2);
   expect(r.off[0]!.wrong, 'made small: only the edges may differ').toBeLessThan(0.05);
 });

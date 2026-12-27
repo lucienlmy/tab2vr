@@ -1,6 +1,8 @@
 // Looking at what is on a canvas of the page. Its pixels are on the graphics card, and whoever asks for them there waits until the card
 // has done all that it was given before, the game's last frame included: up to 10 ms, and a frame of the headset is late. So the card is
 // asked to put them aside, and they are fetched when it has. To bring all of a large canvas over takes long, too: it is made small there first.
+// Chrome up to 160 waits even then: getBufferSubData asks the graphics process, and that first does all the game has given it, 20 to 170 ms on
+// a weak card. So a thread of our own fetches them, and the game does not stand still. Not every page lets us have one: then we fetch them here.
 
 /** What the page draws with a graphics context is gone from its canvas once the frame is over: this is what was on it then. */
 const kept = new WeakMap<HTMLCanvasElement, HTMLCanvasElement>();
@@ -29,6 +31,8 @@ const PART = 1 << 19; // bytes that are fetched at a time: all of a HUD at once 
 
 /** Reads canvases of the page, and our own, one after another. */
 export class CanvasReader {
+  private aside: Aside | null = null;
+  private alone = false; // no thread here
   private card: Card | null = null;
   private usual: SmallCopy;
   private broken = false;
@@ -45,11 +49,26 @@ export class CanvasReader {
   part(canvas: HTMLCanvasElement, width: number, height: number): Reading { return this.read(canvas, [[width, height]], false); }
 
   release(): void {
+    this.aside?.dispose();
+    this.aside = null;
     this.card?.dispose();
     this.card = null;
   }
 
   private *read(canvas: HTMLCanvasElement, sizes: ReadonlyArray<readonly [number, number]>, whole = true): Reading {
+    if (!this.broken && !this.alone) {
+      try {
+        const { win } = this, aside = (this.aside ??= new Aside(win)), answer = aside.ask(canvas, sizes, whole), from = win.performance.now();
+        while (answer.pixels === undefined && win.performance.now() - from < PATIENCE) yield true;
+        if (answer.pixels) return answer.pixels;
+        if (this.aside !== aside) return null; // we have left VR meanwhile
+      } catch (e) {
+        if ((e as Error).name === 'SecurityError') return null;
+      }
+      this.alone = true;
+      this.aside?.dispose();
+      this.aside = null;
+    }
     if (!this.broken) {
       try {
         const { win } = this, card = (this.card ??= new Card(win)), ready = card.ask(canvas, sizes, whole), from = win.performance.now();
@@ -66,17 +85,17 @@ export class CanvasReader {
   }
 }
 
-/** A graphics context of our own. */
-class Card {
-  private readonly gl: WebGL2RenderingContext;
-  private readonly source: WebGLFramebuffer;
-  /** One for each part: the browser hands over without a wait only what is fetched first from a buffer, then it asks the card again. */
-  private readonly buffers: WebGLBuffer[] = [];
-  private readonly steps: Array<{ frame: WebGLFramebuffer; pixels: WebGLRenderbuffer; w: number; h: number }> = [];
-  private asked: { w: number; h: number; rows: number; sync: WebGLSync } | null = null;
+type Sizes = ReadonlyArray<readonly [number, number]>;
 
-  constructor(win: Window & typeof globalThis) {
-    const gl = new win.OffscreenCanvas(1, 1).getContext('webgl2', { antialias: false, depth: false, powerPreference: 'high-performance' });
+/** A graphics context of our own, it makes canvases small. */
+class Shrinker {
+  readonly gl: WebGL2RenderingContext;
+  private readonly source: WebGLFramebuffer;
+  private readonly steps: Array<{ frame: WebGLFramebuffer; pixels: WebGLRenderbuffer; w: number; h: number }> = [];
+
+  constructor(win: Window & typeof globalThis, readonly canvas = new win.OffscreenCanvas(1, 1)) {
+    // Not multiplied by their alpha: that is how the pixels are read.
+    const gl = canvas.getContext('webgl2', { antialias: false, depth: false, premultipliedAlpha: false, powerPreference: 'high-performance' });
     if (!gl) throw new Error('no context');
     this.gl = gl;
     const texture = gl.createTexture();
@@ -86,10 +105,9 @@ class Card {
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
   }
 
-  /** Returns whether it is there. */
-  ask(canvas: HTMLCanvasElement, sizes: ReadonlyArray<readonly [number, number]>, whole: boolean): () => boolean {
+  /** What is to be read is bound after it, its first row is the top one. */
+  shrink(canvas: HTMLCanvasElement, sizes: Sizes, whole: boolean): void {
     const { gl } = this;
-    this.forget();
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, canvas);
     let [from, fw, fh] = [this.source, canvas.width, canvas.height];
     if (whole) sizes.forEach(([w, h], i) => {
@@ -99,8 +117,133 @@ class Card {
       gl.blitFramebuffer(0, 0, fw, fh, 0, 0, w, h, gl.COLOR_BUFFER_BIT, gl.LINEAR);
       [from, fw, fh] = [frame, w, h];
     });
-    const [w, h] = sizes.at(-1)!;
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, from);
+  }
+
+  dispose(): void { this.gl.getExtension('WEBGL_lose_context')?.loseContext(); }
+
+  private step(i: number, w: number, h: number): { frame: WebGLFramebuffer } {
+    const { gl } = this, s = (this.steps[i] ??= { frame: gl.createFramebuffer(), pixels: gl.createRenderbuffer(), w: 0, h: 0 });
+    if (s.w === w && s.h === h) return s;
+    Object.assign(s, { w, h });
+    gl.bindRenderbuffer(gl.RENDERBUFFER, s.pixels);
+    gl.renderbufferStorage(gl.RENDERBUFFER, gl.RGBA8, w, h);
+    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, s.frame);
+    gl.framebufferRenderbuffer(gl.DRAW_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, s.pixels);
+    return s;
+  }
+}
+
+/** The pixels, once they are there. Null: there won't be any. */
+interface Answer { pixels?: Bytes | null }
+
+/** A thread of our own fetches them. */
+class Aside {
+  private readonly small: Shrinker;
+  private readonly worker: Worker;
+  private readonly url: string;
+  private readonly waiting = new Map<number, Answer>();
+  private asked = 0;
+  private dead = false;
+
+  constructor(private readonly win: Window & typeof globalThis) {
+    this.small = new Shrinker(win);
+    this.url = win.URL.createObjectURL(new win.Blob([`(${fetching.toString()})()`], { type: 'text/javascript' }));
+    try {
+      this.worker = new win.Worker(this.url);
+      this.worker.onmessage = ({ data: { id, pixels } }: MessageEvent<{ id: number; pixels: Bytes | null }>) => {
+        const answer = this.waiting.get(id);
+        if (answer) answer.pixels = pixels;
+        this.waiting.delete(id);
+      };
+      this.worker.onerror = (e) => { e.preventDefault(); this.end(); }; // the page's rules may forbid it, that comes later
+    } catch (e) {
+      this.small.dispose();
+      win.URL.revokeObjectURL(this.url);
+      throw e;
+    }
+  }
+
+  ask(canvas: HTMLCanvasElement, sizes: Sizes, whole: boolean): Answer {
+    const { small, waiting } = this, { gl, canvas: own } = small, [w, h] = sizes.at(-1)!, answer: Answer = {};
+    if (this.dead || gl.isContextLost()) return { pixels: null };
+    small.shrink(canvas, sizes, whole);
+    if (own.width !== w || own.height !== h) { own.width = w; own.height = h; }
+    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
+    gl.blitFramebuffer(0, 0, w, h, 0, h, w, 0, gl.COLOR_BUFFER_BIT, gl.NEAREST); // a canvas has its first row at the bottom
+    const picture = own.transferToImageBitmap(), id = ++this.asked;
+    waiting.clear(); // nobody waits for an earlier one any more
+    waiting.set(id, answer);
+    this.worker.postMessage({ id, picture }, [picture]);
+    return answer;
+  }
+
+  dispose(): void {
+    this.end();
+    this.worker.terminate();
+    this.small.dispose();
+    this.win.URL.revokeObjectURL(this.url);
+  }
+
+  private end(): void {
+    this.dead = true;
+    for (const answer of this.waiting.values()) answer.pixels = null;
+    this.waiting.clear();
+  }
+}
+
+/** Runs in the thread, from its text: nothing from outside of it is there. One picture after another, they come in this order. */
+function fetching(): void {
+  const scope = globalThis as unknown as { onmessage: unknown; postMessage(message: unknown, transfer?: Transferable[]): void };
+  let gl: WebGL2RenderingContext | null = null, last: Promise<void> = Promise.resolve();
+  const start = (): WebGL2RenderingContext | null => {
+    const g = new OffscreenCanvas(1, 1).getContext('webgl2', { antialias: false, depth: false, powerPreference: 'high-performance' });
+    if (!g) return null;
+    const texture = g.createTexture();
+    g.bindTexture(g.TEXTURE_2D, texture);
+    g.bindFramebuffer(g.READ_FRAMEBUFFER, g.createFramebuffer());
+    g.framebufferTexture2D(g.READ_FRAMEBUFFER, g.COLOR_ATTACHMENT0, g.TEXTURE_2D, texture, 0);
+    g.bindBuffer(g.PIXEL_PACK_BUFFER, g.createBuffer());
+    return g;
+  };
+  const read = async (picture: ImageBitmap): Promise<Uint8ClampedArray<ArrayBuffer> | null> => {
+    const g = (gl ??= start()), { width: w, height: h } = picture;
+    if (!g) return null;
+    g.texImage2D(g.TEXTURE_2D, 0, g.RGBA8, g.RGBA, g.UNSIGNED_BYTE, picture);
+    picture.close();
+    // Still not all at once: the graphics process, too, would stop for it until the card is ready, and the game's next frame with it.
+    g.bufferData(g.PIXEL_PACK_BUFFER, w * h * 4, g.STREAM_READ);
+    g.readPixels(0, 0, w, h, g.RGBA, g.UNSIGNED_BYTE, 0);
+    const sync = g.fenceSync(g.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    if (!sync) return null;
+    g.flush();
+    while (!g.isContextLost() && g.getSyncParameter(sync, g.SYNC_STATUS) !== g.SIGNALED) await new Promise((done) => setTimeout(done, 2));
+    g.deleteSync(sync);
+    if (g.isContextLost()) return null;
+    const pixels = new Uint8ClampedArray(w * h * 4);
+    g.getBufferSubData(g.PIXEL_PACK_BUFFER, 0, pixels);
+    return pixels;
+  };
+  scope.onmessage = ({ data: { id, picture } }: MessageEvent<{ id: number; picture: ImageBitmap }>) => {
+    last = last.then(() => read(picture)).catch(() => null).then((pixels) => { scope.postMessage({ id, pixels }, pixels ? [pixels.buffer] : []); });
+  };
+}
+
+/** Fetched here. */
+class Card {
+  private readonly gl: WebGL2RenderingContext;
+  /** One for each part: the browser hands over without a wait only what is fetched first from a buffer, then it asks the card again. */
+  private readonly buffers: WebGLBuffer[] = [];
+  private asked: { w: number; h: number; rows: number; sync: WebGLSync } | null = null;
+
+  constructor(win: Window & typeof globalThis, private readonly small = new Shrinker(win)) { this.gl = small.gl; }
+
+  /** Returns whether it is there. */
+  ask(canvas: HTMLCanvasElement, sizes: Sizes, whole: boolean): () => boolean {
+    const { gl } = this;
+    this.forget();
+    this.small.shrink(canvas, sizes, whole);
+    const [w, h] = sizes.at(-1)!;
     const rows = Math.max(1, Math.floor(PART / (w * 4))), parts = Math.ceil(h / rows);
     for (const b of this.buffers.splice(parts)) gl.deleteBuffer(b);
     for (let i = 0; i < parts; i++) {
@@ -131,22 +274,11 @@ class Card {
     return pixels;
   }
 
-  dispose(): void { this.gl.getExtension('WEBGL_lose_context')?.loseContext(); }
+  dispose(): void { this.small.dispose(); }
 
   private forget(): void {
     if (this.asked) this.gl.deleteSync(this.asked.sync);
     this.asked = null;
-  }
-
-  private step(i: number, w: number, h: number): { frame: WebGLFramebuffer } {
-    const { gl } = this, s = (this.steps[i] ??= { frame: gl.createFramebuffer(), pixels: gl.createRenderbuffer(), w: 0, h: 0 });
-    if (s.w === w && s.h === h) return s;
-    Object.assign(s, { w, h });
-    gl.bindRenderbuffer(gl.RENDERBUFFER, s.pixels);
-    gl.renderbufferStorage(gl.RENDERBUFFER, gl.RGBA8, w, h);
-    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, s.frame);
-    gl.framebufferRenderbuffer(gl.DRAW_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, s.pixels);
-    return s;
   }
 }
 
