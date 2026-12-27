@@ -392,7 +392,8 @@ const aside = (yaw: number, way: Vec): number => (Math.cos(yaw) * way[0] - Math.
 
 const STEP = 400; // ms
 const REST = 150; // ms
-const TURNS = 4, LONG = 5; // steps: to both sides, or to one
+const TURNS = 4; // steps, to both sides
+const ROUND = 1.75; // rad, to one side
 
 /** Sideways: a car turns, and only while it rolls; who walks steps aside. One that goes ahead without turning is still no walker:
  *  the camera behind a car follows late, and may look along the road all the time. But a view that does not turn by a hair on a way
@@ -406,6 +407,8 @@ export class WheelWatch {
   private feet = false;
   /** since then: how long the view has gone with the stick without a break, to the left and to the right */
   private readonly turns: [number, number] = [0, 0];
+  /** and how far it has come round by that */
+  private readonly arcs: [number, number] = [0, 0];
 
   /** `rolls`: something else says so, too, like a page that names its pedals. Then the first turn is enough. */
   poll(side: number, pos: Vec, yaw: number, now: number, rolls = false): void {
@@ -419,13 +422,14 @@ export class WheelWatch {
     else if (stays || (moved > 0.2 && Math.abs(turned) < 0.01 && beside > 0.5)) this.votes--;
     this.votes = Math.max(-3, Math.min(3, this.votes));
     if (stays && !this.feet) { this.feet = true; this.wheel = false; }
-    const { turns } = this, to = way > 0 ? 1 : 0;
+    const { turns, arcs } = this, to = way > 0 ? 1 : 0;
     // A car turns all the time that the stick is aside, and goes where it looks. One step without that, and it begins anew: a gate turns the view, too.
-    // Its tail may slide outwards, but it never goes far to the side that it turns to.
+    // Its tail may slide outwards, but it never goes far to the side that it turns to. To one side only a wide turn counts: a gate or a bend in the path
+    // may take two seconds, too, but it does not lead back.
     const ahead = -wrap(Math.atan2(from.pos[0] - pos[0], from.pos[2] - pos[2]) - from.yaw) * way < 1;
-    if (goes && ahead) turns[to] = Math.min(LONG, turns[to] + 1);
-    else if (moved > 0.2 || turned < -0.03) turns[to] = 0;
-    if (this.votes >= 2 && (Math.min(...turns) >= TURNS || (!this.feet && (rolls || turns[to] >= LONG)))) this.wheel = true;
+    if (goes && ahead) { turns[to]++; arcs[to] += turned; }
+    else if (moved > 0.2 || turned < -0.03) turns[to] = arcs[to] = 0;
+    if (this.votes >= 2 && (Math.min(...turns) >= TURNS || (!this.feet && (rolls || (turns[to] >= TURNS && arcs[to] > ROUND))))) this.wheel = true;
     if (this.votes <= -2) this.wheel = false;
   }
 }

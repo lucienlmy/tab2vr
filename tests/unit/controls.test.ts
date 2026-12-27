@@ -193,11 +193,11 @@ describe('what a page is played with', () => {
     const car = game(), feet = game();
     car.run(100);
     const round = (i: number) => ({ yaw: -i * 0.01, pos: [10 - 10 * Math.cos(i * 0.01), 1.6, -10 * Math.sin(i * 0.01)] as [number, number, number] });
-    car.run(200, { walks: true, side: 1 }, round);
+    car.run(260, { walks: true, side: 1 }, round);
     expect(car.c.wheel).toBe(true);
     const half = game();
     half.run(100);
-    half.run(200, { walks: true, side: 0.5 }, round);
+    half.run(260, { walks: true, side: 0.5 }, round);
     expect(half.c.wheel, 'the key is down with half a stick, too').toBe(true);
     feet.run(100);
     feet.run(200, { walks: true, side: 1 }, (i) => ({ pos: [i * 0.05, 1.6, 0] }));
@@ -209,7 +209,7 @@ describe('what a page is played with', () => {
     let x = 0, z = 0, yaw = 0;
     const go = (frames: number, side: number, turn: number) => run(frames, { walks: true, side }, () => ({ pos: [(x += 0.05 * side), 1.6, (z -= 0.6)], yaw: (yaw -= turn * side) }));
     go(120, 1, 0); // it slides to the side a little on its way ahead
-    go(200, -1, 0.004);
+    go(200, -1, 0.004); go(200, 1, 0.004);
     expect(c.wheel).toBe(true);
   });
   it('who has stepped aside under a view that stood still is in no car when the page turns it after him for a while; when it goes with the stick to both sides, he is', () => {
@@ -232,8 +232,8 @@ describe('what a page is played with', () => {
       run(100);
       let x = 0, z = 0, yaw = 0;
       const go = (frames: number, to: number, turn: number) => run(frames, { walks: true, side: to * side }, () => ({ pos: [(x += Math.cos(yaw) * 0.03 * to * side - Math.sin(yaw) * 0.05), 1.6, (z -= Math.cos(yaw) * 0.05 + Math.sin(yaw) * 0.03 * to * side)], yaw: (yaw -= turn * to * side) }));
-      go(100, 0.5, 0.004);
-      expect(c.wheel, 'the first one').toBe(false);
+      go(190, 0.5, 0.004);
+      expect(c.wheel, 'the first one, for three seconds').toBe(false);
       for (let k = 0; k < 3; k++) { go(70, 1, 0.004); go(80, 1, 0); go(70, -1, 0.004); go(80, -1, 0); }
       expect(c.wheel).toBe(false);
     }
