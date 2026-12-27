@@ -1180,6 +1180,11 @@ if (params.get('ui') === 'beside') {
   card.position.set(-0.8, 0.3, -3);
   world.add(card);
   beside = () => second.render(world, eye);
+  // From the hero who moves to a weapon that stands there: drawn once, when it has been loaded.
+  state.shop = () => {
+    beside = null;
+    setTimeout(() => { card.material.color.set(0xffff00); second.render(world, eye); }, 300);
+  };
 }
 
 // Like a story before the game: its pictures are drawn without three.js, on a canvas of their own over the whole window.

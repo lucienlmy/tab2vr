@@ -201,6 +201,19 @@ test('what a second renderer of the page draws on a canvas over the game is on t
   expect(errors).toEqual([]);
 });
 
+test('what a second renderer draws only once, when it has been loaded, takes the place of what moved there before', async ({ page }) => {
+  test.setTimeout(60_000);
+  const errors = await open(page, 'mode=composer&ui=beside');
+  await enterVr(page);
+  const both = async (color: 'cyan' | 'yellow') => { const { left, right } = await eyes(page, color); return Math.min(left.count, right.count); };
+  await expect.poll(() => both('cyan'), { message: 'what moves', timeout: SLOW }).toBeGreaterThan(100);
+  const before = await both('yellow');
+  await page.evaluate(() => { (window.__fixture as unknown as { shop(): void }).shop(); });
+  await expect.poll(() => both('yellow'), { message: 'what stands there', timeout: SLOW }).toBeGreaterThan(before + 100);
+  expect(await both('cyan'), 'the old one is gone').toBe(0);
+  expect(errors).toEqual([]);
+});
+
 test('a larger canvas in a closed dialog, drawn once in advance, is not where the world is', async ({ page }) => {
   const errors = await open(page, 'mode=composer&ui=closed');
   await expect.poll(() => page.evaluate(() => (window.__tab2vr as unknown as { views: unknown[] }).views.length), { timeout: SLOW }).toBe(2);

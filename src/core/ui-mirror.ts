@@ -280,7 +280,7 @@ export class UiMirror {
   pageBegins(): void { this.gate.begin(); }
   pageEnds(): void { this.gate.end(); this.canvases.frameEnds(); }
   /** Another renderer of the page than the game's has drawn on its canvas. */
-  drewBeside(c: HTMLCanvasElement): void { this.canvases.drew(c); }
+  drewBeside(c: HTMLCanvasElement): void { this.canvases.drew(c, this.state === 'menu'); }
 
   /** Where our screen hangs, whether there is anything on it or not. Null: it is switched off, or it can't be made. */
   screenFor<S extends FlatScreen>(host: ScreenHost<S>): S | null {

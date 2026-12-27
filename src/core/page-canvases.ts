@@ -110,6 +110,7 @@ export function watchDraws(gl: Drawing, drawn: () => void): () => void {
 const W = 160, H = 90; // pixels to look at
 const AGAIN = 3000; // ms until one that had nothing to show is looked at again
 const SMALL = 24; // px
+const ALONE = 100; // ms: a picture that comes later than this after the last one is no part of a film
 const FAINT = 0.1; // film grain and the like: in VR it would only veil the menu
 
 export type Look = 'hud' | 'empty' | 'picture';
@@ -134,11 +135,22 @@ export class PageCanvases {
   private readonly fresh = new Set<HTMLCanvasElement>();
   private readonly copied = new Set<HTMLCanvasElement>();
   private readonly watched = new Map<HTMLCanvasElement, () => void>();
+  private readonly drawnAt = new WeakMap<HTMLCanvasElement, number>(); // ms
 
   constructor(private readonly win: Window & typeof globalThis, private readonly reader: CanvasReader, private readonly other: (c: HTMLCanvasElement) => boolean = () => false) {}
 
-  /** Another renderer of the page has drawn on its canvas. */
-  drew(c: HTMLCanvasElement): void { if (this.wanted.has(c)) this.fresh.add(c); }
+  /**
+   * Another renderer of the page has drawn on its canvas. What moves is copied as often as we look, but a weapon in a shop is drawn once and then
+   * stands there: its only picture must not be missed. `every`: in a menu, where the page may go from the one to the other at any time.
+   */
+  drew(c: HTMLCanvasElement, every = false): void {
+    const now = this.win.performance.now(), before = this.drawnAt.get(c) ?? -Infinity;
+    this.drawnAt.set(c, now);
+    if (this.fresh.has(c) || !(this.wanted.has(c) || (c.isConnected && (every || now - before > ALONE)))) return;
+    this.fresh.add(c);
+    // Drawn when something had been loaded, between two frames: the browser wipes it before the next one.
+    if (this.fresh.size === 1) this.win.queueMicrotask(() => { this.frameEnds(); });
+  }
 
   /** The page's frame is over, and what it has drawn is still there. */
   frameEnds(): void {
