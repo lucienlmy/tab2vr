@@ -143,6 +143,23 @@ describe('how many units a meter is', () => {
     expect(w.go(0.1, 0.8, 5000, { near: 0.01 }), 'and back').toBeLessThan(0.1);
   });
 
+  it('is known again when the squirrel is back, even up on a trunk', () => {
+    const w = world({ near: 0.006 }), m = w.go(0.07, 0.4);
+    expect(m).toBeCloseTo(0.04, 4);
+    expect(w.go(1.7, 1.5, 70000, { near: 0.04 }), 'a man').toBe(1);
+    expect(w.go(5.3, 0, 2000, { near: 0.006 }), 'on a trunk').toBe(m);
+    expect(w.go(1.7, 1.5, 4000, { near: 0.04 }), 'a man again').toBe(1);
+    expect(w.go(5.3, 0, 2000, { near: 0.006 })).toBe(m);
+  });
+
+  it('that turned out wrong does not come back', () => {
+    const w = world({ near: 0.006 });
+    w.go(0.07, 0, 1000);
+    expect(w.go(1.7, 1.5, 6000), 'he gets up').toBe(1);
+    w.go(1.7, 1.5, 2000, { near: 0.04 });
+    expect(w.go(1.7, 1.5, 4000, { near: 0.006 })).toBe(1);
+  });
+
   it('glides there', () => {
     const w = world({ near: 0.01 });
     let last = 1, most = 1;

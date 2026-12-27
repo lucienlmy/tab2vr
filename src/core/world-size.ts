@@ -85,9 +85,13 @@ export class WorldSize {
   private over = false;
   /** He has not walked yet. */
   private guess = false;
+  /** Units: how near the camera of somebody small sees things. */
+  private cut = 0;
   private agree = 0;
   private tries = 0;
   private was = false;
+  /** Who was here before is known again by his camera: he may hang on a trunk now, with nothing to stand on. */
+  private known: { near: number; goal: number; small: number; guess: boolean } | null = null;
   /** What is below somebody as small as his camera says, and how far. */
   private floor: { object: Object3D; high: number } | null = null;
   private first = -1;
@@ -134,13 +138,22 @@ export class WorldSize {
   private walks(s: Sight, took: number): void {
     if (this.goal < 1) {
       if (s.near > this.small * CLOSE) { // the game has another hero
+        this.known = { near: this.cut, goal: this.goal, small: this.small, guess: this.guess };
         this.looks = []; this.guess = false; this.agree = 0;
         this.set(1, 'who walks there now is not that small', s.now);
         return;
       }
+      this.cut = s.near;
       if (!this.guess) return;
     }
-    if (this.over || this.table) return;
+    if (this.table) return;
+    const { known } = this;
+    if (this.goal === 1 && known?.near === s.near) {
+      this.small = known.small; this.guess = known.guess; this.looks = []; this.usual = 0; this.agree = 0; this.over = false; this.job = null; this.known = null;
+      this.set(known.goal, 'who was there before is back', s.now);
+      return;
+    }
+    if (this.over) return;
     if (s.plays) this.played += took;
     if (s.near > LOW * CLOSE) return; // a man's: nothing to look for, unless the game changes its hero
     if (this.played > PATIENCE && !this.low) { this.over = true; this.job = null; return; }
