@@ -8,6 +8,8 @@
 // One that does nothing at once and all of it a whole frame or two later is no such camera: the page only shows its view that much later. Then
 // each move is held against what the camera does that many frames after it.
 // A page that only turns less while the player takes aim does not move its camera by itself.
+// Nor does one that has kept the mouse from the player for a blow of its own, and gives it back little by little: it turns less both ways, and
+// just as much. It aims where its camera looks, however far that is from the hand, and is brought there at once.
 
 const FELT = 0.0015; // radians: a smaller move says nothing about how much the camera turns for it
 const ODD = 0.0035; // the camera is this far from where the mouse has sent it: something is going on
@@ -30,6 +32,10 @@ const STEP = 50; // it goes this much a frame at most, as pages do that would no
 const SWAY = 0.0017; // radians, to and fro: a tenth of a degree
 const LATEST = 2, SHOWS = 0.15; // frames that a view may be behind; the camera does at least so much of a move in one of them
 const AHEAD = 6, MOST = 12; // frames that say it is another one than was thought, and how many of them count
+const SHORT = 8; // frames that show whether the view turns alike both ways
+const FAR = 0.17, THERE = 0.05; // radians from the hand: only then the aim has to be brought back at once; and until it is so near
+const HASTE = 0.45; // of the way in a frame, in two frames of four
+const LOUD = 0.006; // radians, to and fro, while the aim is nowhere near the hand: it has to show soon when the mouse works again
 const TRAILS = 20, NEAR = 4; // frames that show a camera which follows late, and how many of its moves it is behind at most
 
 export class PagePull {
@@ -70,9 +76,17 @@ export class PagePull {
   private votes = [0, 0, 0];
   /** The page has its camera pulled aside now. */
   held = false;
+  /** The aim is far from the hand, and it is known that it is where the camera looks. */
+  free = false;
+  /** For so many frames the page has had its camera pulled aside the other way; more than `SHORT`: and this way it has answered since. */
+  private heard = 0;
+  /** how much of a move the view does just now, both ways */
+  private part = 1;
+  /** how far the hand was from the aim the last time */
+  private away = 0;
 
   /** The hand was away, or the player took aim. How much the camera turns usually is as it was. */
-  reset(): void { this.last = null; this.rows = []; this.line = []; this.calm(); }
+  reset(): void { this.free = false; this.away = 0; this.last = null; this.rows = []; this.line = []; this.calm(); }
 
   /** Once a frame. `view`: where the page's camera looks; `sent`: how far the mouse was to turn it since the last time. Returns where the page aims. */
   poll(view: number, sent: number, now: number): number {
@@ -94,6 +108,14 @@ export class PagePull {
     this.rows = [...this.rows.slice(1 - LOOKS), [sent, by]];
     if (this.isLater()) return this.held ? this.meant : this.meant = view;
     if (this.trails >= TRAILS) return this.meant = view;
+    if (this.free || this.held || this.other?.held || Math.abs(this.away) > FAR) {
+      const alike = this.bothWays();
+      if (this.free ? alike === false || Math.abs(this.away) < THERE : alike) {
+        this.free = !this.free;
+        this.calm();
+      }
+      if (this.free) return this.meant = view;
+    }
     this.slip = this.slip * 0.8 + by - due;
     const strange = Math.abs(this.slip) >= ODD;
     if (!this.odd) {
@@ -138,13 +160,19 @@ export class PagePull {
     return view;
   }
 
-  /** What to send of `back`, which brings the page's aim to the hand. */
-  send(back: number): number {
-    const now = this.count & 2;
-    if (this.held) return back + (now ? SWAY : -SWAY);
-    if (!this.odd) return back;
+  /** What to send to bring the page's aim to the hand, `away` radians from it: `share` of that. */
+  send(away: number, share: number): number {
+    const now = this.count & 2, back = away * share;
+    this.away = away;
+    if (this.free) return now ? (HASTE * away) / this.part : 0;
+    const { other } = this, lost = other && (this.held ? other.held : Math.abs(away) < FAR && (Math.abs(other.away) > FAR || (other.held && this.heard <= SHORT)));
+    if (!other?.held) this.heard = 0;
+    else if (this.heard < SHORT) this.heard++;
+    else if (this.heard === SHORT) { const { much, off } = this.answer(this.rows.slice(-SHORT)); if (much - off > this.usual * WEAK) this.heard++; }
+    const sway = lost ? LOUD : this.held ? SWAY : 0, extra = now ? sway : -sway;
+    if (this.held || !this.odd) return back + extra;
     const most = this.known || this.since > WAIT ? FAST : GENTLY;
-    return now ? Math.max(-most, Math.min(most, 2 * back)) : 0;
+    return (now ? Math.max(-most, Math.min(most, 2 * back)) : 0) + extra;
   }
 
   private calm(): void { this.odd = this.held = false; this.quiet = this.slip = 0; this.seen = []; }
@@ -169,6 +197,17 @@ export class PagePull {
 
   private shifted(late: number): Array<[sent: number, by: number]> {
     return this.rows.map(([, by], i) => [this.line[this.rows.length - 1 - i + late] ?? 0, by]);
+  }
+
+  /** Whether the view has answered the mouse lately, and as much one way as the other. Null: it does not show. */
+  private bothWays(): boolean | null {
+    const { other } = this;
+    if (!other || other.late !== this.late) return null;
+    const a = this.answer(this.rows.slice(-SHORT)), b = other.answer(other.rows.slice(-SHORT));
+    if (!(a.off < ALIKE && b.off < ALIKE)) return null;
+    if (Math.min(a.much, b.much) < NONE || Math.abs(a.much - b.much) > ALIKE) return false;
+    this.part = Math.min(1, (a.much + b.much) / 2);
+    return true;
   }
 
   /** The view turns that much less the other way, too. */

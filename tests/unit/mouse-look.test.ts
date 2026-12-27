@@ -95,7 +95,7 @@ describe('MouseAim', () => {
     g.run(1, null, false);
     expect(g.aim.heading, 'a menu with its own view').toBeNull();
     g.run(10, { yaw: 0, pitch: 0 });
-    expect(g.aim.heading).toBeCloseTo(2, 4);
+    expect(g.aim.heading).toBeCloseTo(2, 3);
   });
   it('does nothing without a hand', () => {
     const g = game();

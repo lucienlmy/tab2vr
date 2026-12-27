@@ -112,6 +112,24 @@ describe('PagePull', () => {
     }
     expect(Math.max(...off)).toBeLessThan(0.5);
   });
+  it('a page that has kept the mouse for a blow of its own, and gives it back little by little, has the hand again at once', () => {
+    // A wrestle: the camera stands still, the hand goes elsewhere, and afterwards the mouse turns the view by less than half at first.
+    for (const seconds of [0.5, 1, 5]) for (const still of [true, false]) for (const to of [15, 60, -120]) for (const start of [3, 3.01, 3.03, 3.04]) {
+      let yaw = 0, look = 0, now = 0, t = 0, back = -1;
+      const end = start + seconds, aim = new MouseAim({ turn: 0.002 }, (x, y) => {
+        const gain = t < start ? 1 : t < end ? 0 : 1 - 0.62 * Math.exp(end - t);
+        yaw -= x * 0.002 * gain; look -= y * 0.002 * gain;
+      });
+      for (; t < end + 3 && back < 0; t += 1 / 72) {
+        now += 1000 / 72;
+        const sway = still ? 0 : 8 * DEG * Math.sin(t * 5), hand = { yaw: (t > start + seconds / 3 ? to * DEG : 0) + sway, pitch: sway };
+        aim.poll({ yaw, pitch: look }, hand, { x: 0, y: 0 }, true, now, 0);
+        if (t > end && Math.hypot(yaw - hand.yaw, look - hand.pitch) < 4 * DEG) back = t - end;
+      }
+      expect(back, `${seconds} s, still ${still}, ${to} degrees, from ${start}`).toBeGreaterThanOrEqual(0);
+      expect(back, `${seconds} s, still ${still}, ${to} degrees, from ${start}`).toBeLessThan(0.4);
+    }
+  });
   it('the kick of a gun is pulled back to the hand as before', () => {
     for (const late of [0, 0.04]) for (const spring of [false, true]) {
       // ten shots a second, a degree each, in three frames; with `spring` the page brings half of it back

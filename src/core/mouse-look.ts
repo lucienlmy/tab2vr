@@ -211,7 +211,7 @@ export class MouseAim {
     // come back only slowly. A page that turns less while the player takes aim needs that much more.
     const due = sight ? to : from;
     const { yaw, pitch } = this.pulls;
-    this.send(wrap(to.yaw - from.yaw) + yaw.send(wrap(due.yaw - aimed.yaw) * k(yaw)), to.pitch - from.pitch + pitch.send((due.pitch - aimed.pitch) * k(pitch)));
+    this.send(wrap(to.yaw - from.yaw) + yaw.send(wrap(due.yaw - aimed.yaw), k(yaw)), to.pitch - from.pitch + pitch.send(due.pitch - aimed.pitch, k(pitch)));
   }
 
   /** Where the page aims: where its camera looks, unless it has pulled that aside. Taking aim changes how much the view turns: nothing is told from it then. */
