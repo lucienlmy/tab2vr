@@ -217,7 +217,9 @@ function fetching(): void {
     const sync = g.fenceSync(g.SYNC_GPU_COMMANDS_COMPLETE, 0);
     if (!sync) return null;
     g.flush();
-    while (!g.isContextLost() && g.getSyncParameter(sync, g.SYNC_STATUS) !== g.SIGNALED) await new Promise((done) => setTimeout(done, 2));
+    // Chrome up to 160 lets the fetching, too, wait behind all that the game has given the card. To wait for the word that it is ready
+    // and only then get in line takes twice as long, half a second on a weak card: a head start is enough.
+    for (const from = performance.now(); performance.now() - from < 20 && !g.isContextLost() && g.getSyncParameter(sync, g.SYNC_STATUS) !== g.SIGNALED;) await new Promise((done) => setTimeout(done, 2));
     g.deleteSync(sync);
     if (g.isContextLost()) return null;
     const pixels = new Uint8ClampedArray(w * h * 4);
