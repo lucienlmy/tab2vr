@@ -117,5 +117,6 @@ it('what lies on a panel made of a picture is painted over the picture, and the 
   };
   expect(order(true)).toEqual(['#111', '#321', '#432', 'wood', '#f00']);
   expect(order(false), 'an icon').toEqual(['#111', '#321', '#f00', '#432', 'wood']);
+  expect(order(false, [{ kind: 'button', x: 5, y: 5, w: 70, h: 70, color: '#00f' } as Box, { kind: 'plate', x: 30, y: 30, w: 10, h: 10, color: '#0f0' } as Box]), 'a badge on a button').toEqual(['#111', '#321', '#f00', '#00f', '#0f0', '#432', 'wood']);
   expect(order(true, [{ kind: 'button', x: 5, y: 5, w: 70, h: 70, color: '#00f' } as Box]), 'the face of a button').toEqual(['#111', '#321', '#f00', '#00f', '#432', 'wood']);
 });

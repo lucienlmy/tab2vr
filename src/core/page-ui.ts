@@ -1299,11 +1299,18 @@ export function drawPageUi(
   };
   const inside = (i: Rect, b: Rect) => i.x >= b.x - 2 && i.y >= b.y - 2 && i.x + i.w <= b.x + b.w + 2 && i.y + i.h <= b.y + b.h + 2;
   const buttons = content.boxes.filter((b) => b.kind === 'button'), onButton = (d: Rect) => buttons.some((b) => inside(d, b)); // its icon: the colour of the button goes behind it
+  const badges = new Set<Box>(), before: Box[] = []; // plates on a button come after it on the page: the letter of a class on a card, the knob of a switch
+  for (const b of content.boxes) if (b.kind === 'button') before.push(b); else if (b.kind === 'plate' && !b.cut && before.some((o) => inside(b, o))) badges.add(b);
   const frames = buttons.filter((b) => b.edge && !b.color); // only an edge: what makes its words readable fills it
   const lighter = new Map<Rect, string>();
   const plates = content.boxes.filter((b) => b.kind === 'plate' && !b.cut), grounds = content.pictures?.filter((p) => p.ground && !p.behind && !onButton(p)) ?? [], front = content.pictures?.filter((p) => !p.behind && !grounds.includes(p));
   /** On something of the page that is dense enough to read on. */
   const stands = (i: Rect) => !!content.drawings?.some((d) => d.solid?.some((b) => inside(i, b))) || plates.some((b) => alphaOf(b.color ?? 'transparent') > 0.6 && inside(i, b)) || !!content.wide?.some((b) => b.thick > 0.6 && inside(i, b));
+  const lay = (b: Box) => uncovered(b, () => {
+    shape(b.x * s, b.y * s, b.w * s, b.h * s, Math.min(b.round ?? 0, b.h / 2) * s);
+    fillBox(b);
+    if (b.edge) { ctx.strokeStyle = b.edge; ctx.lineWidth = 2 * s; ctx.stroke(); }
+  });
   toPicture();
   ctx.globalAlpha = 1;
   ctx.clearRect(0, 0, width, height);
@@ -1314,11 +1321,6 @@ export function drawPageUi(
       shape(2, 2, width - 4, height - 4, 20); ctx.fill(); ctx.stroke();
     }
     toView();
-    const lay = (b: Box) => uncovered(b, () => {
-      shape(b.x * s, b.y * s, b.w * s, b.h * s, Math.min(b.round ?? 0, b.h / 2) * s);
-      fillBox(b);
-      if (b.edge) { ctx.strokeStyle = b.edge; ctx.lineWidth = 2 * s; ctx.stroke(); }
-    });
     // A backing behind each text, like subtitles. One big backing would turn a HUD in the corners into a grey window.
     const texts = [...content.boxes.filter((b) => b.kind === 'text'), ...content.items.filter((t) => !t.backed)], backed = new Set<Rect>();
     const backing = (i: Box | TextItem) => {
@@ -1335,7 +1337,7 @@ export function drawPageUi(
     paint(content.pictures?.filter((p) => p.behind));
     const over = grounds.map((p) => plates.findLastIndex((b) => inside(p, b))); // the plate it lies on
     for (let i = -1; i < plates.length; i++) {
-      if (i >= 0) lay(plates[i]!);
+      if (i >= 0 && !badges.has(plates[i]!)) lay(plates[i]!);
       grounds.forEach((p, k) => { if (over[k] === i) ground(p); });
     }
     for (const b of content.boxes) if (b.cut && b.color) paintCut(ctx, b, b.cut, b.color, s);
@@ -1351,7 +1353,8 @@ export function drawPageUi(
   }
   toView();
   const order: Box['kind'][] = ['button', 'bar', 'range', 'selected', 'check'];
-  for (const b of content.boxes.filter((o) => o.kind !== 'plate' && o.kind !== 'text').sort((a, c) => order.indexOf(a.kind) - order.indexOf(c.kind))) uncovered(b, () => {
+  const lit = content.boxes.filter((o) => o.kind !== 'plate' && o.kind !== 'text').sort((a, c) => order.indexOf(a.kind) - order.indexOf(c.kind));
+  const put = (b: Box) => uncovered(b, () => {
     const [x, y, w, h] = [b.x * s, b.y * s, b.w * s, b.h * s];
     const value = Math.max(0, Math.min(1, b.value ?? 0));
     if (b.kind === 'button') { shape(x, y, w, h, Math.max(8, Math.min((b.round ?? 0) * s, h / 2)));
@@ -1382,6 +1385,9 @@ export function drawPageUi(
       if (value) { ctx.fillStyle = '#ffc85a'; shape(x + w * 0.2, y + h * 0.2, w * 0.6, h * 0.6, 4); ctx.fill(); }
     }
   });
+  lit.filter((b) => b.kind === 'button').forEach(put);
+  if (backdrop !== 'solid') badges.forEach(lay);
+  lit.filter((b) => b.kind !== 'button').forEach(put);
   if (backdrop !== 'solid' && content.drawings) paintDrawings(ctx, content.drawings.filter(onButton), s);
   paint(front?.filter((p) => p.src || p.face)); // icons are often inside buttons
   ctx.textBaseline = 'middle';

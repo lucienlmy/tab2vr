@@ -313,19 +313,19 @@ test('the buttons and cards of a page look in VR as they do on it: an edge aroun
   await open(page, 'ui=none');
   await page.evaluate(() => document.body.insertAdjacentHTML('beforeend', `<style>#look>*{position:fixed;z-index:1;border:0;width:200px;height:60px;font-size:16px;color:#fff}</style><div id="look">
     <button style="left:100px;top:300px;background:none;border:2px solid #0f8">CONTINUE</button>
-    <button style="left:100px;top:370px;background:linear-gradient(90deg,#f00,#00f)">NEW GAME</button>
+    <button style="left:100px;top:370px;background:linear-gradient(90deg,#f00,#00f)">NEW GAME<b style="position:absolute;left:8px;top:8px;width:20px;height:20px;background:#0ff"></b></button>
     <div style="left:100px;top:440px;background:radial-gradient(circle closest-side,#ff0,#060)">HANGAR</div></div>`));
   await enterVrByKey(page);
-  /** Pixels of the edge; of both ends of the button; of the card between its middle and its rim, and of the rim. */
+  /** Pixels of the edge; of both ends of the button; of the card between its middle and its rim, and of the rim; of the badge on the button. */
   const seen = () => page.evaluate(() => {
-    const n = [0, 0, 0, 0, 0], colors = [[0, 255, 136], [240, 0, 15], [15, 0, 240], [128, 178, 0], [0, 102, 0]];
+    const n = [0, 0, 0, 0, 0, 0], colors = [[0, 255, 136], [240, 0, 15], [15, 0, 240], [128, 178, 0], [0, 102, 0], [0, 255, 255]];
     for (const { ctx } of (window.__tab2vr as unknown as { ui: { screen: { tiles: Array<{ ctx: CanvasRenderingContext2D }> } } }).ui.screen.tiles) {
       const { data } = ctx.getImageData(0, 0, ctx.canvas.width, ctx.canvas.height);
       for (let i = 0; i < data.length; i += 4) { if (data[i + 3]! < 200) continue; colors.forEach((o, c) => { if (o.every((v, k) => Math.abs(v - data[i + k]!) < 12)) n[c]!++; }); }
     }
     return n.map((v) => v > 40);
   });
-  await expect.poll(seen, { timeout: 15_000 }).toEqual([true, true, true, true, true]);
+  await expect.poll(seen, { timeout: 15_000 }).toEqual([true, true, true, true, true, true]);
   expect(await errors(page)).toEqual([]);
 });
 
