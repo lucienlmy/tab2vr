@@ -55,7 +55,33 @@ export function stillOf(film: HTMLVideoElement, win: Window & typeof globalThis)
   return still.refused ? film : still.ready ? ctx.canvas : null;
 }
 
+type Answer = [id: number, width?: number, height?: number, data?: Uint8ClampedArray<ArrayBuffer>];
+const READER = `onmessage = async ({ data: [id, f] }) => { try { const { width: w, height: h } = f.visibleRect, b = new Uint8ClampedArray(w * h * 4); await f.copyTo(b, { format: 'RGBA', colorSpace: 'srgb' }); postMessage([id, w, h, b], [b.buffer]); } catch { postMessage([id]); } finally { f.close(); } }`;
+let reader: { ask: (frame: VideoFrame) => Promise<ImageData | null> } | null | undefined;
+
+/** Reads in a thread of its own: also the call that only asks for a picture holds the page, 7 ms and more beside a busy graphics card. Null: the page allows none. */
+function readerOf(win: Window & typeof globalThis): typeof reader {
+  if (reader !== undefined) return reader;
+  try {
+    const url = win.URL.createObjectURL(new win.Blob([READER], { type: 'text/javascript' })), worker = new win.Worker(url), asked = new Map<number, (data: ImageData | null) => void>();
+    let n = 0;
+    worker.onmessage = ({ data: [id, w, h, data] }: MessageEvent<Answer>) => {
+      asked.get(id)?.(data ? new win.ImageData(data, w!, h!) : null);
+      asked.delete(id);
+    };
+    worker.onerror = () => { // the page's rules forbid it: known only now
+      reader = null;
+      asked.forEach((answer) => answer(null));
+      asked.clear();
+    };
+    reader = { ask: (frame) => new Promise((answer) => { asked.set(++n, answer); worker.postMessage([n, frame], [frame]); }) };
+  } catch { reader = null; }
+  return reader;
+}
+
 async function copied(film: HTMLVideoElement, win: Window & typeof globalThis): Promise<ImageData> {
+  const there = await readerOf(win)?.ask(new win.VideoFrame(film));
+  if (there) return there;
   const frame = new win.VideoFrame(film);
   try {
     const { width, height } = frame.visibleRect!, data = new win.ImageData(width, height);
