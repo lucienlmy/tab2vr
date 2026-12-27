@@ -31,6 +31,14 @@ it('the points of a compass are no keys with a name, whatever else the page list
   expect(read(`<div>${row('N', 'Night vision')}${row('E', 'Open')}</div>${list}`).words.map((k) => k.code)).toEqual(['KeyN', 'KeyE', 'Space', 'ShiftLeft', 'KeyF']);
 });
 
+it('the Roman numbers of levels and heroes are no keys, and the same letters are where nothing counts with them', () => {
+  const N = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI'], keys = '<div><p><span><kbd>Shift</kbd>Run</span><span><kbd>E</kbd>Take</span><span><kbd>Space</kbd>Jump</span></p></div>';
+  const tiles = `<div>${N.map((n) => `<span><i>${n}</i></span>`).join(' ')}</div>`;
+  const cast = (lock: string) => `<div>${N.map((n) => `<figure><span></span><figcaption><i>${n}</i><b>Richard</b><span>${lock}Road rage</span></figcaption></figure>`).join('')}</div>`;
+  for (const menu of [tiles, cast(''), cast('<svg></svg>'), tiles + cast('')]) expect(read(`<div>${menu}</div>${keys}`).words.map((w) => w.code), menu).toEqual(['ShiftLeft', 'KeyE', 'Space']);
+  expect(read('<div><p><span><kbd>I</kbd>Inventory</span><span><kbd>V</kbd>Change view</span><span><kbd>X</kbd>Reload</span><span><kbd>F</kbd>Flashlight</span></p></div>').words.map((w) => w.code)).toEqual(['KeyI', 'KeyV', 'KeyX', 'KeyF']);
+});
+
 describe('what the keys of a page do, in its own words', () => {
   it('three keys in one sentence are a list, and one use that is known vouches for the others', () => {
     const w = read('<p>WASD / arrows to move. Your skills cast on their own. Level up to learn new ones. Esc to pause, C for your kit, K for the codex.</p>');

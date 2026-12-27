@@ -546,6 +546,7 @@ export class KeyWords {
     if (!text) return plain ? [null] : [];
     if (/^(?:or|или)$/i.test(text)) return []; // between two keys
     if (!this.dragLooks && !pressed) this.dragged(text);
+    if (/^[IVX]$/.test(text) && inRoman(el, text)) return [null];
     const only = KEYS_ONLY.exec(text);
     if (only) return [{ keys: codesOf(only[1]!), ...(/^\W*hold\s/i.test(text) && { held: true }), ...(/\s\/\s/.test(only[1]!) && { each: only[1]! }) }];
     if (OTHER_KEYS.test(text)) return [{ keys: [] }];
@@ -575,6 +576,24 @@ export class KeyWords {
     const next = nextOnes(text);
     return next ? [{ text: next[0] }, null, { text: next[1] }] : [{ text }];
   }
+}
+
+/** What stands next to a "I", "V" or "X" where a page numbers its levels or its heroes. */
+const NEXT_ROMAN: Record<string, RegExp> = { I: /^(?:II|III)$/, V: /^(?:IV|VI)$/, X: /^(?:IX|XI)$/ };
+/** <i>I</i><b>Callum</b> … <i>II</i><b>Lily</b>: numbers, each in an element of its own, and no keys. */
+function inRoman(el: Element, text: string): boolean {
+  const next = NEXT_ROMAN[text]!;
+  let left = 600; // parts of the page: a list of heroes has a few for each
+  const has = (e: Element, but: Element | null): boolean => {
+    for (const n of e.childNodes) {
+      if (n === but || --left < 0) continue;
+      if (n.nodeType === 3 ? next.test((n as Text).data.trim()) : n.nodeType === 1 && has(n as Element, null)) return true;
+    }
+    return false;
+  };
+  let from: Element | null = null;
+  for (let up: Element | null = el, n = 0; up && n < 5 && left > 0; from = up, up = up.parentElement, n++) if (has(up, from)) return true;
+  return false;
 }
 
 /** "Space up / Q down": two keys, each with what it does. "Space / C: up / down" stays whole. */
