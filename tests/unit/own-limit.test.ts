@@ -50,13 +50,13 @@ describe('a page with a limit of its own', () => {
   });
 
   /** A flight in steps of `rate` a second (0: with the clock), by a page with a limit of 60. The ways between two pictures in the last two seconds. */
-  function fly(hz: number, rate: number, speed = (_: number) => 0.057, seconds = 14): { notes: boolean[]; ways: Set<string> } {
+  function fly(hz: number, rate: number, speed = (_: number) => 0.057, seconds = 14, halts = (_: number) => false): { notes: boolean[]; ways: Set<string> } {
     const notes: boolean[] = [], ways = new Set<string>(), limit = new OwnLimit((own) => { notes.push(own); }), m = new Float64Array(16);
     let next = 0, last = 5000, left = 0;
     for (let i = 0; i < hz * seconds; i++) {
       const time = 5000 + (i * 1000) / hz, told = limit.next(time);
       let drew = false;
-      if (told !== null && told + 0.88 >= next) { // as Flyby does
+      if (told !== null && !halts(time) && told + 0.88 >= next) { // as Flyby does
         next = next < told - 1000 / 60 ? told + 1000 / 60 : next + 1000 / 60;
         left += told - last; last = told; drew = true;
         const n = rate ? Math.floor(left / (1000 / rate)) : 0, way = (rate ? (n * 1000) / rate : left) * speed(time);
@@ -74,6 +74,11 @@ describe('a page with a limit of its own', () => {
       expect(r.notes, `${hz}`).toEqual([true]);
       expect(r.ways.size, `${hz}`).toBeLessThanOrEqual(2); // two steps each time, and three once in seven seconds
     }
+  });
+  test('a flight that halts again and again at first gets even steps later on', () => {
+    const r = fly(72, 120, undefined, 70, (t) => t < 30_000 && t % 700 < 250);
+    expect(r.notes).toEqual([true]);
+    expect(r.ways.size).toBeLessThanOrEqual(2);
   });
   test('one that goes with the clock, stands still or whose speed is wild keeps the frames of the headset', () => {
     let seed = 1;

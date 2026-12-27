@@ -17,6 +17,8 @@ const UNEVEN = 0.25; // part of its pictures at which its speed changes at once:
 const EVEN = 0.4; // with frames of its own no more than this part of the jerks is left, or it is left as it was
 const SHORT = 15.5; // ms: a headset with frames longer than that shows no more than 60 itself
 const TRIES = 2;
+const STEP_TRIES = 6; // the same for one that jerks: a flight that has just begun halts now and then, and a halt spoils the try
+const REST = 10_000; // ms from such a try to the next one
 
 export class OwnLimit {
   private state: 'watching' | 'settling' | 'trying' | 'on' = 'watching';
@@ -26,6 +28,8 @@ export class OwnLimit {
   private began = NaN;
   private rate = 0; // pictures in a second, before
   private tries = 0;
+  private stepTries = 0;
+  private rested = 0; // from when on it may be tried again
   private due = NaN;
   private last = NaN;
   private jerky = 0; // before
@@ -53,7 +57,7 @@ export class OwnLimit {
 
   /** After the headset's frame at `time`: was the page `asked` for one, and did it draw its world? `at`: where it has its camera, if that is known. */
   done(time: number, asked: boolean, drew: boolean, at?: ArrayLike<number>): void {
-    if (this.tries >= TRIES && !this.active) return;
+    if (this.tries >= TRIES && this.stepTries >= STEP_TRIES && !this.active) return;
     if (!(time - this.began < 10_000)) this.again(time);
     this.frames++;
     if (asked) this.asked++;
@@ -66,8 +70,8 @@ export class OwnLimit {
     if (this.state === 'watching') {
       const part = pictures / frames;
       if (runs < frames * 0.95 || gone / frames > SHORT || part < FEWEST) return;
-      const steps = part < 1 && rate > 50 && rate < 62 && uneven > UNEVEN;
-      if (part > MOST && !steps) return;
+      const steps = this.stepTries < STEP_TRIES && time >= this.rested && part < 1 && rate > 50 && rate < 62 && uneven > UNEVEN;
+      if (!steps && (part > MOST || this.tries >= TRIES)) return;
       this.rate = rate;
       this.jerky = steps ? uneven : 0;
       this.state = 'settling';
@@ -77,7 +81,10 @@ export class OwnLimit {
       // One that stands still for a moment does not tell yet whether it goes evenly.
       else if (this.jerky && !moved && rate > this.rate * 0.95) return;
       // A page in a menu, or on its way there, says nothing about its limit.
-      else { this.state = 'watching'; if (rate > 0) this.tries++; }
+      else {
+        this.state = 'watching';
+        if (this.jerky) { this.stepTries++; this.rested = time + REST; } else if (rate > 0) this.tries++;
+      }
     } else if (gone / frames > SHORT * 1.3) { this.state = 'watching'; this.onChange(false, this.rate, rate); }
   }
 
