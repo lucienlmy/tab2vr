@@ -33,8 +33,8 @@ export class ScreenReads {
   private printer: Printer | null = null;
   private broken = false;
 
-  /** `shown`: null outside the page's frame. `between`: puts what the page has drawn since then on its canvas. */
-  constructor(private readonly gl: Gl, private readonly shown: () => Shown | null, private readonly between: () => void = () => {}) {
+  /** `shown`: null outside the page's frame. `between`: puts what the page has drawn since then on its canvas. `small`: puts a small picture there that the page has just drawn, and says what to copy. */
+  constructor(private readonly gl: Gl, private readonly shown: () => Shown | null, private readonly between: () => void = () => {}, private readonly small: (args: unknown[]) => unknown[] | null = () => null) {
     if (typeof gl.blitFramebuffer !== 'function') return; // WebGL 1 can't cut it out
     for (const name of READERS) this.wrap(gl, name, (was) => (...args) => {
         const mask = args[8] as number, rest = name === 'blitFramebuffer' ? mask & ~gl.COLOR_BUFFER_BIT : 0;
@@ -51,7 +51,11 @@ export class ScreenReads {
     if (!win) return;
     for (const name of ['toBlob', 'toDataURL']) this.wrap(canvas, name, (was) => function (this: unknown, ...args) { self.photo(); return was.apply(this, args); });
     for (const kind of [win.CanvasRenderingContext2D, win.OffscreenCanvasRenderingContext2D]) if (kind) this.wrap(kind.prototype, 'drawImage', (was) => function (this: unknown, ...args) {
-      if (args[0] === canvas) self.photo();
+      if (args[0] === canvas) {
+        const own = self.busy ? null : self.small(args);
+        if (own) return was.apply(this, own);
+        self.photo();
+      }
       return was.apply(this, args);
     });
   }

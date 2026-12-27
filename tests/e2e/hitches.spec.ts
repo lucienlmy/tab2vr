@@ -162,6 +162,34 @@ test('a photo that a page takes of its screen has its picture in VR, the right w
   }
 });
 
+// The portraits on the buttons of a game: each is drawn in a corner of its canvas, and copied before the world is drawn.
+for (const three of ['three', 'three-r150', 'three-r128']) test(`${three}: a small picture that a page draws on its canvas and copies is the same in VR`, async ({ page }) => {
+  await page.addInitScript({ path: 'dist/test/emulator.js' });
+  await headsetBuffer(page);
+  await page.addInitScript({ path: 'dist/tab2vr.user.js' });
+  await page.goto(`/?three=${three}&mode=raf&face`);
+  await expect.poll(() => frames(page)).toBeGreaterThan(3);
+  const look = () => page.evaluate(() => new Promise<{ red: number; blue: number; x: number; y: number; up: number }>((done) => { const face = (window as unknown as { __face: { copy: CanvasRenderingContext2D; drawn?: () => void } }).__face; face.drawn = () => {
+    const { data } = face.copy.getImageData(0, 0, 200, 200);
+    let red = 0, blue = 0, x = 0, y = 0, blueY = 0;
+    for (let i = 0; i < 40000; i++) {
+      const [r, g, b] = data.subarray(i * 4, i * 4 + 3) as unknown as [number, number, number];
+      if (r > 200 && g < 40 && b < 40) { red++; x += i % 200; y += (i / 200) | 0; }
+      if (b > 200 && r < 40 && g < 40) { blue++; blueY += (i / 200) | 0; }
+    }
+    done({ red, blue, x: x / red, y: y / red, up: y / red - blueY / blue });
+  }; }));
+  await expect.poll(async () => (await look()).red, { timeout: 20000 }).toBeGreaterThan(1000);
+  const flat = await look();
+  await enterVr(page);
+  const vr = await look();
+  expect(Math.abs(vr.red / flat.red - 1), `as much red: ${JSON.stringify([flat, vr])}`).toBeLessThan(0.05);
+  expect(Math.abs(vr.blue / flat.blue - 1), 'as much blue').toBeLessThan(0.1);
+  for (const k of ['x', 'y', 'up'] as const) expect(Math.abs(vr[k] - flat[k]), 'in the same place: ' + k).toBeLessThan(2);
+  const world = await page.evaluate(() => window.__tab2vr.log.lines.filter((l) => /small picture/.test(l)));
+  expect(world).toEqual([]);
+});
+
 // A card with the result: a button makes the canvas as large as the card, draws the world once more, and copies it. No frame of the page is running then.
 test('a card that a page draws between two of its frames has its picture in VR, in the size of the card', async ({ page }) => {
   await page.addInitScript({ path: 'dist/test/emulator.js' });

@@ -29,6 +29,7 @@
 //   ?matrices=walk                    the same, and it takes a step in each frame
 //   ?culls=early                      game: draws only what its camera would see where it stood in the last frame, and asks for that place before it moves
 //   ?cap                              any: a blue box stands on the red one, so that up and down are not alike
+//   ?face                             raf: a portrait for a button, drawn in a corner of the canvas before the world, and copied into a flat canvas
 //   ?photo                            any: a buffer for a photo, that the test draws in
 //   ?lod=<n>                          any: from n units away the thing at the left is a yellow ball instead of a light blue box (THREE.LOD)
 //   ?hand=apart                       shooter: the held box is in a scene of its own, around a camera that never moves
@@ -129,6 +130,29 @@ const spinner = box(0x00ff00, -1.5, 1.6, 0);
 // Yellow is behind the player: visible only after turning the head.
 box(0xffff00, 0, 1.6, 4.5);
 if (params.has('cap')) box(0x0000ff, 0, 2.1, 1.8);
+// The portrait for a button: red with a blue hat, drawn in the upper left corner of the page's canvas before the world, and copied from there.
+const face: { scene: THREE.Scene; camera: THREE.PerspectiveCamera; copy: CanvasRenderingContext2D; drawn?: (() => void) | undefined } | null = params.has('face') ? { scene: new THREE.Scene(), camera: new THREE.PerspectiveCamera(40, 1, 0.1, 10), copy: Object.assign(document.createElement('canvas'), { id: 'face', width: 200, height: 200 }).getContext('2d')! } : null;
+if (face) {
+  Object.assign(window, { __face: face });
+  const part = (color: number, x: number, y: number, size: number) => { const m = new THREE.Mesh(new THREE.BoxGeometry(size, size, size), new THREE.MeshBasicMaterial({ color })); m.position.set(x, y, -4); face.scene.add(m); };
+  part(0xff0000, 0, -0.3, 1);
+  part(0x0000ff, 0.3, 0.5, 0.4);
+}
+function drawFace({ scene: head, camera: eye, copy }: NonNullable<typeof face>): void {
+  renderer.autoClear = false;
+  renderer.setClearAlpha(0);
+  renderer.clear();
+  renderer.setViewport(0, innerHeight - 200, 200, 200);
+  renderer.render(head, eye);
+  copy.clearRect(0, 0, 200, 200);
+  copy.drawImage(renderer.domElement, 0, 0);
+  renderer.setViewport(0, 0, innerWidth, innerHeight);
+  renderer.setClearAlpha(1);
+  renderer.autoClear = true;
+  const { drawn } = face!;
+  face!.drawn = undefined;
+  drawn!();
+}
 if (params.has('photo')) Object.assign(window, { __photo: new THREE.WebGLRenderTarget(320, 180) });
 if (params.has('lod')) {
   const lod = new THREE.LOD(), thing = (color: number, shape: THREE.BufferGeometry) => new THREE.Mesh(shape, new THREE.MeshBasicMaterial({ color }));
@@ -1107,6 +1131,7 @@ function frame(time = 0): void {
   else {
     if (inset) { renderer.setClearColor(0x203040, 1); renderer.setViewport(0, 0, innerWidth, innerHeight); }
     shine?.update(renderer, scene);
+    if (face?.drawn) drawFace(face); // only when somebody asks for a new one
     renderer.render(scene, camera);
     inset?.();
   }

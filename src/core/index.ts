@@ -100,6 +100,7 @@ import { placeEyesInWorld } from './eye-places';
 import { lightsForLenses } from './gpu-lights';
 import { reverseEyes } from './reversed-depth';
 import { CanvasCopies } from './canvas-copies';
+import { SmallDraws } from './small-draws';
 import { QuietSession } from './quiet-session';
 import { HeadsetTarget, modernXr, targetFor } from './old-three';
 import { NO_WEBXR, OtherEngines, refusal, startAdvice, watchWorkers, type StartState } from './start-advice';
@@ -334,6 +335,7 @@ export class Tab2VR {
     return { frame: layer.framebuffer ?? null, at: { x, y, w, h }, middle: [-e[8]!, -e[9]!] };
   }
   private canvasCopies: CanvasCopies | null = null;
+  private smallDraws: SmallDraws | null = null;
   private oldTarget(v: View): WebGLRenderTarget | null {
     const layer = v.gpu ? null : this.session?.renderState.baseLayer;
     if (layer && !v.sample && this.eyeFrames && v.selector.main) { // the simple picture needs none
@@ -786,6 +788,7 @@ export class Tab2VR {
 
     if (!v.gpu && !this.inXrFrame && info.toScreen && v.depth === 1) this.between?.note(() => { v.render.apply(r, args); });
     if (v.depth === 1 && info.toScreen) this.canvasCopies?.drew(args, this.frameStats.frames);
+    if (v.depth === 1 && info.toScreen && this.inXrFrame) this.smallDraws?.drew(args, scene === v.selector.main || camera === v.camera, this.frameStats.frames);
     if (this.eyePipeline && !this.inXrFrame && this.eyeSize) {
       this.eyePipeline.prepare(this.eyeSize, info.toScreen, () => { v.render.apply(r, args); });
       return;
@@ -1314,7 +1317,8 @@ export class Tab2VR {
         return !!inset;
       });
       this.readPlaces = new ReadPlaces(this.win, () => this.inXrFrame && !!this.eyeFrames);
-      this.screenReads = new ScreenReads(v.renderer.getContext() as WebGL2RenderingContext, () => this.shownNow(v), () => this.between?.draw());
+      this.screenReads = new ScreenReads(v.renderer.getContext() as WebGL2RenderingContext, () => this.shownNow(v), () => this.between?.draw(), (args) => this.smallDraws?.copy(args, this.frameStats.frames) ?? null);
+      this.smallDraws = new SmallDraws(v.renderer, v.render, canvas, () => this.xrTarget, (x) => this.log.error('a small picture of the page', x));
     }
     if (this.profile?.lateReads && !v.gpu) this.reads = new LateReads(v.renderer.getContext() as WebGL2RenderingContext);
     if (this.profile?.solidGlass && !v.gpu) this.glass = new SolidGlass(this.profile.solidGlass);
@@ -2252,6 +2256,7 @@ export class Tab2VR {
     this.attempt('shaders', () => patches?.restore());
     this.attempt('glass', () => glass?.restore());
     this.attempt('late reads', () => reads?.dispose());
+    this.attempt('small draws', () => { this.smallDraws?.dispose(); this.smallDraws = null; });
     this.attempt('screen reads', () => { this.screenReads?.dispose(); this.screenReads = null; });
     this.attempt('gpu timer', () => timer?.dispose());
     this.attempt('solid picture', () => solid?.dispose());
