@@ -42,6 +42,7 @@ const HELPED = 0.5; // of what so many pixels less should have saved: below that
 const PLAIN = 0.65; // of the pixels: a smaller step saves less than a game's own ups and downs, and tells nothing
 const PROOF = 5000; // ms at one size before a smaller picture is called no help: a second may just have been a heavier one
 const SURE = 15_000; // ms at one size until a smaller picture has been a help for good
+const KEPT_UP = 1.1; // times the script of the same frame: a card that takes no longer has waited for the script, and not the other way round
 const TRIES = 3;
 const OTHER = 0.04;
 const CALM = 1500; // ms of the right shape
@@ -63,6 +64,8 @@ export class Detail {
   fixed = false;
   private want = 0;
   private samples: number[] = [];
+  /** Of each of these: the card was done as soon as the script was. */
+  private waited: boolean[] = [];
   /** ms since the last change of the size, for as long as it takes to know what that has changed. */
   private long: number[] = [];
   private frames = 0;
@@ -141,7 +144,7 @@ export class Detail {
   constructor(private readonly note: (text: string) => void) {}
 
   /** The page has been told a size, or has begun anew. */
-  begin(): void { this.unsure = false; this.frames = 0; this.samples = []; this.long = []; this.late = 0; this.turns = []; this.line = []; }
+  begin(): void { this.unsure = false; this.frames = 0; this.samples = []; this.waited = []; this.long = []; this.late = 0; this.turns = []; this.line = []; }
 
   /** What the page has made of a size so far tells nothing any more. */
   anew(why: string): void {
@@ -172,12 +175,17 @@ export class Detail {
   /** Frames have been in time for a while. */
   get calm(): boolean { return this.frames > (this.eager ? 20 : 40) && this.late < CALM_SHARE; }
 
-  /** ms of the graphics card for a frame of the game (not of a menu), and how many ms after its start the card was done with it, 0: not known. */
-  card(ms: number, after = 0): void {
+  /**
+   * ms of the graphics card for a frame of the game (not of a menu), and how many ms after its start the card was done with it, 0: not known.
+   * `handing`: ms that the script took to hand that frame over, 0: the ms of the card hold no waiting for it.
+   */
+  card(ms: number, after = 0, handing = 0): void {
+    const waited = ms <= handing * KEPT_UP;
     this.took = ms;
-    if (this.pressed && after > this.period * LINE) this.line = [...this.line.slice(-1), { ms, after }]; else this.line = [];
+    if (this.pressed && !waited && after > this.period * LINE) this.line = [...this.line.slice(-1), { ms, after }]; else this.line = [];
     this.samples.push(ms);
-    if (this.samples.length > SAMPLES + SKIP) this.samples.splice(SKIP, 1);
+    this.waited.push(waited);
+    if (this.samples.length > SAMPLES + SKIP) { this.samples.splice(SKIP, 1); this.waited.splice(SKIP, 1); }
     if (this.fell || this.vain.less) this.long.push(ms);
   }
 
@@ -199,7 +207,7 @@ export class Detail {
     // once, and must not last. Those that do it again and again within moments are asked less often.
     const other = Math.abs(shape - 1) > OTHER && Math.abs(shape / this.ownShape - 1) > OTHER;
     const there = !!this.want && this.known && Math.abs(size / this.want - 1) <= STEP; // no need to wait for the window any more
-    if (this.samples.length && Math.abs(size / this.lastSize - 1) > 0.01) this.samples = []; // they are about the old size
+    if (this.samples.length && Math.abs(size / this.lastSize - 1) > 0.01) { this.samples = []; this.waited = []; } // they are about the old size
     this.lastSize = size;
     if (!(other && this.right) && (this.frames < LOOK || (!there && now - this.since < WAIT))) return false;
     if (other && !this.known && this.odd >= TRIES && Math.abs(shape / this.oddShape - 1) <= OTHER) this.ownShape = shape; // as sharp as any other from now on
@@ -242,6 +250,7 @@ export class Detail {
       this.restUntil = now;
       this.top = this.most;
     }
+    if (this.scripted && !this.calm) return false; // a smaller picture would only be a worse one
     const awake = now >= this.restUntil;
     if (last[Math.floor(last.length / 2)]! > period && this.behind(ms, period, now)) { // a card that is done in time with most frames never gets behind
       this.telling = true;
@@ -290,7 +299,13 @@ export class Detail {
   }
 
   /** The card is done in time with all it has drawn at this size: a page that loads or prepares something is late, and would be with any picture. */
-  private innocent(period: number): boolean { return this.samples.length >= SKIP && Math.max(...this.samples) <= period * LATE; }
+  private innocent(period: number): boolean { return this.samples.length >= SKIP && this.samples.every((ms, i) => ms <= period * LATE || this.waited[i]); }
+
+  /** Where the card takes long, it mostly waits for the script: that is what frames are late for. */
+  private get scripted(): boolean {
+    const all = this.waited.slice(SKIP), long = all.filter((_, i) => this.samples[i + SKIP]! > this.period * LATE), l = long.length ? long : all;
+    return l.filter(Boolean).length * 2 > l.length;
+  }
 
   /** Frames wait in line for the card: it can't keep up, whether the headset has missed one yet or not. */
   private get inLine(): boolean { return this.line.length > 1 && this.line[1]!.after > this.period * LONG_LINE; }
@@ -320,16 +335,17 @@ export class Detail {
     this.unsure = plain && !proven && ms > period && ms >= helped && ms <= fell.ms * AS_MUCH;
     if (now < vain.not) this.fell = null;
     if (!proven || !this.fell) return 0;
+    const { scripted } = this;
     // Much more than before is a heavier place, and tells nothing about the size.
     const pace = span / this.frames / period; // times a frame from one to the next since the change
-    if (!plain || pace < BEHIND || usual <= period || usual < helped || usual > fell.ms * AS_MUCH) {
-      if (span >= SURE) this.fell = null; // until then it may have been a lighter place
+    if (pace < BEHIND || (!scripted && (!plain || usual <= period || usual < helped || usual > fell.ms * AS_MUCH))) {
+      if (span >= SURE && !scripted) this.fell = null; // until then it may have been a lighter place
       return 0;
     }
     this.fell = null;
     this.vain = { ms: Math.max(usual, fell.ms), until: now + vain.pause, not: -Infinity, pause: Math.min(LONGEST, vain.pause * 2), less: usual, share };
     this.top = Math.max(this.top, fell.from);
-    this.note(`sharpness: ${percent(size)} of the eye takes the graphics card as long as ${percent(fell.from)}`);
+    this.note(scripted ? `sharpness: at ${percent(size)} of the eye the graphics card waits for the script` : `sharpness: ${percent(size)} of the eye takes the graphics card as long as ${percent(fell.from)}`);
     return fell.from;
   }
 

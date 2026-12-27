@@ -1293,7 +1293,7 @@ export class Tab2VR {
       if (this.mouseAim) pos.set(...this.orbit.place([pos.x, pos.y, pos.z], anglesOf(look), this.rig!.heading!, this.mouseAim.level ?? 0, !!this.controls?.stands, this.win.performance.now()));
     };
     const stats = this.frameStats = new FrameStats();
-    const card = (ms: number, menu: boolean, after = 0) => { stats.card(ms, menu); if ((!menu || this.played) && this.detail) { this.detail.script = stats.js; this.detail.card(ms, after); } if (!v.gpu) this.sharpen(v, ms); };
+    const card = (ms: number, menu: boolean, after = 0, handing = 0) => { stats.card(ms, menu); if ((!menu || this.played) && this.detail) { this.detail.script = stats.js; this.detail.card(ms, after, handing); } if (!v.gpu) this.sharpen(v, ms); };
     this.timer = v.gpu ? new GpuClock(this.win, v.gpu.backend.device as unknown as GPUDevice, card) : new GpuTimer(v.renderer.getContext() as WebGL2RenderingContext, card);
     this.idleFrames = 0;
     this.shadersDue = null;
