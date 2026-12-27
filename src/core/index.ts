@@ -10,7 +10,7 @@ import { drawAim } from './marks';
 import { onScreen, ViewChain } from './view-chain';
 import { EyeNumbers } from './eye-numbers';
 import { EyePipeline } from './eye-pipeline';
-import { CanvasPicture } from './held-picture';
+import { CanvasPicture, type HeldPicture } from './held-picture';
 import { FirstPose } from './first-pose';
 import { WayBack } from './way-back';
 import { NextPage, lentTo, type Lent } from './next-page';
@@ -149,7 +149,7 @@ interface View {
   /** the page's own setAnimationLoop callback */
   pageLoop: XRFrameRequestCallback | null;
   /** the page has stopped its loop outside of VR: what its canvas shows until it goes on */
-  still: CanvasPicture | null;
+  still: CanvasPicture | HeldPicture | null;
   /** WebGPU: the full-screen draw that made its last picture outside of VR */
   finished: { args: Parameters<RenderFn>; colours: Pick<WebGLRenderer, 'toneMapping' | 'outputColorSpace'> } | null;
   /** the loop that the page wants to run in VR instead of its usual one */
@@ -2120,6 +2120,7 @@ export class Tab2VR {
     this.attempt('screen reads', () => { this.screenReads?.dispose(); this.screenReads = null; });
     this.attempt('gpu timer', () => timer?.dispose());
     this.attempt('solid picture', () => solid?.dispose());
+    if (!v.pageLoop) this.attempt('last picture', () => { const left = eyePipeline?.leave(); if (left) { this.dropStill(v); v.still = left; } });
     this.attempt('eye pipeline', () => eyePipeline?.dispose());
     this.attempt('frame steps', () => frameSteps?.dispose());
     this.attempt('camera copies', () => copies?.dispose());

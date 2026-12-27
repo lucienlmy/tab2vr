@@ -130,7 +130,7 @@ export class EyePipeline {
   /** three.js wipes the picture before anything that is not in a scene. */
   private readonly stage: Scene;
   private readonly canvas: GpuCanvas;
-  private readonly held: HeldPicture;
+  private held: HeldPicture;
   /** What the last picture was drawn with as `held` was taken. */
   private heldBy: { output: unknown; version: number } | null = null;
 
@@ -182,7 +182,18 @@ export class EyePipeline {
   }
 
   /** VR begins while the page's loop stands still: this is what its canvas shows. */
-  begin(flat: CanvasPicture): void { this.held.begin(flat); }
+  begin(still: CanvasPicture | HeldPicture): void {
+    if (still instanceof HeldPicture) { this.held.dispose(); this.held = still; } else this.held.begin(still);
+  }
+
+  /** VR ends while the page's loop stands still: its canvas may show nothing by now, so the picture is kept for the next time. */
+  leave(): HeldPicture | null {
+    const { held } = this;
+    if (!held.ready) return null;
+    this.held = new HeldPicture(this.gpu.backend as unknown as Backend);
+    this.heldBy = null;
+    return held;
+  }
 
   private release(): void { this.held.drop(); this.heldBy = null; }
 

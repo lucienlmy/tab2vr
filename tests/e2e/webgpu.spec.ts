@@ -173,6 +173,32 @@ for (const small of [false, true]) test(`a page that stops its loop to build its
   expect(errors).toEqual([]);
 });
 
+test('a page that builds its pipeline anew in VR, and the player leaves and comes back meanwhile: its last picture is still there', async ({ page }) => {
+  await page.addInitScript(() => { localStorage.setItem('tab2vr.settings', JSON.stringify({ fullPicture: true })); });
+  const errors = await open(page, 'mode=pipeline&rebuilds'), rebuild = (on: boolean) => page.evaluate((on) => (window.__fixture as unknown as { rebuild(on: boolean): void }).rebuild(on), on);
+  await enterVr(page);
+  await keepSize(page);
+  await page.waitForTimeout(800);
+  const before = await eyes(page, 'red');
+  expect(before.left.count).toBeGreaterThan(100);
+  await rebuild(true);
+  for (const time of ['second', 'third']) {
+    await page.getByRole('button', { name: 'Exit VR' }).click();
+    await expect(enter(page)).toBeVisible();
+    await enterVr(page);
+    await keepSize(page);
+    const at = await xrFrames(page);
+    await expect.poll(() => xrFrames(page), { message: 'the headset gets its frames', timeout: 30_000 }).toBeGreaterThan(at + 12);
+    const held = await eyes(page, 'red');
+    for (const eye of ['left', 'right'] as const) expect(Math.abs(held[eye].count - before[eye].count), `${time} time, ${eye}`).toBeLessThan(before[eye].count * 0.2);
+  }
+  await rebuild(false);
+  const drawn = await frames(page);
+  await expect.poll(() => frames(page), { message: 'the page goes on', timeout: 30_000 }).toBeGreaterThan(drawn + 5);
+  expect((await eyes(page, 'red')).left.count, 'the page draws').toBeGreaterThan(before.left.count * 0.8);
+  expect(errors).toEqual([]);
+});
+
 test('VR begins while the page builds its pipeline anew: what its canvas showed last stands in the world until it draws', async ({ page }) => {
   await page.addInitScript(() => { localStorage.setItem('tab2vr.settings', JSON.stringify({ fullPicture: true })); });
   const errors = await open(page, 'mode=pipeline&rebuilds'), rebuild = (on: boolean) => page.evaluate((on) => (window.__fixture as unknown as { rebuild(on: boolean): void }).rebuild(on), on);

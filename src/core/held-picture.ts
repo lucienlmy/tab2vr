@@ -106,6 +106,8 @@ export class HeldPicture {
     return true;
   }
 
+  dispose(): void { this.drop(); }
+
   /** The page draws again: a picture as large as both eyes is not kept for nothing. */
   drop(): void {
     this.picture?.dispose();
