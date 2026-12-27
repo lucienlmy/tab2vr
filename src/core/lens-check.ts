@@ -131,7 +131,7 @@ export class LensCheck {
   poll(last: LastPicture, screen: WebGLRenderTarget, into: (target: WebGLRenderTarget, draw: () => void) => void): void {
     this.frame++;
     this.watch(last.numbers());
-    if (this.sent) return this.read();
+    if (this.sent) return;
     if (!last.hasSteps(screen)) return;
     const net = !this.wanted && this.untried;
     if (!net && (!this.wanted || --this.waits > 0)) return;
@@ -160,6 +160,9 @@ export class LensCheck {
     r.setRenderTarget(before);
     this.sent = { sync: gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)!, buffers, tried: net ? this.tried : null };
   }
+
+  /** What the card has made of the spots, once it is there. Call at the start of a frame: Chrome up to 160 fetches it only after all that the game has given the card by then. */
+  fetch(): void { if (this.sent) this.read(); }
 
   dispose(): void {
     if (this.sent) this.drop();

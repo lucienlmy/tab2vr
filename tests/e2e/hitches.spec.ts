@@ -247,3 +247,25 @@ test('a photo in a buffer of the page\'s own is no picture for the eyes, and is 
   }
   await expect.poll(eye, 'the camera is as before').toBe(own);
 });
+
+// Chrome up to 160 fetches what the card has found out only after all that it was given before: in the middle of a frame that is the frame itself.
+test('what we ask the graphics card is fetched before anything of a frame is on its way to it', async ({ page }) => {
+  await page.addInitScript({ path: 'dist/test/emulator.js' });
+  await page.addInitScript({ path: 'dist/tab2vr.user.js' });
+  await page.goto('/?mode=composer');
+  await expect.poll(() => frames(page)).toBeGreaterThan(5);
+  await page.evaluate(() => {
+    const seen = Object.assign(window, { __seen: { early: 0, late: [] as string[] } }).__seen, P = WebGL2RenderingContext.prototype as unknown as Record<string, (...a: unknown[]) => unknown>;
+    let drawn = false;
+    for (const k of ['drawArrays', 'drawElements', 'drawArraysInstanced', 'drawElementsInstanced', 'clear', 'blitFramebuffer']) { const own = P[k]!; P[k] = function (...a) { drawn = true; return own.apply(this, a); }; }
+    const fetch = P['getBufferSubData']!;
+    P['getBufferSubData'] = function (...a) { if (drawn) seen.late.push(new Error().stack ?? ''); else seen.early++; return fetch.apply(this, a); };
+    const stats = Object.getPrototypeOf((window.__tab2vr as unknown as { frameStats: object }).frameStats) as { begin(...a: unknown[]): unknown }, { begin } = stats;
+    stats.begin = function (...a) { drawn = false; return begin.apply(this, a); };
+  });
+  await enterVr(page);
+  const seen = () => page.evaluate(() => (window as unknown as { __seen: { early: number; late: string[] } }).__seen);
+  await expect.poll(async () => { const { early, late } = await seen(); return early + late.length; }, 'something has been fetched').toBeGreaterThan(0);
+  await page.waitForTimeout(500);
+  expect((await seen()).late).toEqual([]);
+});

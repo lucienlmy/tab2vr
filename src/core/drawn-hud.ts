@@ -96,24 +96,26 @@ export class DrawnHud {
   /** Is there something of the page to show in this frame? */
   has(frame: number): boolean { return !!this.target && this.seen && frame - this.frame < GONE; }
 
+  /** What the last look has shown, once it is there. Call at the start of a frame: Chrome up to 160 fetches it only after all that the game has given the card by then. */
+  fetch(): void {
+    const { gl, sent } = this;
+    if (!sent || gl.clientWaitSync(sent, 0, 0) === gl.TIMEOUT_EXPIRED) return;
+    gl.deleteSync(sent);
+    this.sent = null;
+    const data = new Uint8Array(W * H * 4), bound = gl.getParameter(gl.PIXEL_PACK_BUFFER_BINDING) as WebGLBuffer | null;
+    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, this.small!.pixels);
+    gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, data);
+    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, bound);
+    const look = lookOf(data, true);
+    if (look === 'hud') this.known = true;
+    this.seen = look === 'hud' || (look === 'picture' && this.known);
+  }
+
   /** Looks at what is on it now and then, without waiting for the graphics card. */
   look(frame: number): void {
     const { gl, renderer: r, target } = this;
     if (!target || frame - this.frame >= GONE) return;
-    if (this.sent) {
-      if (gl.clientWaitSync(this.sent, 0, 0) === gl.TIMEOUT_EXPIRED) return;
-      gl.deleteSync(this.sent);
-      this.sent = null;
-      const data = new Uint8Array(W * H * 4);
-      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, this.small!.pixels);
-      gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, data);
-      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
-      const look = lookOf(data, true);
-      if (look === 'hud') this.known = true;
-      this.seen = look === 'hud' || (look === 'picture' && this.known);
-      return;
-    }
-    if (frame - this.asked < (this.seen ? AGAIN : AGAIN / 6)) return;
+    if (this.sent || frame - this.asked < (this.seen ? AGAIN : AGAIN / 6)) return;
     this.asked = frame;
     const before = r.getRenderTarget();
     r.setRenderTarget(target);

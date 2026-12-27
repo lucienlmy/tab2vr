@@ -125,7 +125,7 @@ export class HeadBlur {
   /** Looks at such a one, when it is its turn. */
   notice(texture: Texture, ways: Ways | null, now = texture): void {
     if (!ways || this.broken) return;
-    try { this.poll(); this.ask(texture, now, ways.seen); } catch { this.broken = true; }
+    try { this.ask(texture, now, ways.seen); } catch { this.broken = true; }
   }
   meetAll(textures: Iterable<Texture>): void {
     this.present = new Set(textures);
@@ -158,7 +158,6 @@ export class HeadBlur {
   without(texture: Texture, of: WebGLRenderTarget, ways: Ways | null, now = texture): Texture | null {
     if (!ways || !this.mayBe(texture)) return null;
     try {
-      this.poll();
       const { scale } = this.known.get(texture) ?? {};
       if (scale) return this.clean(texture, now, of, ways, scale);
       this.ask(texture, now, ways.seen);
@@ -191,6 +190,12 @@ export class HeadBlur {
     });
     this.asked = { texture, seen, sync: gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)! };
   }
+
+  /**
+   * What the card has found out meanwhile. Call at the start of a frame: Chrome up to 160 fetches it only after all that the game has given the
+   * card by then, and that is nothing yet.
+   */
+  fetch(): void { try { this.poll(); } catch { this.broken = true; } }
 
   private poll(): void {
     const { gl, asked, kit } = this;

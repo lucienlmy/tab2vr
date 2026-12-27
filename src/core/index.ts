@@ -2185,6 +2185,7 @@ export class Tab2VR {
     const { repeated } = this.stats;
     if (v.gpu) keepPicture(v.gpu);
     try {
+      this.fetchLooks();
       const hands = readHands(this.session.inputSources);
       for (const h of this.holds) h.poll(hands, now());
       if (this.menuPresses.poll(hands, this.ui.state === 'menu')) this.ui.hurry();
@@ -2372,6 +2373,14 @@ export class Tab2VR {
       try { page(() => v.xrLoop!(time, undefined as unknown as XRFrame)); } catch (e) { this.log.error('page frame error', e); }
     }
     return ran;
+  }
+
+  /** Before anything of this frame is on its way to the graphics card: fetched later, each of these has to wait for all of that. */
+  private fetchLooks(): void {
+    const { eyeFrames } = this;
+    try { eyeFrames?.bend?.fetch(); } catch (e) { eyeFrames!.bend = null; this.log.error('the look at the lens', e); }
+    eyeFrames?.last?.heads?.blur.fetch();
+    if (!this.hudFailed) try { this.hud?.fetch(); } catch (e) { this.hudFailed = true; this.log.error('the page\'s drawn HUD', e); }
   }
 
   private placeEyes(v: View, frame: XRFrame): void {

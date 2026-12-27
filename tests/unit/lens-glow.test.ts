@@ -61,7 +61,7 @@ function says(frames: number, page: (frame: number) => { bend: number; value: nu
   const target = { clone: () => ({ texture: {}, setSize: () => {}, viewport: set, scissor: set }) };
   const last = { numbers: () => [uniform], hasSteps: () => true, ready: true, someTarget: () => target, through: () => {} };
   const check = new LensCheck({ getContext: () => gl, getRenderTarget: () => null, setRenderTarget: () => {} } as never, (strength) => said.push({ frame, strength }));
-  for (; frame < frames; frame++) { uniform.value = page(frame).value; check.poll(last as never, {} as never, (_, draw) => draw()); }
+  for (; frame < frames; frame++) { uniform.value = page(frame).value; check.fetch(); check.poll(last as never, {} as never, (_, draw) => draw()); }
   return said;
 }
 
