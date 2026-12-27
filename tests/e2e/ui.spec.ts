@@ -447,6 +447,24 @@ test('the menu goes as soon as the game has caught the mouse, not after a readin
   expect(await errors(page)).toEqual([]);
 });
 
+test('a menu that is closed with the real mouse goes with it, and does not come back while the mouse has just been used', async ({ page }) => {
+  await open(page, 'ui=none');
+  await enterVrByKey(page);
+  await page.evaluate(() => {
+    document.body.insertAdjacentHTML('beforeend', '<p style="position:fixed;left:20px;top:20px;color:#fff">Score 7</p><div id="pause" style="position:fixed;inset:0;z-index:1000;background:#000c;color:#fff"><h1>Paused</h1><button id="on" style="font-size:40px">Resume</button><button style="font-size:40px">Settings</button></div>');
+    document.getElementById('on')!.addEventListener('click', () => { document.getElementById('pause')!.remove(); void document.querySelector<HTMLElement>('canvas[data-engine]')!.requestPointerLock(); });
+  });
+  await expect.poll(() => screen(page)).toMatchObject({ state: 'menu' });
+  await page.evaluate(() => {
+    const { ui } = (globalThis as any).__tab2vr, seen: string[] = (globalThis as any).seen = [];
+    document.addEventListener('pointerlockchange', () => setInterval(() => { if (seen.at(-1) !== ui.state) seen.push(ui.state); }, 5), { once: true });
+  });
+  await page.locator('#on').click();
+  await expect.poll(() => page.evaluate(() => (globalThis as any).seen.at(-1)), { timeout: 10000 }).toBe('hud');
+  expect(await page.evaluate(() => (globalThis as any).seen)).not.toContain('menu');
+  expect(await errors(page)).toEqual([]);
+});
+
 test('a press on a button of the menu goes through, also when the game catches the mouse for it and gives it back at once', async ({ page }) => {
   await open(page, 'ui=none');
   await enterVrByKey(page);

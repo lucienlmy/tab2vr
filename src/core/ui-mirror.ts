@@ -618,6 +618,7 @@ export class UiMirror {
     const { bar } = this;
     return this.lowered && !!bar && x >= bar.left && x <= bar.right && y >= bar.top && y <= bar.bottom;
   }
-  private mouseActive(): boolean { return this.now() - this.mouse.at < MOUSE_MS; }
+  /** Somebody at the desk points at the page with a real mouse. Once the game has caught it there is nothing to point with, and the menu that he has just closed must not stay for that. */
+  private mouseActive(): boolean { return !this.win.document.pointerLockElement && this.now() - this.mouse.at < MOUSE_MS; }
   private now(): number { return this.win.performance.now(); }
 }
