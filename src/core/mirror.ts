@@ -6,10 +6,16 @@ import { evenLens } from './eye-frames';
 import { reflectsBelow } from './passes';
 
 interface Uniform { value: unknown }
+/** An eye, as far as a mirror has to know it. */
+export type Seen = Pick<PerspectiveCamera, 'matrixWorld' | 'projectionMatrix'>;
 /** What the page has drawn for the first eye. */
-export interface Pose { world: Matrix4; lens: Matrix4 }
+export interface Pose { world: Matrix4; lens: Matrix4; depth?: Depth }
+/** The near plane is `z` times the third row of the lens and `w` times the fourth; what is far away gets the depth `far`. */
+interface Depth { z: number; w: number; far: number }
+const USUAL: Depth = { z: 1, w: 1, far: 1 }, FROM_ZERO: Depth = { z: 1, w: 0, far: 1 }, REVERSED: Depth = { z: -1, w: 1, far: 0 }, WEBGPU = 2001;
+const depthOf = ({ coordinateSystem, reversedDepth }: { coordinateSystem?: number; reversedDepth?: boolean }): Depth => (reversedDepth ? REVERSED : coordinateSystem === WEBGPU ? FROM_ZERO : USUAL);
 
-const poseOf = ({ matrixWorld, projectionMatrix }: PerspectiveCamera): Pose => ({ world: matrixWorld.clone(), lens: projectionMatrix.clone() });
+const poseOf = (c: PerspectiveCamera): Pose => ({ world: c.matrixWorld.clone(), lens: c.projectionMatrix.clone(), depth: depthOf(c) });
 const close = (a: ArrayLike<number>, b: ArrayLike<number>, by: number): boolean => { for (let i = 0; i < a.length; i++) if (Math.abs(a[i]! - b[i]!) > by * Math.max(1, Math.abs(b[i]!))) return false; return true; };
 const viewOf = ({ world, lens }: Pose): Matrix4 => lens.clone().multiply(world.clone().invert());
 
@@ -56,12 +62,12 @@ function lensFor(page: Pose, first: Matrix4, second: Matrix4, world: Matrix4): M
   const f = first.elements;
   const out = second.clone(), o = out.elements;
   if ([2, 6, 10, 14].every((i) => Math.abs(p[i]! - f[i]!) < 1e-5 * Math.max(1, Math.abs(f[i]!)))) return out;
-  // The near plane is the third row and the fourth together. From the page's camera into the world, and from there to the new one.
-  const plane = [0, 1, 2, 3].map((i) => p[2 + i * 4]! + p[3 + i * 4]!), by = page.world.clone().invert().multiply(world).elements;
+  // The near plane, from the page's camera into the world, and from there to the new one.
+  const { z, w, far } = page.depth ?? USUAL, plane = [0, 1, 2, 3].map((i) => z * p[2 + i * 4]! + w * p[3 + i * 4]!), by = page.world.clone().invert().multiply(world).elements;
   const cut = [0, 1, 2, 3].map((c) => plane.reduce((sum, v, r) => sum + v * by[c * 4 + r]!, 0));
   // As far as before in the far corner of the view.
-  const corner = [(Math.sign(cut[0]!) + o[8]!) / o[0]!, (Math.sign(cut[1]!) + o[9]!) / o[5]!, -1, (1 + f[10]!) / f[14]!], k = 2 / cut.reduce((sum, v, i) => sum + v * corner[i]!, 0);
-  for (let i = 0; i < 4; i++) o[2 + i * 4] = cut[i]! * k - o[3 + i * 4]!;
+  const corner = [(Math.sign(cut[0]!) + o[8]!) / o[0]!, (Math.sign(cut[1]!) + o[9]!) / o[5]!, -1, (far + f[10]!) / f[14]!], k = (z * far + w) / cut.reduce((sum, v, i) => sum + v * corner[i]!, 0);
+  for (let i = 0; i < 4; i++) o[2 + i * 4] = (cut[i]! * k - w * o[3 + i * 4]!) / z;
   return out;
 }
 
@@ -85,7 +91,7 @@ export class Mirror {
   }
 
   /** Where the camera is for that eye. The water is where it was, also when the other eye is higher than the first one. */
-  private poseFor(player: PerspectiveCamera): Pose {
+  private poseFor(player: Seen): Pose {
     const { page } = this, world = across(this.player.world, page.world).multiply(player.matrixWorld).multiply(flipOf(this.player.world, page.world));
     return { world, lens: lensFor(page, this.player.lens, player.projectionMatrix, world) };
   }
@@ -100,7 +106,7 @@ export class Mirror {
   }
 
   /** `draw` runs with the camera where it is for the other eye: `player` is there already. */
-  during(player: PerspectiveCamera, draw: () => void, first = false): void {
+  during(player: Seen, draw: () => void, first = false): void {
     const { camera: c, page } = this, still = c as unknown as Record<string, unknown>, { world, lens } = this.poseFor(player);
     const own = [c.matrix, c.matrixWorld, c.matrixWorldInverse, c.projectionMatrix, c.projectionMatrixInverse].map((m) => [m, m.clone()] as const), place = [c.position.clone(), c.quaternion.clone(), c.scale.clone()] as const;
     const asks = ['matrixAutoUpdate', 'matrixWorldAutoUpdate'].filter((k) => still[k] === true);

@@ -471,6 +471,34 @@ for (const three of ['r187', 'now']) test(`a pipeline for each eye, three.js ${t
   expect(errors).toEqual([]);
 });
 
+for (const [how, query] of [['', ''], [', with a reversed depth buffer and the lenses of a headset', '&reversed']] as const) test(`a pipeline for each eye: what a page draws for its wet table before that, and what it makes of it, are as far away as the thing they show${how}`, async ({ page }, info) => {
+  const errors = await open(page, 'mode=pipeline&pixels&table' + query);
+  if (query) await headsetLenses(page);
+  await page.evaluate(() => { (window.__tab2vr as { profile: unknown }).profile = { id: 'test', match: [], eyePipeline: true }; });
+  await enterVr(page);
+  await keepSize(page);
+  // However slow the computer is: frames, not time.
+  const settled = async () => { const from = await xrFrames(page); await expect.poll(() => xrFrames(page), { timeout: 20_000 }).toBeGreaterThan(from + 10); };
+  await page.evaluate(() => { window.__xrDevice.quaternion.set(-0.17, 0, 0.09, 0.98); });
+  await settled();
+  const shown = await eyes(page, 'magenta');
+  await info.attach('on the table', { body: await page.screenshot(), contentType: 'image/png' });
+  await page.evaluate(() => { (window as unknown as { __real(): void }).__real(); });
+  await settled();
+  const real = await eyes(page, 'magenta');
+  await info.attach('in its place', { body: await page.screenshot(), contentType: 'image/png' });
+  info.annotations.push({ type: 'numbers', description: JSON.stringify({ shown, real }) });
+  expect(real.left.x - real.right.x, 'it is near').toBeGreaterThan(0.01);
+  for (const side of ['left', 'right'] as const) {
+    expect(real[side].count, side).toBeGreaterThan(300);
+    expect(Math.abs(shown[side].x - real[side].x), side).toBeLessThan(0.004);
+    expect(shown[side].count / real[side].count, side).toBeGreaterThan(0.85);
+    expect(shown[side].count / real[side].count, side).toBeLessThan(1.15);
+  }
+  expect((await report(page)).log.filter((l) => /error/i.test(l))).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
 test('a pipeline for each eye: numbers that hang on the eye are right for the second one, also those that a thing has as its own', async ({ page }, info) => {
   const errors = await open(page, 'mode=pipeline&pixels&told');
   await page.evaluate(() => { (window.__tab2vr as { profile: unknown }).profile = { id: 'test', match: [], eyePipeline: true }; });

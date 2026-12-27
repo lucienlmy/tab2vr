@@ -807,7 +807,8 @@ export class Tab2VR {
     else if (kind === 'aux') {
       if (this.profile?.skipHelpers && !info.nested) return;
       const enabled = r.xr.enabled;
-      const draw = () => { v.render.apply(r, args); };
+      const plain = () => { v.render.apply(r, args); }, pipeline = v.depth === 1 && target && v.camera ? this.eyePipeline : null;
+      const draw = pipeline ? () => { pipeline.beside(scene, camera, v.camera!, target!, () => this.eyesOf(v), plain); } : plain;
       r.xr.enabled = false;
       try { if (v.gpu) withoutHeadset(v.gpu, draw); else draw(); } finally { r.xr.enabled = enabled; }
     }
@@ -943,6 +944,14 @@ export class Tab2VR {
     this.drawingEyes = true;
     this.attempt('last picture', () => { eyePipeline.hold(v.camera!, cameras, eyeSize); });
     this.drawingEyes = false;
+  }
+
+  /** Where the eyes are now, for what the page draws before its pipeline. */
+  private eyesOf(v: View): readonly PerspectiveCamera[] {
+    if (!this.inXrFrame || !this.rig || !v.camera) return [];
+    this.followPage(v.camera);
+    v.renderer.xr.updateCamera(this.rig.eye);
+    return v.renderer.xr.getCamera().cameras;
   }
 
   /** A camera that already follows the head has moved the rig itself. */

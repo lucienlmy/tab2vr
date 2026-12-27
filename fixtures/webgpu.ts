@@ -25,6 +25,8 @@
 //   ?lights=plain | clustered           red lights along a white wall, sorted by three.js into the parts of the picture they reach, or not
 //   ?wet                                before its pipeline the page draws what a wet street shows: a scene of its own, with the player's camera
 //   ?puddles                            before its pipeline the page draws what puddles show: the world straight above the player, into a large square
+//   ?table                              a wet table: before its pipeline the page draws the world from below it, copies that picture with a quad, and lays both on the table by
+//                                       their place on the screen. They show a box that nothing else shows, red in the one and blue in the other. After `__real()` such a box stands where its reflection is
 //   ?mirror                             a large mirror ahead shows a yellow box that stands behind the player
 //   ?told                               rows of boxes, each told by the page where the camera is: upper row all the same, lower row how far it is
 //                                       from that box. Magenta: that is not where the camera of the picture is
@@ -170,6 +172,47 @@ if (params.has('told')) {
     m.position.set(i * 0.25 - 0.9, 1.7 - row * 0.3, 1);
     scene.add(m);
   }
+}
+
+let table: (() => void) | null = null;
+if (params.has('table')) {
+  scene.remove(red);
+  const HIGH = 0.9, half = { type: THREE.HalfFloatType } as const, below = new THREE.PerspectiveCamera(), shown = new THREE.RenderTarget(640, 640, half), copy = new THREE.RenderTarget(320, 320, half);
+  const thing = box(0xc000c0, 0, HIGH + 0.2, 1.5), top = new THREE.Mesh(new THREE.PlaneGeometry(3, 2), new THREE.MeshBasicNodeMaterial());
+  thing.scale.setScalar(0.4);
+  thing.layers.set(5);
+  below.layers.enable(5);
+  const at = screenUV.flipX(), step = new THREE.MeshBasicNodeMaterial();
+  step.fragmentNode = texture(shown.texture, screenUV);
+  const quad = new THREE.QuadMesh(step);
+  (top.material as THREE.MeshBasicNodeMaterial).colorNode = vec4(texture(shown.texture, at).r, 0, texture(copy.texture, at).b, 1);
+  top.rotation.x = -Math.PI / 2;
+  top.position.set(0, HIGH, 1.6);
+  scene.add(top);
+  table = () => { // as three.js's Reflector does it
+    camera.updateMatrixWorld();
+    const { elements: e } = camera.matrixWorld, up = new THREE.Vector3(e[4], -e[5]!, e[6]), ahead = new THREE.Vector3(-e[8]!, e[9]!, -e[10]!);
+    below.position.set(e[12]!, 2 * HIGH - e[13]!, e[14]!);
+    below.up.copy(up);
+    below.lookAt(ahead.add(below.position));
+    below.coordinateSystem = camera.coordinateSystem;
+    (below as unknown as { _reversedDepth: boolean })._reversedDepth = camera.reversedDepth;
+    below.updateMatrixWorld();
+    below.projectionMatrix.copy(camera.projectionMatrix);
+    const p = below.projectionMatrix.elements, plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -HIGH).applyMatrix4(below.matrixWorldInverse), back = camera.reversedDepth;
+    const clip = new THREE.Vector4(plane.normal.x, plane.normal.y, plane.normal.z, plane.constant);
+    clip.multiplyScalar(1 / clip.dot(new THREE.Vector4((Math.sign(clip.x) + p[8]!) / p[0]!, (Math.sign(clip.y) + p[9]!) / p[5]!, -1, ((back ? 0 : 1) + p[10]!) / p[14]!)));
+    [p[2], p[6], p[10], p[14]] = back ? [-clip.x, -clip.y, -1 - clip.z, -clip.w] : [clip.x, clip.y, clip.z, clip.w];
+    const was = top.visible;
+    top.visible = false;
+    renderer.setRenderTarget(shown);
+    renderer.render(scene, below);
+    renderer.setRenderTarget(copy);
+    quad.render(renderer);
+    renderer.setRenderTarget(null);
+    top.visible = was;
+  };
+  Object.assign(window, { __real: () => { top.visible = false; thing.position.y = HIGH - 0.2; thing.layers.set(0); } });
 }
 
 let pipeline: THREE.RenderPipeline | null = null;
@@ -384,6 +427,7 @@ function frame(time?: number): void {
     up.up.set(0, 0, -1); up.position.set(x, y + 0.5, z); up.lookAt(x, y + 1.5, z);
     renderer.setRenderTarget(target); renderer.render(scene, up); renderer.setRenderTarget(null);
   }
+  table?.();
   if (wet) { renderer.setRenderTarget(wet.target); renderer.render(wet.scene, camera); renderer.setRenderTarget(null); }
   if (studio) { renderer.setPixelRatio(devicePixelRatio); renderer.setSize(innerWidth, innerHeight, false); } // in every frame
   if (icon) {

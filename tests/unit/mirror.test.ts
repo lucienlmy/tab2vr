@@ -63,6 +63,21 @@ describe('a mirror on the ground for the other eye', () => {
     expect([c.matrixAutoUpdate, c.matrixWorldAutoUpdate]).toEqual([true, true]);
   });
 
+  for (const [name, system, reversed] of [['WebGPU', 2001, false], ['a reversed depth buffer', 2001, true]] as const) it(`cut off at the water, with the depth of ${name}`, () => {
+    const c = new PerspectiveCamera(), should = new PerspectiveCamera(), [left, right] = [eye(0), eye(0.05, 1.69, -0.2, 0.1, 0.2)], [n, f] = [0.1, 500];
+    for (const [by, player] of [[c, left], [should, right]] as const) {
+      const p = player.projectionMatrix.elements;
+      [p[10], p[14]] = reversed ? [n / (f - n), (f * n) / (f - n)] : [-f / (f - n), (-f * n) / (f - n)];
+      below(by, player);
+      Object.assign(by, { coordinateSystem: system, _reversedDepth: reversed });
+      const plane = new Plane().setFromNormalAndCoplanarPoint(new Vector3(0, 1, 0), new Vector3(0, WATER, 0)).applyMatrix4(by.matrixWorldInverse), e = by.projectionMatrix.elements;
+      const clip = new Vector4(plane.normal.x, plane.normal.y, plane.normal.z, plane.constant);
+      clip.multiplyScalar(1 / clip.dot(new Vector4((Math.sign(clip.x) + e[8]!) / e[0]!, (Math.sign(clip.y) + e[9]!) / e[5]!, -1, ((reversed ? 0 : 1) + e[10]!) / e[14]!)));
+      [e[2], e[6], e[10], e[14]] = reversed ? [-clip.x, -clip.y, -1 - clip.z, -clip.w] : [clip.x, clip.y, clip.z, clip.w];
+    }
+    new Mirrors().of(c, left)!.during(right, () => { same(c.projectionMatrix, should.projectionMatrix, 'lens'); });
+  });
+
   for (const clips of [false, true]) it(`with the even lens that holds both sides, the other eye gets its own even one${clips ? ', cut off at the water' : ''}`, () => {
     const c = new PerspectiveCamera(), [left, right] = [eye(0), eye(0.05, 1.69, -0.2, 0.1, 0.25)], should = new PerspectiveCamera();
     for (const [by, player] of [[c, left], [should, right]] as const) { below(by, player); evenLens(by.projectionMatrix, player.projectionMatrix); if (clips) cut(by); }
