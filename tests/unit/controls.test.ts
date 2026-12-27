@@ -142,6 +142,14 @@ describe('what a page is played with', () => {
     range.run(200);
     expect([range.c.channel, range.c.points]).toEqual(['gamepad', false]);
   });
+  it('a cue turns to what the right hand points at, until nobody looks at the cursor', () => {
+    const cue = game(), other = game();
+    for (const g of [cue, other]) { g.c.words.readList([{ keys: 'A/D', does: 'adjusts aim' }]); g.c.words.pulls = g === cue; g.c.learn(); g.run(120); }
+    expect([cue.c.channel, cue.c.points, other.c.points]).toEqual(['keys', true, false]);
+    for (let i = 0; i < 400; i++) cue.c.cursor.put({ x: 100 + i * 2, y: 300 });
+    cue.run(10);
+    expect(cue.c.points).toBe(false);
+  });
   it('a gamepad that moves nothing gives way to the keys, one that has moved something stays', () => {
     const deaf = game(), fine = game();
     deaf.run(120, { padReads: 1 });

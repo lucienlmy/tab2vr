@@ -599,7 +599,9 @@ export class ControlChoice {
   /** The page does not answer to the left stick: the player may go. */
   get goes(): boolean { return this.strolls && this.own.free; }
   /** The cursor is where the right hand points. */
-  get points(): boolean { return this.aimed && this.channel === 'keys' && !this.flies && !this.cursor.steers; }
+  get points(): boolean { return (this.aimed || this.cued) && this.channel === 'keys' && !this.flies && !this.cursor.steers; }
+  /** A cue: the page turns it to where the cursor is, and the shot is a drag from there. */
+  private get cued(): boolean { return !this.inVain && this.words.swings && this.words.pulls; }
   get strolls(): boolean { return !this.points && this.canStroll && !this.own.walks && this.channel === 'keys' && !this.flies && !this.cursor.steers && this.words.still; }
   /** Nobody walks there: the page has no way to move about, or it has one thing for each hand, as a pinball table does. */
   get table(): boolean { return this.strolls || (this.channel === 'keys' && !this.flies && !this.words.way && !!this.words.sides?.left && !!this.words.sides.right); }
@@ -613,7 +615,7 @@ export class ControlChoice {
   get wheel(): boolean { return !this.flies && (this.wheels.wheel || this.toldWheel) && (this.channel === 'keys' || (this.channel === 'mouse' && this.person === 'third')); }
   /** Which ways of the left stick may be pressed for a part of the time: half of its way is half of a turn. */
   get smooth(): Smooth { return this.flies && this.keysFly ? 'both' : this.wheel ? 'sides' : 'none'; }
-  get keys(): KeyMap { return layoutOf(this.channel, { menu: this.menu, arrows: this.arrows, wheel: this.wheel, flies: this.flies, clicks: this.cares && !this.menu && !this.locked && !this.deafMouse && this.tries < TRIES, cursor: this.channel === 'keys' && this.cursor.steers, points: this.points, words: this.known, ...(this.settled && { late: this.words }), strolls: this.strolls, sidles: this.side.sidles }); }
+  get keys(): KeyMap { return layoutOf(this.channel, { menu: this.menu, arrows: this.arrows, wheel: this.wheel, flies: this.flies, clicks: this.cares && !this.menu && !this.locked && !this.deafMouse && this.tries < TRIES, cursor: this.channel === 'keys' && this.cursor.steers, points: this.points && !this.cued, words: this.known, ...(this.settled && { late: this.words }), strolls: this.strolls, sidles: this.side.sidles }); }
 
   /** Does this key use what stands before the player, a door or a car? */
   uses(code: string): boolean { const act = this.words.actOf(code); return act && act !== 'other' ? act === 'use' || act === 'car' : code === 'KeyE'; }
