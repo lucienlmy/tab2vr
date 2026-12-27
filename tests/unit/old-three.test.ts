@@ -43,3 +43,15 @@ describe('three.js r153, which gives the eyes back in a way of its own', () => {
     expect({ ...xr }).toEqual(own);
   });
 });
+
+describe('a headset that one cannot see through', () => {
+  it('is no reason to clear the picture before each draw, as three.js r152 to r155 take it', () => {
+    let mode = 'opaque';
+    const own = () => mode, xr = { getCamera() {}, updateCamera() {}, getEnvironmentBlendMode: own as () => string | undefined }, back = modernXr({ xr } as unknown as WebGLRenderer, new PerspectiveCamera());
+    expect(xr.getEnvironmentBlendMode()).toBeUndefined();
+    mode = 'additive';
+    expect(xr.getEnvironmentBlendMode()).toBe('additive');
+    back();
+    expect(xr.getEnvironmentBlendMode).toBe(own);
+  });
+});

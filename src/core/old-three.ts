@@ -10,6 +10,7 @@ interface OldXr {
   /** only r153 has these two */
   updateCameraXR?: (camera: PerspectiveCamera) => PerspectiveCamera;
   setUserCamera?: (camera: PerspectiveCamera | null) => void;
+  getEnvironmentBlendMode?: () => string | undefined;
 }
 
 /** Before r123 matrices and turns had `getInverse(of)` and `inverse()` in place of `invert()`. Added to the page's classes, whose own code never looks for it. */
@@ -24,7 +25,24 @@ export function withInvert(like: PerspectiveCamera): void {
 /** `like`: any camera of the page, to ask for the eyes before the first picture. */
 export function modernXr(renderer: WebGLRenderer, like: PerspectiveCamera): () => void {
   withInvert(like);
-  const xr = renderer.xr as unknown as OldXr, { getCamera, updateCamera } = xr;
+  const xr = renderer.xr as unknown as OldXr, clears = clearsWhenAsked(xr), eyes = givesEyes(xr, like);
+  return () => { eyes(); clears(); };
+}
+
+/**
+ * r152 to r155 clear the picture of a headset that one can't see through before each draw, whatever `autoClear` says: our screen, drawn after the
+ * world, wiped it out, and all was black. To the other versions 'opaque' is the same as nothing.
+ */
+function clearsWhenAsked(xr: OldXr): () => void {
+  const { getEnvironmentBlendMode: own } = xr;
+  if (!own) return () => {};
+  const had = Object.prototype.hasOwnProperty.call(xr, 'getEnvironmentBlendMode');
+  const mine = xr.getEnvironmentBlendMode = () => { const mode = own.call(xr); return mode === 'opaque' ? undefined : mode; };
+  return () => { if (xr.getEnvironmentBlendMode === mine) { if (had) xr.getEnvironmentBlendMode = own; else delete xr.getEnvironmentBlendMode; } };
+}
+
+function givesEyes(xr: OldXr, like: PerspectiveCamera): () => void {
+  const { getCamera, updateCamera } = xr;
   if (!updateCamera && xr.updateCameraXR) return r153(xr, xr.updateCameraXR, like);
   if (updateCamera || getCamera.length === 0) return () => {};
   let eyes: Eyes | null = null;
