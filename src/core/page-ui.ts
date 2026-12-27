@@ -9,6 +9,7 @@ import { plainColors } from './plain-colors';
 import { paintDrawings, withAlpha, type Drawing } from './page-drawings';
 import { fadesIn, gaugeIn, paintGauge, thinned, type Fade, type Gauge } from './gauges';
 import { usedOf } from './hud-extent';
+import { linearOf, outlineOf, polygonOf, slantOf, STRAIGHT, traceOutline, type Linear } from './outline';
 import { movedLabel } from './far-marks';
 import { overlap } from './hud-pieces';
 import { hasNumber, liveNumber, tidy, type LiveNumber } from './live-numbers';
@@ -37,6 +38,8 @@ export interface TextItem extends Rect {
   edge?: number;
   /** one backing for all of its paragraph: a box of the kind `text` */
   backed?: boolean;
+  /** its letters lean, see `slantOf`; `x` and `w` are the whole space they take */
+  slant?: number;
 }
 export interface Box extends Rect {
   /** text: the backing of a paragraph */
@@ -46,6 +49,10 @@ export interface Box extends Rect {
   /** plate, button: how round its corners are, px, and the colour of its edge */
   round?: number;
   edge?: string;
+  /** plate, button: its corners when it is slanted or cut out, fractions of the box, see `outlineOf` */
+  outline?: number[];
+  /** the outline is cut out of the box, and the edge with it: there is no line along a cut */
+  trimmed?: true;
   /** plate: the shape its colour is cut into, its middle counted from the corner of the box */
   cut?: Cut;
   /** plate, button: what it says with a gradient, over `under`; `color` is what that comes to on the whole */
@@ -78,7 +85,7 @@ const SKIP = new Set(['script', 'style', 'noscript', 'template', 'option', 'ifra
 
 interface Clip { left: number; top: number; right: number; bottom: number }
 /** What an element gets from its ancestors. `absClip` is for its absolutely positioned descendants. */
-interface Inherited { opacity: number; clip: Clip | null; absClip: Clip | null }
+interface Inherited { opacity: number; clip: Clip | null; absClip: Clip | null; /** with its own */ linear: Linear }
 
 /** `cover`: CSS selector of what hides everything else on the page while it is there. `hints`: names the buttons of the controllers where the page names keys. */
 export function readPageUi(win: Window & typeof globalThis, cover?: string, hints?: Hints): Layout {
@@ -94,7 +101,7 @@ export function* readingPageUi(win: Window & typeof globalThis, cover?: string, 
   const out: Layout = { width, height, items: [], boxes: [], dialog: false };
   const range = doc.createRange();
   const memo = new Map<Element, Inherited>();
-  const root: Inherited = { opacity: 1, clip: null, absClip: null };
+  const root: Inherited = { opacity: 1, clip: null, absClip: null, linear: STRAIGHT };
 
   const inherited = (el: Element | null): Inherited => {
     if (!el || el === doc.body || el === doc.documentElement) return root;
@@ -112,7 +119,7 @@ export function* readingPageUi(win: Window & typeof globalThis, cover?: string, 
       };
     }
     const container = cs.position !== 'static' || cs.transform !== 'none';
-    v = { opacity: pinned && el.matches(pinned) ? 0 : p.opacity * (parseFloat(cs.opacity) || 0), clip, absClip: container ? clip : p.absClip };
+    v = { opacity: pinned && el.matches(pinned) ? 0 : p.opacity * (parseFloat(cs.opacity) || 0), clip, absClip: container ? clip : p.absClip, linear: linearOf(p.linear, cs.transform) };
     memo.set(el, v);
     return v;
   };
@@ -138,14 +145,14 @@ export function* readingPageUi(win: Window & typeof globalThis, cover?: string, 
   const numbers: LiveNumber[] = out.numbers = [];
   const isUnder = (it: TextItem): boolean => { const el = from.get(it); return !!el && isHidden(win, panels, el, it); };
 
-  const addText = (r: DOMRect, text: string, cs: CSSStyleDeclaration, opacity: number, own: boolean, zoom: number) => {
+  const addText = (r: DOMRect, text: string, cs: CSSStyleDeclaration, opacity: number, own: boolean, zoom: number, slant = 0) => {
     // Gradient text is transparent text that shows its background: it gets the colour of that.
     const fill = cs.getPropertyValue('-webkit-text-fill-color') || cs.color;
     out.items.push({
       ...rect(r), text: cs.textTransform === 'uppercase' ? text.toUpperCase() : text,
       color: alphaOf(fill) < 0.1 ? (inLetters(cs) && fillOf(cs)) || '#fff' : fill,
       style: cs.fontStyle, weight: cs.fontWeight, size: Math.min(parseFloat(cs.fontSize) * zoom, r.height), family: cs.fontFamily,
-      spacing: (parseFloat(cs.letterSpacing) || 0) * zoom, opacity: Math.round(opacity * 10) / 10, own,
+      spacing: (parseFloat(cs.letterSpacing) || 0) * zoom, opacity: Math.round(opacity * 10) / 10, own, ...(slant && { slant }),
     });
   };
 
@@ -180,14 +187,14 @@ export function* readingPageUi(win: Window & typeof globalThis, cover?: string, 
     const rects = range.getClientRects();
     if (!rects.length) return;
     const cs = win.getComputedStyle(el);
-    const { opacity, clip } = inherited(el);
+    const { opacity, clip, linear } = inherited(el), slant = own ? 0 : slantOf(linear);
     if (cs.visibility !== 'visible' || opacity < MIN_OPACITY) return;
     const edits = own || !hints ? [] : editsOf(raw, el), paragraph = paragraphOf(el), before = out.items.length;
     const together = () => { paragraph.items.push(...out.items.slice(before)); };
     if (rects.length === 1) {
       if (!shown(rects[0]!, clip)) return;
       const text = tidy(raw);
-      addText(rects[0]!, text, cs, opacity, own, zoomOf(el));
+      addText(rects[0]!, text, cs, opacity, own, zoomOf(el), slant);
       if (edits.length) reword(text, tidy(applyEdits(raw, edits)), cs, hints!.lists(el));
       else if (!own && hasNumber(raw)) { const n = liveNumber(node, out.items.at(-1)!, raw, cs.textTransform === 'uppercase'); if (n) numbers.push(n); }
       together();
@@ -205,10 +212,10 @@ export function* readingPageUi(win: Window & typeof globalThis, cover?: string, 
       // A name of several words is drawn in the place of the first one.
       if (inside.length && inside.every((e) => e.start < m.index)) {
         if (inside[0]!.end >= end) continue;
-        addText(r, m[0].slice(inside[0]!.end - m.index), cs, opacity, own, zoomOf(el));
+        addText(r, m[0].slice(inside[0]!.end - m.index), cs, opacity, own, zoomOf(el), slant);
         continue;
       }
-      addText(r, m[0], cs, opacity, own, zoomOf(el));
+      addText(r, m[0], cs, opacity, own, zoomOf(el), slant);
       if (!inside.length) continue;
       reword(m[0], applyEdits(m[0], inside.map((e) => ({ ...e, start: e.start - m.index, end: Math.min(e.end, end) - m.index }))), cs);
       const item = out.items.at(-1)!;
@@ -302,14 +309,21 @@ export function* readingPageUi(win: Window & typeof globalThis, cover?: string, 
     if (color) wide.push([dialog, { ...box, color: withAlpha(color, opacity), thick: alphaOf(color) * opacity }, box]);
   };
 
+  /** Its shape when that is not its box; `box`: the part of it that shows. A colour that lies under it in a `::before` brings its own. */
+  const shapeOf = (el: HTMLElement, cs: CSSStyleDeclaration, r: DOMRect, linear: Linear, back: Hung | null, box?: Pick<DOMRect, 'left' | 'top' | 'width' | 'height'>): Pick<Box, 'outline' | 'trimmed'> | null => {
+    const size = { w: el.offsetWidth, h: el.offsetHeight }, cut = cs.clipPath && cs.clipPath !== 'none' ? polygonOf(cs.clipPath, size.w, size.h) : null;
+    const outline = outlineOf(size, r, slantOf(linear), cut ?? (back && cornersOf(back)), box);
+    return outline && { outline, ...(cut && !slantOf(linear) && { trimmed: true as const }) };
+  };
+
   /** What it has of its own: a colour, an edge. Over most of the window it would only darken the game, but it hides what is under it all the same, and a menu is read on it. */
   const readPlate = (el: HTMLElement) => {
-    const cs = win.getComputedStyle(el), filling = fillingOf(el, cs, win), color = filling ?? colorOf(cs) ?? (cs.position !== 'static' && el.firstChild && el.offsetWidth * el.offsetHeight <= width * height * 0.35 ? backOf(el, win) : null);
+    const cs = win.getComputedStyle(el), filling = fillingOf(el, cs, win), plain = filling ?? colorOf(cs), back = !plain && cs.position !== 'static' && el.firstChild && el.offsetWidth * el.offsetHeight <= width * height * 0.35 ? backOf(el, win) : null, color = plain ?? (back && backColor(back));
     const edge = filling ? colorOf(cs) ?? undefined : parseFloat(cs.borderTopWidth) && parseFloat(cs.borderBottomWidth) && cs.borderTopStyle !== 'none' && alphaOf(cs.borderTopColor) > 0.1 ? cs.borderTopColor : undefined;
     const smears = blurOf(cs) >= UNREADABLE;
     if (!edge && !smears && !filling && underMenu(el, cs)) return;
     if ((!color && !edge && !smears) || cs.visibility !== 'visible' || cs.display === 'contents' || (!edge && !smears && isShade(el, cs) && !(el.offsetWidth * el.offsetHeight <= width * height * 0.35 && gaugeIn(cs, el.offsetWidth, el.offsetHeight)))) return;
-    const b = el.getBoundingClientRect(), { opacity, clip } = inherited(el);
+    const b = el.getBoundingClientRect(), { opacity, clip, linear } = inherited(el);
     if (opacity < MIN_OPACITY || cutOf(cs.clipPath, b.width, b.height) < MOST) return;
     const [l, t, r, d] = [Math.max(b.left, clip?.left ?? 0), Math.max(b.top, clip?.top ?? 0), Math.min(b.right, clip?.right ?? width), Math.min(b.bottom, clip?.bottom ?? height)];
     if (r - l < 1 || d - t < 1) return;
@@ -332,7 +346,7 @@ export function* readingPageUi(win: Window & typeof globalThis, cover?: string, 
       return;
     }
     const seen = (c: string) => (opacity < 0.95 ? withAlpha(c, Math.round(opacity * 10) / 10) : c);
-    out.boxes.push({ x: Math.round(l), y: Math.round(t), w: Math.max(1, Math.round(r - l)), h: Math.max(1, Math.round(d - t)), kind: 'plate', own: false, round: roundOf(cs, el, b), ...(color && { color: seen(color) }), ...(edge && { edge: seen(edge) }), ...(!filling && (gaugeOf(cs, b, l, t, opacity) ?? fadeOf(cs, b, l, t, opacity))) });
+    out.boxes.push({ x: Math.round(l), y: Math.round(t), w: Math.max(1, Math.round(r - l)), h: Math.max(1, Math.round(d - t)), kind: 'plate', own: false, round: roundOf(cs, el, b), ...(color && { color: seen(color) }), ...(edge && { edge: seen(edge) }), ...shapeOf(el, cs, b, linear, back, { left: l, top: t, width: r - l, height: d - t }), ...(!filling && (gaugeOf(cs, b, l, t, opacity) ?? fadeOf(cs, b, l, t, opacity))) });
     if (hides) panels.push({ el, box: out.boxes.at(-1)!, dark });
   };
 
@@ -358,7 +372,7 @@ export function* readingPageUi(win: Window & typeof globalThis, cover?: string, 
     if (coloured && !own && !button && !selected && !input && el instanceof win.HTMLElement) { readPlate(el); if (!el.firstChild) readHung(el); readTold(el); return; }
     if (!button && !selected && !plate && !full && !input && tag !== 'select' && tag !== 'textarea') return;
     const r = el.getBoundingClientRect();
-    const { opacity, clip } = inherited(el);
+    const { opacity, clip, linear } = inherited(el);
     const cs = win.getComputedStyle(el);
     if (cs.visibility !== 'visible' || opacity < MIN_OPACITY || !shown(r, clip)) return;
     // The list of our settings is longer than its window: a button at its edge must not be drawn over what is next to it.
@@ -373,9 +387,9 @@ export function* readingPageUi(win: Window & typeof globalThis, cover?: string, 
     // A focused game container is not a selected menu item.
     if (selected && r.width * r.height < width * height * 0.5 && tag !== 'canvas') box('selected', !own && isMark(el, win) ? { mark: true } : {});
     if (button && !plate) {
-      const color = coloured ? colorOf(cs) ?? backOf(el, win) : cs.backgroundColor; // of a gradient, its average
+      const plain = coloured ? colorOf(cs) : cs.backgroundColor, back = plain ? null : backOf(el, win), color = plain ?? (back && backColor(back)); // of a gradient, its average
       const filled = !!color && alphaOf(color) > 0.1, line = coloured && !own && parseFloat(cs.borderTopWidth) && parseFloat(cs.borderBottomWidth) && cs.borderTopStyle !== 'none' && alphaOf(cs.borderTopColor) > 0.1 && r.width * r.height <= width * height * 0.35;
-      if ((filled || line) && cutOf(cs.clipPath, r.width, r.height) >= MOST && !(art && hasCut(cs))) box('button', { ...(filled && { color }), ...(line && { edge: cs.borderTopColor }), round: roundOf(cs, el, r), ...(filled && coloured && !own && (gaugeOf(cs, r, r.left, r.top, 1) ?? fadeOf(cs, r, r.left, r.top, 1))) });
+      if ((filled || line) && cutOf(cs.clipPath, r.width, r.height) >= MOST && !(art && hasCut(cs))) box('button', { ...(filled && { color }), ...(line && { edge: cs.borderTopColor }), round: roundOf(cs, el, r), ...(coloured && !own && el instanceof win.HTMLElement && shapeOf(el, cs, r, linear, back)), ...(filled && coloured && !own && (gaugeOf(cs, r, r.left, r.top, 1) ?? fadeOf(cs, r, r.left, r.top, 1))) });
     }
     if (input) {
       if (input.type === 'checkbox' || input.type === 'radio') box('check', { value: +input.checked });
@@ -555,10 +569,8 @@ function fillOf(cs: CSSStyleDeclaration): string | null {
 
 /** How much of its box a shape that is cut out as a polygon takes, 0–1. A corner of a sheet must not be shown as a whole rectangle. */
 export function cutOf(clipPath: string, w: number, h: number): number {
-  const inner = /^polygon\((?:(?:nonzero|evenodd)\s*,\s*)?(.*)\)$/.exec(clipPath)?.[1];
-  if (!inner || !w || !h) return 1;
-  const px = (v: string, whole: number) => [...v.replace(/^calc\(|\)$/g, '').matchAll(/([+-]?)\s*(-?[\d.]+)(px|%)?/g)].reduce((n, [, sign, x, unit]) => n + (sign === '-' ? -1 : 1) * (unit === '%' ? (+x! / 100) * whole : +x!), 0);
-  const at = inner.split(/,\s*/).map((p) => p.match(/calc\([^)]*\)|[^\s]+/g) ?? []).map(([x = '0', y = '0']) => [px(x, w), px(y, h)] as const);
+  const at = polygonOf(clipPath, w, h);
+  if (!at) return 1;
   const twice = at.reduce((sum, [x, y], i) => { const [nx, ny] = at[(i + 1) % at.length]!; return sum + x * ny - nx * y; }, 0);
   return Math.min(1, Math.abs(twice) / 2 / (w * h));
 }
@@ -615,11 +627,15 @@ export function hungOn(el: Element, win: Pick<Window, 'getComputedStyle'>): Hung
 }
 
 /** The colour that an element without one gets from a `::before` or `::after` laid under its words, all over it: that is how pages make slanted buttons, or two colours that fade into each other. */
-export function backOf(el: Element, win: Pick<Window, 'getComputedStyle'>): string | null {
+export function backOf(el: Element, win: Pick<Window, 'getComputedStyle'>): Hung | null {
   const w = (el as HTMLElement).offsetWidth, h = (el as HTMLElement).offsetHeight;
   const all = hungOn(el, win).filter(({ fill, a, turn: [kx, b, , ky], ...of }) => fill && alphaOf(fill) * a > 0.5 && Math.abs(b!) < 0.01 && of.w * kx! >= w * 0.8 && of.h * ky! >= h * 0.8);
-  const top = all.reduce<Hung | null>((over, one) => (over && over.z > one.z ? over : one), null);
-  return top && (top.a < 0.95 ? withAlpha(top.fill!, Math.round(top.a * 10) / 10) : top.fill!);
+  return all.reduce<Hung | null>((over, one) => (over && over.z > one.z ? over : one), null);
+}
+const backColor = ({ a, fill }: Hung): string => (a < 0.95 ? withAlpha(fill!, Math.round(a * 10) / 10) : fill!);
+/** Of a slanted one, px of the element it hangs on. */
+function cornersOf({ x, y, w, h, turn: [a, b, c, d, e, f] }: Hung): Array<[number, number]> | null {
+  return Math.abs(c!) < 0.02 ? null : [[x, y], [x + w, y], [x + w, y + h], [x, y + h]].map(([px, py]) => [a! * px! + c! * py! + e!, b! * px! + d! * py! + f!]);
 }
 
 /** Its corners, px of the page: the element may be shown larger or smaller than it is. */
@@ -1261,6 +1277,18 @@ export function drawPageUi(
   const s = width / view.w;
   const pad = 10 * s;
   const shape = (x: number, y: number, w: number, h: number, r: number) => { ctx.beginPath(); ctx.roundRect(x, y, w, h, r); };
+  /** `least`: how round a plain one is at the least, px of the canvas. */
+  const shapeBox = (b: Box, least = 0) => {
+    const round = (b.round ?? 0) * s;
+    if (b.outline) traceOutline(ctx, b.outline, b.x * s, b.y * s, b.w * s, b.h * s, b.trimmed ? 0 : round);
+    else shape(b.x * s, b.y * s, b.w * s, b.h * s, Math.max(least, Math.min(round, (b.h / 2) * s)));
+  };
+  const edgeBox = (b: Box) => { // of the shape that is there now
+    if (!b.edge) return;
+    ctx.strokeStyle = b.edge; ctx.lineWidth = 2 * s;
+    if (!b.trimmed) return ctx.stroke();
+    ctx.save(); ctx.clip(); ctx.lineWidth = 4 * s; shape(b.x * s, b.y * s, b.w * s, b.h * s, 0); ctx.stroke(); ctx.restore();
+  };
   const toView = () => ctx.setTransform(1, 0, 0, 1, -view.x * s - part.x, -view.y * s - part.y);
   const toPicture = () => ctx.setTransform(1, 0, 0, 1, -part.x, -part.y);
   const leave = (all: Rect, r: Rect) => { // the part of `all` under `r` stays as it is
@@ -1310,9 +1338,9 @@ export function drawPageUi(
   /** On something of the page that is dense enough to read on. */
   const stands = (i: Rect) => !!content.drawings?.some((d) => d.solid?.some((b) => inside(i, b))) || plates.some((b) => alphaOf(b.color ?? 'transparent') > 0.6 && inside(i, b)) || !!content.wide?.some((b) => b.thick > 0.6 && inside(i, b));
   const lay = (b: Box) => uncovered(b, () => {
-    shape(b.x * s, b.y * s, b.w * s, b.h * s, Math.min(b.round ?? 0, b.h / 2) * s);
+    shapeBox(b);
     fillBox(b);
-    if (b.edge) { ctx.strokeStyle = b.edge; ctx.lineWidth = 2 * s; ctx.stroke(); }
+    edgeBox(b);
   });
   toPicture();
   ctx.globalAlpha = 1;
@@ -1360,7 +1388,7 @@ export function drawPageUi(
   const put = (b: Box) => uncovered(b, () => {
     const [x, y, w, h] = [b.x * s, b.y * s, b.w * s, b.h * s];
     const value = Math.max(0, Math.min(1, b.value ?? 0));
-    if (b.kind === 'button') { shape(x, y, w, h, Math.max(8, Math.min((b.round ?? 0) * s, h / 2)));
+    if (b.kind === 'button') { shapeBox(b, 8);
       if (!frames.includes(b)) fillBox({ ...b, color: b.color ?? '#444' });
       else if (backdrop !== 'solid' && !stands(b)) {
         const words = content.items.filter((t) => inside(t, b)), first = words[0]?.color ?? '', grey = quiet(first);
@@ -1368,7 +1396,7 @@ export function drawPageUi(
         ctx.fillStyle = !grey && isDark(first) ? LIGHT : 'rgba(0,0,0,0.55)';
         ctx.fill();
       }
-      if (b.edge) { ctx.strokeStyle = b.edge; ctx.lineWidth = 2 * s; ctx.stroke(); }
+      edgeBox(b);
     }
     else if (b.kind === 'bar') {
       const t = Math.max(h, 6 * s), top = y + (h - t) / 2;
@@ -1399,7 +1427,10 @@ export function drawPageUi(
     ctx.fillStyle = lighter.get(i) ?? i.color;
     ctx.font = `${i.style} ${i.weight} ${i.size * s}px ${i.family}`;
     ctx.letterSpacing = i.spacing * s + 'px';
-    ctx.fillText(i.text, i.x * s, (i.y + i.h / 2) * s, i.w * s * 1.08 + 4);
+    const lean = i.slant ?? 0, y = (i.y + i.h / 2) * s, aside = Math.min(i.w * 0.45, Math.abs(lean) * i.h / 2); // where it begins, half way up
+    if (lean) ctx.transform(1, 0, lean, 1, -lean * y, 0);
+    ctx.fillText(i.text, (i.x + aside) * s, y, (i.w - aside * 2) * s * 1.08 + 4);
+    if (lean) toView();
   }
   if (message) {
     toPicture();

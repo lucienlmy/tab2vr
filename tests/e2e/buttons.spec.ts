@@ -243,6 +243,42 @@ test('a slanted button whose colour the page lays under the words with ::after h
   await expect.poll(yellow, { timeout: 15000 }).toEqual([['button', 'rgba(255, 237, 100, 1)'], ['plate', 'rgba(255, 237, 100, 1)']]);
 });
 
+test('a menu with slanted and cut out buttons has them so in VR, and its words lean only where they do on the page', async ({ page }) => {
+  await page.route(/\/\?/, async (route) => {
+    const r = await route.fetch();
+    await route.fulfill({ response: r, body: await r.text() + `<style>.m button,.m .sheet{position:absolute;left:0;width:260px;height:60px;border:0;padding:0;font:700 24px sans-serif;color:#fff}</style><div class="m" style="position:fixed;left:200px;top:160px;width:300px;height:360px">
+      <button style="top:0;background:rgb(200,0,10);transform:skewX(-20deg)"><span style="display:inline-block;transform:skewX(20deg)">Race</span></button>
+      <button style="top:90px;background:rgb(0,120,10);clip-path:polygon(0 0,100% 0,100% 60%,90% 100%,0 100%)">Garage</button>
+      <div class="sheet" style="top:180px;background:rgb(0,10,200);transform:skewX(-20deg)">Leaning</div>
+      <button style="top:270px;background:rgb(90,90,90)">Plain</button></div>` });
+  });
+  await page.addInitScript({ path: 'dist/test/emulator.js' });
+  await page.addInitScript({ path: 'dist/tab2vr.user.js' });
+  await page.goto('/?mode=raf');
+  await expect.poll(() => frames(page)).toBeGreaterThan(5);
+  await enterVr(page);
+  // Two points of each on the picture of the menu: in a corner that is not on the page, and inside.
+  const look = () => page.evaluate(() => {
+    const { ui } = window.__tab2vr as unknown as { ui: { last: { boxes: Array<{ x: number; y: number; w: number; h: number; color?: string }>; items: Array<{ text: string; slant?: number }> } | null; screen: { pixels: { width: number; height: number }; tiles: Array<{ ctx: CanvasRenderingContext2D; part: { x: number; y: number } }> } | null } };
+    if (!ui.last || !ui.screen) return null;
+    const o = document.createElement('canvas'), { width, height } = ui.screen.pixels;
+    Object.assign(o, { width, height });
+    const c = o.getContext('2d', { willReadFrequently: true })!;
+    for (const t of ui.screen.tiles) c.drawImage(t.ctx.canvas, t.part.x, t.part.y);
+    const { data } = c.getImageData(0, 0, width, height), out: Record<string, unknown> = {};
+    for (const [name, r, g, b] of [['race', 200, 0, 10], ['garage', 0, 120, 10], ['leaning', 0, 10, 200], ['plain', 90, 90, 90]] as const) {
+      const is = (x: number, y: number) => { const i = (y * width + x) * 4; return Math.abs(data[i]! - r) + Math.abs(data[i + 1]! - g) + Math.abs(data[i + 2]! - b) < 12 && data[i + 3]! > 240; };
+      let [x0, y0, x1, y1] = [1e9, 1e9, -1, -1];
+      for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) if (is(x, y)) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
+      const at = (x: number, y: number) => x1 > 0 && is(Math.round(x0 + (x1 - x0) * x), Math.round(y0 + (y1 - y0) * y));
+      out[name] = [[0.03, 0.12], [0.97, 0.12], [0.97, 0.88], [0.03, 0.88]].map(([x, y]) => (at(x!, y!) ? 1 : 0)).join('');
+    }
+    for (const i of ui.last.items) if (/^(?:race|garage|leaning|plain)$/i.test(i.text)) out[i.text] = i.slant ?? 0;
+    return out;
+  });
+  await expect.poll(look, { timeout: 15000 }).toEqual({ race: '0101', garage: '1101', leaning: '0101', plain: '1111', Race: 0, Garage: 0, Leaning: -0.364, Plain: 0 });
+});
+
 test('the pictures of the controllers are there only for who has switched them on; the ring of the right stick is for everybody', async ({ page }) => {
   await open(page, undefined, false);
   await expect.poll(async () => (await buttons(page)).ring.length, { timeout: 15000 }).toBeGreaterThan(0);
