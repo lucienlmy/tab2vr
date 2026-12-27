@@ -6,10 +6,10 @@
 
 ## Supported sites
 
-84 games and sites, by genre. Click a genre to open its list.
+92 games and sites, by genre. Click a genre to open its list.
 
 <details>
-<summary><b>Racing and rally (20)</b></summary>
+<summary><b>Racing and rally (22)</b></summary>
 
 - [Gravel Rally](https://games.deni.io/games/rally/?grade=off): rally against the clock on stages modelled on real roads, gravel and tarmac, with cars from old classics to WRC. Open it by this link: `?grade=off` turns off the game's darkened corners, which make one eye darker in VR. Press **Enter VR** in the menu or on the stage: while a stage loads, you wait in a dark room, and VR goes on when it is ready. Main menu in the pause takes you back for another stage or car, and VR goes on; All games there ends VR. Triggers: gas and brake, left stick: steer, A: handbrake, right stick: look around, Y: next view (the third one is from inside the car), X: pause, B: put the car back on the road (costs 2 seconds), grips: change gear by hand (to go back to automatic: Options in the pause)<br><br><a href="https://games.deni.io/games/rally/?grade=off"><img src="pictures/gravel-rally.jpg" width="600" alt="Gravel Rally"></a>
 - [Riffshift](https://riffshift.wasd.fly/): combat racing between the planets. Left stick: steer, right trigger: gas, left trigger: brake and reverse, right grip: boost, A: fire, B: drop a mine, left grip: handbrake, X: next camera, Y: pause. It draws with WebGPU and needs [a browser flag](#sites-that-draw-with-webgpu). Until you choose a frame limit in the game, tab2vr turns the limit off; it stays off when you play without a headset<br><br><a href="https://riffshift.wasd.fly/"><img src="pictures/riffshift.jpg" width="600" alt="Riffshift"></a>
@@ -61,7 +61,7 @@
 </details>
 
 <details>
-<summary><b>Shooters and fights (13)</b></summary>
+<summary><b>Shooters and fights (15)</b></summary>
 
 - [Dead Headway](https://dead-headway.vercel.app/): first-person shooter in a flooded subway station at night: restore the power, take the recorder off the train and get out alive. Your right hand aims, your head looks around freely. Right trigger: shoot, left trigger: aim down the sights, right grip: reload, B: other gun, left stick: walk (forward is where the gun points), left grip: run, right stick: turn, up to jump, down to crouch, A: use, X: flashlight, press the left stick: grenade, Y: pause. A small white cross shows where the shot goes. Scopes don't magnify in VR<br><br><a href="https://dead-headway.vercel.app/"><img src="pictures/dead-headway.jpg" width="600" alt="Dead Headway"></a>
 - [HELL DEBUG](https://html-classic.itch.zone/html/21740611/index.html): a voxel shooter in the spirit of DOOM: a small crab with a shotgun clears a server hell of bugs, four areas and a boss. In Russian. It also works on [its itch.io page](https://srtnk.itch.io/hell-debug): press **Run game** there first, then see [Games inside a frame](#games-inside-a-frame). Your right hand aims, your head looks around freely. Right trigger: shoot, left trigger or right grip: claw, also finishes off weak enemies, left stick: walk, right stick: turn, A: jump, left grip: dash, B: next weapon, Y: pause<br><br><a href="https://html-classic.itch.zone/html/21740611/index.html"><img src="pictures/hell-debug.jpg" width="600" alt="HELL DEBUG"></a>
@@ -96,7 +96,7 @@
 </details>
 
 <details>
-<summary><b>Open-world adventures (6)</b></summary>
+<summary><b>Open-world adventures (7)</b></summary>
 
 - [London Rush](https://www.londonrush.online/): drive and walk around Piccadilly Circus: story missions, side jobs, police chases and a car radio. Triggers: gas and brake, left stick: steer and walk, B: handbrake, Y: get in and out of a car, A: talk and start missions, right stick: look around, right grip: next view, X: horn, hold X: phone, left grip: next radio station, hold the left grip: map (the left stick moves it, A drops a pin in the middle), right trigger on foot: punch, press the right stick: try a failed mission again, press the left stick: pause. In a street full of people it is far from smooth, even on an RTX 4090. The line of keys at the top of the game's screen is for the keyboard<br><br><a href="https://www.londonrush.online/"><img src="pictures/london-rush.jpg" width="600" alt="London Rush"></a>
 - [RED SANDS](https://red-sands.vercel.app/?quality=medium): a western in an open desert: ride a horse, hunt with a rifle, visit the town and stay out of trouble with the law. You see your cowboy from behind. Left stick: walk and ride, left grip: run, spur the horse, or hold your breath while you aim, right stick: turn the camera, up and down to raise and lower it, left trigger: aim, right trigger: shoot, right grip: reload, A: get on and off the horse, skin an animal, take the pelt, B: crouch, X: hop, Y: menu. While you aim, a small white cross shows where the shot goes: where you look. If it stutters, open it with `?quality=low` at the end of the address; `high` looks best and is heavy. The quality buttons in the game's menu load the page again, and that ends VR<br><br><a href="https://red-sands.vercel.app/?quality=medium"><img src="pictures/red-sands.jpg" width="600" alt="RED SANDS"></a>
@@ -119,7 +119,7 @@
 </details>
 
 <details>
-<summary><b>Calm flying (7)</b></summary>
+<summary><b>Calm flying (8)</b></summary>
 
 - [Glider](https://glider.game/): a calm flight on a paper plane over low-poly valleys, canyons and islands. Fly freely, through gates against the clock, or for points close to the ground. Hold the right trigger and let go to launch, then hold it to boost. Left stick: steer, B: pause and back, A: fly, fly again and resume, X in the pause: finish the flight, grips in the main menu: choose a world. Keep the game's loop-the-loop setting off: in VR the view would jump at the top of a loop<br><br><a href="https://glider.game/"><img src="pictures/glider.jpg" width="600" alt="Glider"></a>
 - [Tailfin](https://github.com/felixpy/tailfin): fly over the real Earth, from the Alps to Manhattan, in a small plane, an airliner or on a dragon. It runs on your own PC, see [how to start it](#tailfin). Left stick: climb, dive and turn, right stick: look around, triggers: faster and slower, A: autopilot, B: the game's menu (places, planes, weather), Y: next view, the first one is the cockpit, X: view from outside, left grip: time of day, right grip: what the aircraft can do (drop cargo, launch the shuttle, breathe fire). It draws with WebGPU and needs [a browser flag](#sites-that-draw-with-webgpu).<br><br><a href="https://github.com/felixpy/tailfin"><img src="pictures/tailfin.jpg" width="600" alt="Tailfin"></a>
@@ -133,7 +133,7 @@
 </details>
 
 <details>
-<summary><b>The sea (3)</b></summary>
+<summary><b>The sea (4)</b></summary>
 
 - [Abyssal Infinite](https://abyssal-infinite.wasd.fly/): an endless living sea. Swim as an eye in the water, or pick a creature from a crab to a whale and eat or be eaten. Left stick: swim, right stick: look around, A: up, B: down, left grip: faster (twice: a burst), right trigger: bite, right grip: gurgle or block, X: sonar range, Y: menu, press a stick: see your creature from nearer (left) or further away (right). It draws with WebGPU and needs [a browser flag](#sites-that-draw-with-webgpu). Until you choose them in the game, tab2vr sets the resolution to 100% and turns the frame limit off; they stay so when you play without a headset<br><br><a href="https://abyssal-infinite.wasd.fly/"><img src="pictures/abyssal-infinite.jpg" width="600" alt="Abyssal Infinite"></a>
 - [Pelagos](https://pelagos.wasd.fly/): an endless sea with islands. Sail a yacht, walk its deck, go ashore, ride a motorcycle, fly a seaplane. Left stick: throttle and helm, or walk, right stick: look around, A: take or leave the helm, sit down, get on, hold A: lie down, B: brake, or nose up in the seaplane, left grip: run, more speed, or nose down, right grip: horn, hold it: binoculars, left trigger: sails, hold it: autopilot of the motorcycle, right trigger: parachute, hold it: deck lights, X: lights, hold X: the next harbour or sight, Y: menu, press a stick: see your vessel from nearer (left) or further away (right), hold the right stick: range of the chart. It draws with WebGPU and needs [a browser flag](#sites-that-draw-with-webgpu). Until you choose them in the game, tab2vr sets the resolution to 100% and turns the frame limit off; they stay so when you play without a headset<br><br><a href="https://pelagos.wasd.fly/"><img src="pictures/pelagos.jpg" width="600" alt="Pelagos"></a>
@@ -164,7 +164,7 @@
 </details>
 
 <details>
-<summary><b>Horror (2)</b></summary>
+<summary><b>Horror (3)</b></summary>
 
 - [Still Here](https://scare-test.vercel.app/) \*: a ghost story in a dark house, about ten minutes<br><br><a href="https://scare-test.vercel.app/"><img src="pictures/still-here.jpg" width="600" alt="Still Here"></a>
 - [Shadewick](https://play.shadewick.com/) \*: alone in a dark forest at night. Start the game first, then press **Enter VR**. Left stick: walk, right stick: turn, Y: pause; point at **Resume** and pull the trigger to go on. It is very dark, the game makes it so<br><br><a href="https://play.shadewick.com/"><img src="pictures/shadewick.jpg" width="600" alt="Shadewick"></a>
@@ -172,7 +172,7 @@
 
 </details>
 
-24 of them have their own settings built in. The other 60 are marked with \*: tab2vr works out by itself how to show and control these. They were played through their first minutes with controllers only, with an emulated headset. Their buttons are in [Games that are not on the list](#games-that-are-not-on-the-list).
+24 of them have their own settings built in. The other 68 are marked with \*: tab2vr works out by itself how to show and control these. They were played through their first minutes with controllers only, with an emulated headset. Their buttons are in [Games that are not on the list](#games-that-are-not-on-the-list).
 
 The pictures were not taken in VR. They belong to the authors of the sites: some are their own promotional pictures, the others are screenshots. The pictures of [Tailfin](https://github.com/felixpy/tailfin) (© Felix Yang) and [The Golden Line](https://github.com/StarKnightt/golden-line) (© Prasenjit (StarKnightt)) come from their repositories, under the MIT license. If you are an author and want a picture changed or removed, open an [issue](https://github.com/neokrasav4ik/tab2vr/issues).
 
