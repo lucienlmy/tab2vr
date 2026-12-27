@@ -53,7 +53,7 @@
 //   ?leaves=<n>                         leaves out every n-th frame, as a page does that keeps to less than the screen shows
 //   ?steps=<n>                          with matrices=ahead: goes in steps, n of them in a second, as many as fit into the time gone by
 //   ?pace=<m/s>                         with matrices=ahead: how fast it goes
-//   ?own=plane                          composer, with matrices=ahead: what the player steers is in a scene of its own and goes with the camera; `__gaps` is how far from it that is in each draw
+//   ?own=plane                          hdr, with matrices=ahead: what the player steers is in a scene of its own and goes with the camera; `__gaps` is how far from it that is in each draw
 //   ?every=<ms>                         keeps to that long between its frames, and does nothing when it is asked sooner
 //   ?ui=menu | hud | form | list | column | tools | named | broad | icons | result | map | canvas | eye-hud | picture | dash | beside | closed      HTML interface over the canvas
 //   ?loads                              any: nothing is in its world until the event fixture:loaded; =stars | nothing: a title with START over points, or over nothing at all

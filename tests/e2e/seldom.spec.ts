@@ -178,22 +178,23 @@ for (const [three, mode] of [['three', 'raf'], ['three-r150', 'raf'], ['three-r1
 for (const three of ['three', 'three-r150']) for (const way of ['leaves=6', 'steps=100']) test(`${three}, ${way}: a plane in a scene of its own stays where the player sees it`, async ({ page }) => {
   await page.addInitScript({ path: 'dist/test/emulator.js' });
   await page.addInitScript({ path: 'dist/tab2vr.user.js' });
-  await page.goto(`/?three=${three}&mode=composer&own=plane&matrices=ahead&pace=5&${way}`);
+  await page.goto(`/?three=${three}&mode=hdr&own=plane&matrices=ahead&pace=5&${way}`);
   await expect.poll(() => frames(page)).toBeGreaterThan(3);
   await enterVr(page);
   await expect.poll(() => xrFrames(page), { timeout: 20_000 }).toBeGreaterThan(120);
-  const r = await page.evaluate(() => new Promise<{ off: number; moved: number }>((ok) => {
+  const r = await page.evaluate(() => new Promise<{ off: number; moved: number; drawn: number }>((ok) => {
     const T = window.__tab2vr as unknown as { stats: { evened: number; movedOn: number }; active: { renderer: { xr: { getSession(): XRSession } } } };
     const { __gaps: gaps } = window as unknown as { __gaps: number[] }, session = T.active.renderer.xr.getSession(), was = { ...T.stats };
     let n = 0;
     gaps.length = 0;
     const look = () => {
       if (++n < 90) { session.requestAnimationFrame(look); return; }
-      const left = gaps.filter((x) => x < 0), right = gaps.filter((x) => x >= 0), wide = (l: number[]) => (l.length ? Math.max(...l) - Math.min(...l) : 0);
-      ok({ off: Math.max(wide(left), wide(right)), moved: T.stats.evened + T.stats.movedOn - was.evened - was.movedOn });
+      const left = gaps.filter((_, i) => i % 2 === 0), right = gaps.filter((_, i) => i % 2 === 1), wide = (l: number[]) => (l.length ? Math.max(...l) - Math.min(...l) : 0);
+      ok({ drawn: gaps.length, off: Math.max(wide(left), wide(right)), moved: T.stats.evened + T.stats.movedOn - was.evened - was.movedOn });
     };
     session.requestAnimationFrame(look);
   }));
   expect(r.moved, 'the world is moved on').toBeGreaterThan(7);
+  expect(r.drawn, 'the plane is drawn for both eyes, in all frames').toBeGreaterThan(170);
   expect(r.off, 'the plane goes with the camera').toBeLessThan(0.005); // one frame is 7 cm
 });
