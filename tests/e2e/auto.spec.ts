@@ -556,6 +556,25 @@ for (const [how, query] of [['a page that wipes the corner itself', 'mode=raf&wi
   expect(errors).toEqual([]);
 });
 
+for (const [call, how] of [['on', ''], ['resized', ', also after the page has set the size of its canvas by its window']] as const) test(`a face over an element of the page hangs where that is, small, in front of both eyes${how}`, async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  const errors = await open(page, `mode=composer&call=${call}&hud=off`);
+  await enterVr(page);
+  await stereo(page);
+  await expect.poll(async () => { const e = await eyes(page, 'magenta'); return Math.min(e.left.count, e.right.count); }, { message: 'the face', timeout: 20_000 }).toBeGreaterThan(100);
+  for (let k = 0; k < 4; k++) {
+    const { left, right } = await eyes(page, 'magenta'), { width, height } = page.viewportSize()!;
+    expect(Math.abs(left.count - right.count), 'the same in both').toBeLessThan(left.count * 0.2);
+    for (const e of [left, right]) {
+      expect(e.count, 'small').toBeLessThan((width / 2) * height * 0.05);
+      expect(e.y, 'high').toBeLessThan(0.45);
+    }
+    expect((left.x + right.x) / 2, 'on the right').toBeGreaterThan(0.52);
+  }
+  expect((await report(page)).picture!.mode).toBe('full');
+  expect(errors).toEqual([]);
+});
+
 test('what the page draws flat into a corner of its picture hangs there in VR, and does not fill the screen', async ({ page }) => {
   await open(page, 'mode=raf&flat=corner&hud=off');
   await enterVr(page);

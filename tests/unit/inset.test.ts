@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { insetOn, shareOfPicture, watchClears, WorldSettings } from '../../src/core/inset';
+import { filled, insetOn, shareOfPicture, watchClears, WorldSettings } from '../../src/core/inset';
 import type { WebGLRenderer } from '../../src/core/three';
 
 function renderer() {
@@ -105,5 +105,37 @@ describe('WorldSettings', () => {
     const { s, r } = renderer(), w = new WorldSettings();
     s.alpha = 0.5;
     w.during(r, () => { expect(s.alpha).toBe(0.5); });
+  });
+});
+
+describe('filled', () => {
+  const eye = { w: 1290, h: 1382 }, window = { w: 1280, h: 720 };
+  it('is the size of the eye, or of the window that the page went by', () => {
+    const { s, r } = renderer();
+    s.view = [0, 0, 1290, 1382];
+    expect(filled(r, eye, window)).toBe(eye);
+    s.view = [0, 0, 4300, 2304]; // the headset's buffer
+    expect(filled(r, eye, window)).toBe(eye);
+    s.view = [0, 0, 1280, 720];
+    expect(filled(r, eye, window)).toBe(window);
+  });
+  it('is not there for a strip or a corner', () => {
+    const { s, r } = renderer();
+    s.view = [0, 0, 1290, 691];
+    expect(filled(r, eye, window)).toBeNull();
+    s.view = [0, 0, 1280, 720];
+    s.cut = [0, 0, 300, 300];
+    s.test = true;
+    expect(filled(r, eye, window)).toBeNull();
+  });
+});
+
+describe('an inset over an element', () => {
+  it('goes where the element is, with what the page cuts off', () => {
+    const { s, r } = renderer();
+    s.view = [831, 1185, 101, 101]; // counted from the lower edge of an eye
+    s.cut = [831, 1185, 101, 50];
+    s.test = true;
+    expect(insetOn(r, [0, 0, 1280, 720], { w: 2560, h: 1440 }, [831, 523, 101, 101])).toEqual({ view: [1662, 1046, 202, 202], cut: [1662, 1046, 202, 100] });
   });
 });

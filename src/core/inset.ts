@@ -19,12 +19,33 @@ export function shareOfPicture(r: WebGLRenderer, picture: { width: number; heigh
   return r.getScissorTest?.() ? Math.min(seen, share(part((to) => r.getScissor(to)))) : seen;
 }
 
-/** Where on a HUD of the size `hud` the page draws now: `view`, and `cut`, which is all of it that is to be seen. Null: that is no small part of its `picture`. */
-export function insetOn(r: WebGLRenderer, picture: Four, hud: { w: number; h: number }): { view: Four; cut: Four } | null {
+/** Where the page draws to now. A very old three.js does not say. */
+export function viewOf(r: WebGLRenderer): Four { return part((to) => r.getViewport?.(to)); }
+
+/**
+ * The size of the picture that the page fills now, null: it does not. `told` is the size of the eye. A page that has set the size of its canvas in
+ * a frame of its own took that of its `window`, and lays out all the rest by it.
+ */
+export function filled(r: WebGLRenderer, told: { w: number; h: number }, window: { w: number; h: number }): { w: number; h: number } | null {
+  if (!r.getScissorTest?.()) {
+    const [x, y, w, h] = viewOf(r);
+    if (Math.max(Math.abs(x), Math.abs(y), Math.abs(w - window.w), Math.abs(h - window.h)) < 1.5) return window;
+  }
+  return shareOfPicture(r, { width: told.w, height: told.h }) >= 0.95 ? told : null;
+}
+
+/**
+ * Where on a HUD of the size `hud` the page draws now: `view`, and `cut`, which is all of it that is to be seen. Null: that is no small part of its
+ * `picture`. `at`: where in that it belongs, if that is known better.
+ */
+export function insetOn(r: WebGLRenderer, picture: Four, hud: { w: number; h: number }, at: Four | null = null): { view: Four; cut: Four } | null {
   if (!r.getViewport) return null;
-  const [px, py, pw, ph] = picture, view = part((to) => r.getViewport(to));
+  const [px, py, pw, ph] = picture, told = viewOf(r), view = at ?? told;
   let cut = common(view, picture);
-  if (r.getScissorTest?.()) cut = common(cut, part((to) => r.getScissor(to)));
+  if (r.getScissorTest?.()) {
+    const [sx, sy, sw, sh] = part((to) => r.getScissor(to));
+    cut = common(cut, [sx + view[0] - told[0], sy + view[1] - told[1], sw, sh]);
+  }
   const [x, y, w, h] = cut;
   if (!(w >= 1 && h >= 1) || w * h > LARGEST * pw * ph) return null;
   // As far from the edges as it is there, also where the page lays out its picture for another shape than the HUD has.

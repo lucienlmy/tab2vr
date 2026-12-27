@@ -49,6 +49,8 @@
 //   ?mask=on                            composer: paints what is inside of a ball in front of the player magenta, by way of the stencil
 //   ?inset=map | mirror                 raf, composer: its world once more in a corner of its picture, before magenta: with a camera above, or one that looks back
 //   ?wipes                              … and it wipes that corner itself
+//   ?call=on | resized                  composer: a world of its own, all magenta, over an HTML element high on the right: it asks for the place of that in every
+//                                               frame. resized: and it sets the size of its canvas by its window, in a frame, whenever it has another one
 //   ?flat=on | corner                   raf: draws two marks over its world with a flat camera, sprites without a mesh; corner: only into a small part of its picture
 //   ?trail=on                           composer: what has been seen fades out over the next frames
 //   ?drive=walk | steps | car | plane | board | above | range     game: W, A, S and D walk, drive a car, or steer what flies by itself
@@ -197,6 +199,25 @@ const inset = params.has('inset') ? ((other: THREE.PerspectiveCamera, size: numb
   renderer.setScissorTest(false);
 }) (new THREE.PerspectiveCamera(60, 1, 0.1, 200), innerHeight / 4) : null;
 if (inset) scene.background = null;
+
+const call = params.has('call') ? ((world: THREE.Scene, face: THREE.PerspectiveCamera, frame: HTMLElement, view: THREE.Vector4, cut: THREE.Vector4) => {
+  frame.style.cssText = 'position:fixed;left:65%;top:14%;width:100px;height:100px';
+  document.body.append(frame);
+  world.add(new THREE.Mesh(new THREE.PlaneGeometry(9, 9), new THREE.MeshBasicMaterial({ color: 0xff00ff })));
+  face.position.z = 2;
+  return () => {
+    const r = frame.getBoundingClientRect(), y = innerHeight - r.bottom, tested = renderer.getScissorTest();
+    renderer.getViewport(view);
+    renderer.getScissor(cut);
+    renderer.setViewport(r.x, y, r.width, r.height);
+    renderer.setScissor(r.x, y, r.width, r.height);
+    renderer.setScissorTest(true);
+    renderer.render(world, face);
+    renderer.setScissorTest(tested);
+    renderer.setScissor(cut);
+    renderer.setViewport(view);
+  };
+})(new THREE.Scene(), new THREE.PerspectiveCamera(30, 1, 0.1, 10), document.createElement('div'), new THREE.Vector4(), new THREE.Vector4()) : null;
 
 let composer: EffectComposer | null = null;
 const shooter = mode === 'shooter', behind = Number(params.get('behind') ?? 0);
@@ -1040,8 +1061,10 @@ function frame(time = 0): void {
   else if (engine) engine.render();
   else if (composer && (state as { race?: boolean }).race) renderer.render(scene, chase);
   else if (composer) {
+    if (params.get('call') === 'resized' && renderer.getViewport(new THREE.Vector4()).height !== innerHeight) renderer.setDrawingBufferSize(innerWidth, innerHeight, 0.9);
     composer.renderToScreen = !state.astray;
     composer.render();
+    call?.();
     if (inset) { inset(); renderer.setClearColor(0x203040, 1); renderer.setViewport(0, 0, innerWidth, innerHeight); }
     if (state.astray) return;
   }

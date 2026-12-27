@@ -52,7 +52,8 @@ import { Unseen } from './unseen';
 import { UnseenShadows } from './unseen-shadows';
 import { coversPicture } from './overlays';
 import { keepPlaces } from './eye-place';
-import { insetOn, shareOfPicture, watchClears, WorldSettings } from './inset';
+import { filled, insetOn, shareOfPicture, viewOf, watchClears, WorldSettings, type Four } from './inset';
+import { ReadPlaces } from './read-places';
 import { DrawnHud, hudPlace, hudSize, type HudEye } from './drawn-hud';
 import { capturePageErrors, Log, readJson, safeLocalStorage } from './log';
 import { hookMath } from './math-hooks';
@@ -115,6 +116,8 @@ import { asGpu, deviceDescription, finishColors, gpuDescription, GpuDevices, gpu
 
 // By now the page and the browser are known to be fine: whatever is missing is on the headset's side.
 const QUICK = 9; // measured frames
+const HUD_FLAT = 10; // frames after the last one with something flat in the page's drawn HUD
+const HUD_TALL = 1440; // pixels
 const SHADERS_DUE = 3000; // ms: after that the picture matters more than a smooth start
 const NOT_STARTED = 'VR did not start: check that the headset is on and connected to the PC, wait a few seconds and press Enter VR again. If it keeps failing, reload the page';
 const NO_SESSION = 'the headset did not let the page in: check that it is on and connected to the PC, wait a few seconds and press Enter VR again. If it keeps failing, restart the browser and the headset\'s link';
@@ -368,7 +371,9 @@ export class Tab2VR {
   private mainDrawn = false;
   private readonly worldSettings = new WorldSettings();
   private unwatchClears: (() => void) | null = null;
-  private wholeEye = false; // the page has filled this eye's picture: what comes in a corner is no part of a picture that it finishes in strips
+  private wholeEye: { w: number; h: number } | null = null; // the page has filled this eye's picture, of that size: what comes in a corner is no part of a picture that it finishes in strips
+  private readPlaces: ReadPlaces | null = null;
+  private hudNow = { frame: -1, flat: -Infinity, shape: { w: 1, h: 1 } }; // the page's drawn HUD: how it is laid out in this frame, and when something flat was in it that goes by the size of the eye
   private readonly skippedFrame = new SkippedFrame();
   private readonly evenSteps = new EvenSteps();
   private readonly ownLimit = new OwnLimit((own, before, after) => {
@@ -886,8 +891,24 @@ export class Tab2VR {
   private inset(v: View): ReturnType<typeof insetOn> {
     const { eyeFrames, worldSettings: { view } } = this, { width, height } = this.pictureSize;
     if (v.gpu || !this.picksPicture || this.eyePipeline || this.frameSteps || !this.inXrFrame || !(eyeFrames ? eyeFrames.drawn && this.wholeEye : this.mainDrawn)) return null;
-    const whole = view && view[2] >= 0.95 * width && view[3] >= 0.95 * height ? view : null, size = this.hudShape(v), picture = eyeFrames ? [0, 0, size.w, size.h] as const : whole;
-    return picture && insetOn(v.renderer, [...picture], hudSize(size));
+    const whole = view && view[2] >= 0.95 * width && view[3] >= 0.95 * height ? view : null;
+    if (!eyeFrames) return whole && insetOn(v.renderer, whole, hudSize(this.hudLaid(v)));
+    const { windowSize: win } = this, at = this.readPlaces?.under(viewOf(v.renderer)) ?? null, size = at ? win : this.wholeEye!;
+    const picture: Four = [0, 0, size.w, size.h];
+    if (!insetOn(v.renderer, picture, size, at)) return null; // the HUD is not laid out for what does not come to it
+    return insetOn(v.renderer, picture, hudSize(this.hudLaid(v, size.w === win.w && size.h === win.h ? win : null)), at);
+  }
+
+  private get windowSize(): { w: number; h: number } { return { w: this.win.innerWidth, h: this.win.innerHeight }; }
+
+  /** The size that the page's drawn HUD is laid out for in this frame. `window`: what comes now has its place in that, and there it hangs, if nothing goes by the eye. */
+  private hudLaid(v: View, window: { w: number; h: number } | null = null): { w: number; h: number } {
+    const { hudNow: now, frameStats: { frames } } = this;
+    if (now.frame === frames) return now.shape;
+    now.frame = frames;
+    if (!window || frames - now.flat < HUD_FLAT) return now.shape = this.hudShape(v);
+    const sharp = Math.min(2, Math.max(1, HUD_TALL / window.h)); // the monitor's pixels are few for a headset
+    return now.shape = { w: window.w * sharp, h: window.h * sharp };
   }
 
   /** The page's HUD, drawn with three.js: to the screen in VR, not into the eyes. */
@@ -897,7 +918,8 @@ export class Tab2VR {
     try {
       this.hud ??= new DrawnHud(r);
       if (!this.hud.works) { this.hudFailed = true; return; }
-      this.hud.draw(this.frameStats.frames, eyeFrames?.eyeNow ?? 0, this.hudShape(v), this.xrTarget, paint, inset);
+      if (!inset) this.hudNow.flat = this.frameStats.frames;
+      this.hud.draw(this.frameStats.frames, eyeFrames?.eyeNow ?? 0, this.hudLaid(v), this.xrTarget, paint, inset);
     } catch (e) { this.hudFailed = true; this.log.error('the page\'s drawn HUD', e); }
   }
 
@@ -943,8 +965,8 @@ export class Tab2VR {
     if (toScreen && this.headsetLayer?.isFlat && ((args[1] as PerspectiveCamera).isPerspectiveCamera || !onlyCovers(args[0] as Scene, args[1] as PerspectiveCamera))) this.needSmooth('the page draws more than its finished picture');
     const first = !eyeFrames!.drawn;
     if (toScreen) {
-      if (first) this.wholeEye = false;
-      if (v.depth === 1) this.wholeEye ||= shareOfPicture(r, { width: eyeFrames!.pictureSize.w, height: eyeFrames!.pictureSize.h }) >= 0.95;
+      if (first) this.wholeEye = null;
+      if (v.depth === 1) this.wholeEye ??= filled(r, eyeFrames!.pictureSize, this.windowSize);
       r.setRenderTarget(eyeFrames!.target);
       this.mainDrawn = eyeFrames!.drawn = true;
     }
@@ -1287,6 +1309,7 @@ export class Tab2VR {
         if (inset) this.drawHud(v, wipe, inset);
         return !!inset;
       });
+      this.readPlaces = new ReadPlaces(this.win, () => this.inXrFrame && !!this.eyeFrames);
       this.screenReads = new ScreenReads(v.renderer.getContext() as WebGL2RenderingContext, () => this.shownNow(v), () => this.between?.draw());
     }
     if (this.profile?.lateReads && !v.gpu) this.reads = new LateReads(v.renderer.getContext() as WebGL2RenderingContext);
@@ -2198,8 +2221,11 @@ export class Tab2VR {
     this.attempt('draws between frames', () => { this.between?.dispose(); this.between = null; }); // before the eye frames: they have wrapped the same calls first
     this.attempt('eye frames', () => eyeFrames?.dispose());
     this.attempt('screen copy', () => this.screenCopy.dispose());
+    this.attempt('places', () => { this.readPlaces?.dispose(); this.readPlaces = null; });
     this.attempt('drawn HUD', () => this.hud?.dispose());
     this.hud = null;
+    this.hudNow = { frame: -1, flat: -Infinity, shape: { w: 1, h: 1 } };
+    this.wholeEye = null;
     this.hudFailed = false;
     this.attempt('aim', () => { this.aimDepth?.dispose(); this.aimDepth = null; });
     this.attempt('shaders', () => patches?.restore());
@@ -2639,7 +2665,7 @@ export class Tab2VR {
       hud.look(frames);
       const screen = settings.hud && hud.has(frames) ? this.ui.screenFor(host) : null;
       if (!screen) return;
-      const size = this.hudShape(this.active);
+      const size = this.hudNow.shape;
       const { menuWidth: width, menuDistance: far } = settings, height = (width * win.innerHeight) / win.innerWidth, place = hudPlace(size.w / size.h, { width, height });
       hud.show(xrTarget, r.xr.getCamera().cameras as unknown as HudEye[], screen.under(rig, width * place.w, height * place.h, far));
     } catch (e) { this.hudFailed = true; this.log.error('the page\'s drawn HUD', e); }
