@@ -7,7 +7,7 @@ import { shapeOf, type FlatScreen, type Part } from './flat-screen';
 import type { Log } from './log';
 import { MenuFitter } from './fit-menus';
 import { MenuPictures } from './menu-pictures';
-import { Hints } from './hints';
+import { Hints, withAside } from './hints';
 import { HudPieces, type Placed } from './hud-pieces';
 import { renameKeyCaps } from './key-caps';
 import { anyVisible, applyEdits, barRoomOf, barShiftOf, chooseContent, contentIn, cursorY, drawPageUi, liftOwn, MESSAGE_AT, readingPageUi, readingPictures, OwnAim, viewOf, withoutShades, withoutUnder, type Content, type Layout, type Picture, type Rect, type ScreenState, type TextItem } from './page-ui';
@@ -490,8 +490,11 @@ export class UiMirror {
     } else this.behind = null;
     if (this.game && !settingsOpen && settings.hud) {
       const { drawings, pictures } = yield* this.drawings.reading(world, layout.panels);
-      if (drawings.length) content.drawings = drawings;
-      if (pictures.length) content.pictures = [...(content.pictures ?? []), ...pictures];
+      const aside = layout.aside ?? [];
+      if (drawings.length) content.drawings = !aside.length ? drawings : withAside(drawings, aside, (d, by) => ({
+        ...d, x: d.x + by, shapes: d.shapes.map((s) => ({ ...s, m: s.m.map((v, i) => (i === 4 ? v + by : v)) })),
+        ...(d.solid && { solid: d.solid.map((r) => ({ ...r, x: r.x + by })) }), ...(d.open && { open: { ...d.open, x: d.open.x + by } }) }));
+      if (pictures.length) content.pictures = [...(content.pictures ?? []), ...(!aside.length ? pictures : withAside(pictures, aside, (p, by) => (p.clip ? p : { ...p, x: p.x + by })))];
       const canvas = content.state === 'menu' ? null : this.gameCanvas?.();
       if (canvas) {
         const own = yield* this.ofMenus.overGame(canvas, layout.panels ?? []);

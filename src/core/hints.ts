@@ -233,9 +233,13 @@ export function isLikelyKey(text: string, cap: 'yes' | 'maybe'): boolean { retur
 
 interface Placed { x: number; y: number; w: number; h: number; own: boolean; /** how much wider than on the page */ grown?: number; /** part of a paragraph: how far to the right that goes */ edge?: number; /** grows to the left */ listed?: boolean }
 
-/** The names of buttons are longer than those of keys: moves what stands to the right of them on the same line. */
-export function makeRoom(items: Placed[], width: number): void {
-  const done = new Set<Placed>();
+/** What stands between two texts of a line, px of the page, and how far to the right it goes with them. */
+export interface Aside { from: number; to: number; y: number; h: number; by: number }
+type Cap = { x: number; y: number; w: number; h: number; own: boolean; kind: string; fade?: { layers: Array<{ w: number }> } };
+
+/** The names of buttons are longer than those of keys: moves what stands to the right of them on the same line. `boxes`: the caps of the keys grow with them. */
+export function makeRoom(items: Placed[], width: number, boxes: Cap[] = []): Aside[] {
+  const done = new Set<Placed>(), aside: Aside[] = [];
   for (const grown of items) {
     if (!grown.grown || done.has(grown)) continue;
     const mid = grown.y + grown.h / 2;
@@ -246,25 +250,64 @@ export function makeRoom(items: Placed[], width: number): void {
     let first = row.indexOf(grown), last = first;
     while (first > 0 && before[first]!.x - before[first - 1]!.right < apart) first--;
     while (last < row.length - 1 && before[last + 1]!.x - before[last]!.right < apart) last++;
-    const run = row.slice(first, last + 1);
-    if (grown.listed) {
-      const end = run.findLastIndex((i) => i.listed && i.grown);
-      let back = run.reduce((sum, i) => sum + (i.listed ? i.grown ?? 0 : 0), 0);
-      const lack = Math.max(0, back - run[0]!.x); // no room up to the edge: what they do gives way
-      run.forEach((i, k) => { i.x += lack; if (k <= end) { i.x -= back; back -= i.grown ?? 0; } done.add(i); });
-      continue;
+    if (!grown.listed && grown.edge === undefined) { // an icon may stand between a key and what it does: whatever the name would reach goes along
+      let more = row.slice(first, last + 1).reduce((sum, i) => sum + (i.grown ?? 0), 0);
+      while (last < row.length - 1 && before[last + 1]!.x < before[last]!.right + more + grown.h * 0.3) more += row[++last]!.grown ?? 0;
     }
-    const [left, right] = [before[first]!.x, before[last]!.right];
-    let shift = 0;
-    for (const i of run) { i.x += shift; shift += i.grown ?? 0; done.add(i); }
-    if (grown.edge !== undefined) { // a line of a paragraph is squeezed instead
-      const k = Math.min(1, (Math.max(grown.edge, right) - left) / (right + shift - left));
-      for (const i of run) { i.x = Math.round(left + (i.x - left) * k); if (k < 1) i.w = Math.max(1, Math.round((i.w * k - 4) / 1.08)); } // drawPageUi lets a text be that much wider
-      continue;
-    }
-    const centered = Math.abs((left + right) / 2 - width / 2) < width * 0.04;
-    let back = centered ? shift / 2 : 0;
-    back = Math.min(Math.max(back, right + shift - width), Math.max(0, left));
-    for (const i of run) i.x = Math.round(i.x - back);
+    const run = row.slice(first, last + 1), was = before.slice(first, last + 1);
+    place(run, was, grown, width);
+    for (const i of run) done.add(i);
+    run.forEach((i, k) => {
+      const next = was[k + 1], by = i.x + i.w - was[k]!.right;
+      if (next && by && next.x > was[k]!.right) aside.push({ from: was[k]!.right, to: next.x, y: i.y, h: i.h, by });
+      if (i.grown) widen(boxes, i, was[k]!, run, was);
+    });
   }
+  return aside;
+}
+
+/** The cap that is drawn around a key, or around it and its neighbours. */
+function widen(boxes: Cap[], key: Placed, at: { x: number; right: number }, run: Placed[], was: Array<{ x: number; right: number }>): void {
+  const air = key.h * 1.5, mid = key.y + key.h / 2;
+  for (const b of boxes) {
+    if (b.kind !== 'plate' || b.own !== key.own || b.h > key.h * 3 || Math.abs(b.y + b.h / 2 - mid) > key.h * 0.6 || b.x > at.x + 1 || b.x + b.w < at.right - 1) continue;
+    const on = was.flatMap((w, k) => (w.x >= b.x - 1 && w.right <= b.x + b.w + 1 ? [k] : [])), l = on[0]!, r = on.at(-1)!;
+    if (key !== run[on.find((k) => run[k]!.grown)!]) continue; // once for all that is in it
+    const [left, right] = [was[l]!.x - b.x, b.x + b.w - was[r]!.right];
+    if (left > air || right > air) continue; // a bar with a text in it
+    const w = Math.round(run[r]!.x + run[r]!.w + right - run[l]!.x + left);
+    for (const layer of b.fade?.layers ?? []) if (layer.w >= b.w - 2) layer.w += w - b.w;
+    b.x = Math.round(run[l]!.x - left);
+    b.w = w;
+  }
+}
+
+/** The icons between the texts that have been moved. */
+export function withAside<T extends { x: number; y: number; w: number; h: number }>(list: T[], aside: readonly Aside[], move: (one: T, by: number) => T): T[] {
+  return list.map((d) => {
+    const mid = d.y + d.h / 2, at = aside.find((a) => d.x >= a.from - 2 && d.x + d.w <= a.to + 2 && mid > a.y - a.h * 0.3 && mid < a.y + a.h * 1.3);
+    return at ? move(d, at.by) : d;
+  });
+}
+
+function place(run: Placed[], before: Array<{ x: number; right: number }>, grown: Placed, width: number): void {
+  if (grown.listed) {
+    const end = run.findLastIndex((i) => i.listed && i.grown);
+    let back = run.reduce((sum, i) => sum + (i.listed ? i.grown ?? 0 : 0), 0);
+    const lack = Math.max(0, back - run[0]!.x); // no room up to the edge: what they do gives way
+    run.forEach((i, k) => { i.x += lack; if (k <= end) { i.x -= back; back -= i.grown ?? 0; } });
+    return;
+  }
+  const left = before[0]!.x, right = before.at(-1)!.right;
+  let shift = 0;
+  for (const i of run) { i.x += shift; shift += i.grown ?? 0; }
+  if (grown.edge !== undefined) { // a line of a paragraph is squeezed instead
+    const k = Math.min(1, (Math.max(grown.edge, right) - left) / (right + shift - left));
+    for (const i of run) { i.x = Math.round(left + (i.x - left) * k); if (k < 1) i.w = Math.max(1, Math.round((i.w * k - 4) / 1.08)); } // drawPageUi lets a text be that much wider
+    return;
+  }
+  const centered = Math.abs((left + right) / 2 - width / 2) < width * 0.04;
+  let back = centered ? shift / 2 : 0;
+  back = Math.min(Math.max(back, right + shift - width), Math.max(0, left));
+  for (const i of run) i.x = Math.round(i.x - back);
 }

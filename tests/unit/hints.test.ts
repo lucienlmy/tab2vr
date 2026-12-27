@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CAREFUL_NAMES } from '../../src/core/input';
-import { Hints, isLikelyKey, makeRoom } from '../../src/core/hints';
+import { Hints, isLikelyKey, makeRoom, withAside } from '../../src/core/hints';
 import { renameKeyCaps } from '../../src/core/key-caps';
 import { applyEdits, joinSticks, type TextItem } from '../../src/core/page-ui';
 import { matchesUrl } from '../../src/core/profile';
@@ -104,6 +104,15 @@ describe('makeRoom', () => {
     const line = [item(900, 20, 60), item(930, 60)];
     makeRoom(line, 1000);
     expect(line.map((i) => i.x)).toEqual([850, 940]);
+  });
+  it('an icon between a key and what it does goes along with that, and the cap of the key grows', () => {
+    const cap = (x: number, w = 30) => ({ x, y: 5, w, h: 30, own: false, kind: 'plate' });
+    const line = [item(75, 10, 160), item(140, 34), item(214, 10, 160), item(277, 44), item(900, 50)], boxes = [cap(65), cap(204), cap(0, 1000)];
+    const aside = makeRoom(line, 1000, boxes);
+    expect(line.map((i) => i.x)).toEqual([75, 300, 374, 597, 900]);
+    expect(boxes.map((b) => [b.x, b.w]), 'a bar over the whole page stays').toEqual([[65, 190], [364, 190], [0, 1000]]);
+    const icon = (x: number) => ({ x, y: 8, w: 24, h: 24 });
+    expect(withAside([icon(100), icon(240), icon(600), { ...icon(100), y: 80 }], aside, (d, by) => ({ ...d, x: d.x + by })).map((d) => d.x)).toEqual([260, 560, 600, 100]);
   });
 });
 

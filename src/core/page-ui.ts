@@ -12,7 +12,7 @@ import { usedOf } from './hud-extent';
 import { movedLabel } from './far-marks';
 import { overlap } from './hud-pieces';
 import { hasNumber, liveNumber, tidy, type LiveNumber } from './live-numbers';
-import { isLikelyKey, keyCapOf, makeRoom, type Edit, type Hints } from './hints';
+import { isLikelyKey, keyCapOf, makeRoom, type Aside, type Edit, type Hints } from './hints';
 import { findStartAsk } from './start-ask';
 
 export const PANEL_TAG = 'tab2vr-panel';
@@ -67,7 +67,9 @@ export interface Layout { width: number; height: number; items: TextItem[]; boxe
   /** whose the texts are */
   from?: ReadonlyMap<TextItem | Box, Element>;
   /** texts with a number in them */
-  numbers?: LiveNumber[] }
+  numbers?: LiveNumber[];
+  /** where longer names have moved the texts, and the icons between them have to go along */
+  aside?: Aside[] }
 
 /** Elements that are fading in or out are left out: they flickered. */
 const MIN_OPACITY = 0.5;
@@ -433,7 +435,8 @@ export function* readingPageUi(win: Window & typeof globalThis, cover?: string, 
   }
   if (wide.length) out.wide = wide.filter(([el, , at]) => !isGone(win, panels, el, at)).map(([, box]) => box);
   if (hints) out.items = joinSticks(out.items, hints);
-  makeRoom(out.items, width);
+  const aside = makeRoom(out.items, width, out.boxes);
+  if (aside.length) out.aside = aside;
   for (const { items, wrapped } of paragraphs.values()) if (wrapped) backTogether(items.filter((i) => out.items.includes(i)), out.boxes);
   return out;
 }
