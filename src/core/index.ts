@@ -52,6 +52,7 @@ import { Unseen } from './unseen';
 import { UnseenShadows } from './unseen-shadows';
 import { coversPicture } from './overlays';
 import { keepPlaces } from './eye-place';
+import { shareOfPicture, WorldSettings } from './inset';
 import { DrawnHud, hudPlace, type HudEye } from './drawn-hud';
 import { capturePageErrors, Log, readJson, safeLocalStorage } from './log';
 import { hookMath } from './math-hooks';
@@ -365,6 +366,7 @@ export class Tab2VR {
   private headsetLayer: HeadsetLayer | null = null;
   private inXrFrame = false;
   private mainDrawn = false;
+  private readonly worldSettings = new WorldSettings();
   private readonly skippedFrame = new SkippedFrame();
   private readonly evenSteps = new EvenSteps();
   private readonly ownLimit = new OwnLimit((own, before, after) => {
@@ -753,7 +755,8 @@ export class Tab2VR {
     const { world } = v.chain ?? {};
     // Where the page's picture comes from is known: a light's view of the world, however large, is not it.
     const candidate = info.isScene && info.isPerspective && !info.nested && !cutsAway(camera) && (world ? world.scene === scene && world.camera === camera : info.viewSized && !held);
-    const width = target && target !== this.xrTarget ? target.width : v.canvasWidth;
+    const width = target && target !== this.xrTarget ? target.width
+      : v.canvasWidth * (candidate && !v.gpu && v.depth === 1 ? shareOfPicture(r, this.pictureSize) : 1); // a map in a corner is not the player's view
     const name = this.profile?.exposureUniform;
     if (name && !this.pageQuad && !info.isPerspective) {
       const exposure = findUniform(scene, name);
@@ -821,6 +824,7 @@ export class Tab2VR {
       const layers = this.parts.next(camera.layers.mask);
       if (layers === null) return;
       this.pageTarget = target === this.xrTarget ? null : target;
+      if (!v.gpu && info.toScreen) this.worldSettings.note(r); else this.worldSettings.forget();
       const { frameSteps } = this, world = () => { this.drawXr(v, scene, camera, layers); }, draw = frameSteps ? () => { frameSteps.toHeadset(world); } : world;
       if (this.mainDrawn || scene !== v.selector.main || this.headCamera?.applied || (this.skippedFrame.active && !this.ownLimit.active)) draw();
       else if (this.evenSteps.draw(scene, camera, this.frameTime, draw)) this.stats.evened++;
@@ -858,8 +862,14 @@ export class Tab2VR {
   private isWhole(r: WebGLRenderer): boolean {
     let w = Infinity, h = Infinity;
     r.getViewport?.({ copy: (v: { z: number; w: number }) => { w = v.z; h = v.w; } } as never);
+    const { width, height } = this.pictureSize;
+    return w >= 0.95 * width && h >= 0.95 * height;
+  }
+
+  /** In VR the page may go by its window or by the headset's buffer. */
+  private get pictureSize(): { width: number; height: number } {
     const { innerWidth, innerHeight } = this.win, { width, height } = this.xrInfo ?? { width: innerWidth, height: innerHeight };
-    return w >= 0.95 * Math.min(innerWidth, width) && h >= 0.95 * Math.min(innerHeight, height);
+    return { width: Math.min(innerWidth, width), height: Math.min(innerHeight, height) };
   }
 
   /** The page's HUD, drawn with three.js: to the screen in VR, not into the eyes. */
@@ -2288,7 +2298,7 @@ export class Tab2VR {
         if (this.pipelineLayers || !this.makesShaders(v, v.selector.main, v.camera, layers)) {
           this.stats[this.pipelineLayers ? 'main' : 'repeated']++;
           if (this.pipelineLayers) v.renderer.autoClear = true; // as in the pipeline, whatever the page set for its own draws
-          const { main } = v.selector, cam = v.camera, draw = () => { this.drawXr(v, main, cam, layers); };
+          const { main } = v.selector, cam = v.camera, again = () => { this.drawXr(v, main, cam, layers); }, draw = v.gpu || this.pipelineLayers ? again : () => { this.worldSettings.during(v.renderer, again); };
           try { if (this.pipelineLayers || this.headCamera?.applied) draw(); else if (this.skippedFrame.skipped(main, cam, time, draw)) this.stats.movedOn++; } finally { v.renderer.autoClear = autoClear; }
         }
       }

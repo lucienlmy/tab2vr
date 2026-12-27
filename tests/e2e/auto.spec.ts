@@ -526,6 +526,19 @@ for (const three of ['three', 'three-r150']) test(`${three}: a HUD that the page
   expect(errors).toEqual([]);
 });
 
+for (const three of ['three', 'three-r150']) for (const inset of ['map', 'mirror']) for (const leaves of [0, 2]) test(`${three}: a ${inset} in a corner of the page's picture does not take the place of the world, nor its background${leaves ? ', also in a frame that the page leaves out' : ''}`, async ({ page }) => {
+  const errors = await open(page, `three=${three}&mode=raf&inset=${inset}&hud=off${leaves ? `&leaves=${leaves}` : ''}`);
+  await enterVr(page);
+  await expect.poll(async () => { const e = await eyes(page, 'red'); return Math.min(e.left.count, e.right.count); }, { message: 'the world', timeout: 20_000 }).toBeGreaterThan(100);
+  await stereo(page);
+  for (let k = 0; k < 4; k++) {
+    const { left, right } = await eyes(page, 'magenta');
+    expect(left.count + right.count, 'the background of the corner').toBeLessThan(20);
+  }
+  expect((await report(page)).picture!.mode).toBe('simple');
+  expect(errors).toEqual([]);
+});
+
 test('what the page draws flat into a corner of its picture does not fill the screen in VR', async ({ page }) => {
   await open(page, 'mode=raf&flat=corner&hud=off');
   await enterVr(page);

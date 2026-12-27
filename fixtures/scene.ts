@@ -47,6 +47,7 @@
 //   ?spot=on                            composer: its last step draws a spot in the middle of the picture
 //   ?shine=live                         raf: a metal ball shows what is around it now, and is drawn before all else
 //   ?mask=on                            composer: paints what is inside of a ball in front of the player magenta, by way of the stencil
+//   ?inset=map | mirror                 raf: its world once more in a corner of its picture, before magenta: with a camera above, or one that looks back
 //   ?flat=on | corner                   raf: draws two marks over its world with a flat camera, sprites without a mesh; corner: only into a small part of its picture
 //   ?trail=on                           composer: what has been seen fades out over the next frames
 //   ?drive=walk | steps | car | plane | board | above | range     game: W, A, S and D walk, drive a car, or steer what flies by itself
@@ -178,6 +179,20 @@ for (const side of gauges ? [-1, 1] : []) {
   mark.scale.set(80, 80, 1);
   gauges!.scene.add(mark);
 }
+
+const inset = params.has('inset') ? ((other: THREE.PerspectiveCamera, size: number) => () => {
+  other.position.copy(camera.position);
+  other.quaternion.copy(camera.quaternion);
+  if (params.get('inset') === 'map') { other.position.y += 30; other.rotateX(-Math.PI / 2); } else other.rotateY(Math.PI);
+  renderer.setClearColor(0xff00ff, 1);
+  renderer.clearDepth();
+  renderer.setScissorTest(true);
+  renderer.setScissor(20, 20, size, size);
+  renderer.setViewport(20, 20, size, size);
+  renderer.render(scene, other);
+  renderer.setScissorTest(false);
+}) (new THREE.PerspectiveCamera(60, 1, 0.1, 200), innerHeight / 4) : null;
+if (inset) scene.background = null;
 
 let composer: EffectComposer | null = null;
 const shooter = mode === 'shooter', behind = Number(params.get('behind') ?? 0);
@@ -1061,7 +1076,12 @@ function frame(time = 0): void {
     if (hdr.steps) hdr.steps(); else renderer.render(hdr.quad, hudCamera);
   }
   else if (turns) turned(() => renderer.render(scene, camera));
-  else { shine?.update(renderer, scene); renderer.render(scene, camera); }
+  else {
+    if (inset) { renderer.setClearColor(0x203040, 1); renderer.setViewport(0, 0, innerWidth, innerHeight); }
+    shine?.update(renderer, scene);
+    renderer.render(scene, camera);
+    inset?.();
+  }
   wetAfter?.();
   if (gauges) {
     const small = params.get('flat') === 'corner';
