@@ -52,6 +52,12 @@ describe('a page that moves its world in steps', () => {
     expect(drive(0, 600, wild).some((x) => x.moved)).toBe(false);
     expect(findSteps([0, 1, 2], [0, 0])).toBeNull();
   });
+  it('a frame that goes further than its steps does not part the camera from what it follows', () => {
+    const hitch = 300 * HZ, f = drive(60, 400, (t) => t * SPEED + (t > hitch ? 0.25 : 0)).slice(200), i = f.findIndex((x) => x.t > hitch);
+    expect(f.slice(i, i + 4).some((x) => !x.moved)).toBe(true);
+    expect(f.slice(i + 8).every((x) => x.moved)).toBe(true);
+    for (const x of f) expect(x.cam - x.car).toBeCloseTo(4, 6);
+  });
   it('does not fly on after a cut or in a pause', () => {
     const cut = 300 * HZ, f = drive(100, 420, (t) => (t > cut + 700 ? (cut + 700) * SPEED : t * SPEED) + (t > cut ? 500 : 0));
     const i = f.findIndex((x) => x.cam > 500);

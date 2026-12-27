@@ -11,6 +11,7 @@ const EVERY = 20; // frames between two looks
 const JERK = 0.22; // speed that changes by this part from one frame to the next is a jerk
 const MANY = 0.12; // part of the frames with a jerk, from which on it is seen
 const FEW = 0.04; // the same with the steps taken into account: they explain the jerks
+const SOON = 8; // frames in which the camera and the things get known
 const WRONG = 6; // frames that do not fit, before the steps are looked for anew
 
 interface Seen { at: Float64Array; before: Float64Array; frame: number; gap: number; far: number; pace: number; even: number; steps: number }
@@ -68,6 +69,7 @@ export class EvenSteps {
   private found: { step: number; at: number } | null = null;
   private seen = new WeakMap<Object3D, Seen>();
   private frame = 0;
+  private since = 0; // the frame from which on things are seen
   private wrong = 0;
   private pace = 0; // how far the camera gets in one step
 
@@ -75,12 +77,12 @@ export class EvenSteps {
   /** The page is told times this far apart, and one of them was `at`. Null: it goes by the clock of the headset. */
   tell(step: number | null, at = 0): void {
     const was = this.told;
-    if (step === null) { if (was) { this.told = null; this.found = null; this.seen = new WeakMap(); } return; }
+    if (step === null) { if (was) { this.told = null; this.found = null; this.anew(); } return; }
     const now = { step, at: at % step }, off = was ? Math.abs(now.at - was.at) : step;
     if (was?.step === step && Math.min(off, step - off) < 0.01) return;
     this.told = now;
     this.found = { ...now };
-    this.seen = new WeakMap(); this.wrong = 0; this.pace = 0;
+    this.anew(); this.wrong = 0; this.pace = 0;
   }
 
   /** The steps of the page are known. */
@@ -92,14 +94,15 @@ export class EvenSteps {
   draw(scene: Scene, camera: PerspectiveCamera, time: number, draw: () => void): boolean {
     if (camera.matrixAutoUpdate) camera.updateWorldMatrix(true, false);
     const own = this.see(camera, time);
-    if (!own) { draw(); return false; }
-    updateWorld(scene);
+    if (own || this.noted) updateWorld(scene);
+    if (!own) { this.things(scene, camera); draw(); return false; }
     drawMoved(scene, camera, [...this.things(scene, camera), own], draw);
     return true;
   }
 
   /** How far this frame is past the last step of the page. Null: the page moves nothing in steps. */
   private plan: { steps: number; gone: number; late: number } | null = null;
+  private noted: { steps: number; gone: number } | null = null; // the same for a frame in which things are to be looked at, moved on or not
   private when = NaN;
   private before: Float64Array | null = null;
 
@@ -114,7 +117,7 @@ export class EvenSteps {
     }
     this.when = time;
     this.frame++;
-    this.plan = null;
+    this.plan = this.noted = null;
     if (camera !== this.camera) this.forget(camera);
     if (!this.last || was === undefined || !(time > was) || time - was > 200) {
       this.forget(camera);
@@ -129,7 +132,7 @@ export class EvenSteps {
     if (this.far.length > WINDOW) { this.far.shift(); this.times.shift(); }
     if (!this.found && this.far.length === WINDOW && this.frame % EVERY === 0) {
       this.found = findSteps(this.times, this.far);
-      this.seen = new WeakMap(); this.wrong = 0; this.pace = 0;
+      this.anew(); this.wrong = 0; this.pace = 0;
     }
     const steps = this.found && this.count(was, time, far);
     if (steps === null) return null;
@@ -137,18 +140,19 @@ export class EvenSteps {
     this.plan = { steps, gone: time - was, late: (((time - at) % step) + step) % step };
     this.note(camera, steps, time - was);
     const own = this.onward(camera);
+    this.noted = own || this.frame - this.since < SOON ? this.plan : null; // the camera is getting known: so is the rest, or it would be moved on some frames later than the camera
     if (!own) this.plan = null; // without the camera all the rest would jerk against it
     return own;
   }
 
   /** The things that go in steps, moved on like the camera. What hangs on that goes with it. Their matrices are those of this frame. */
   things(scene: Scene, camera: PerspectiveCamera): Moved[] {
-    const { plan } = this, moved: Moved[] = [];
-    if (!plan) return moved;
+    const { plan, noted } = this, moved: Moved[] = [];
+    if (!noted) return moved;
     const visit = (o: Object3D) => {
       if (!o.visible || o === camera) return;
-      this.note(o, plan.steps, plan.gone);
-      const to = this.onward(o);
+      this.note(o, noted.steps, noted.gone);
+      const to = plan && this.onward(o);
       if (to) moved.push(to);
       for (const c of o.children) visit(c);
     };
@@ -168,6 +172,7 @@ export class EvenSteps {
     this.last = this.before = this.plan = null;
     this.found = this.told && { ...this.told };
     this.times = []; this.far = [];
+    this.since = this.frame;
   }
 
   /** Steps in this frame. The clock tells it but for one, where a step falls close to the frame; how far the camera got tells that one. Null: a cut, or no steps any more. */
@@ -189,9 +194,12 @@ export class EvenSteps {
     return n;
   }
 
+  /** What has been seen of the camera and the things says nothing any more. */
+  private anew(): void { this.seen = new WeakMap(); this.since = this.frame; }
+
   private miss(): null {
     if (++this.wrong >= WRONG) this.forget(this.camera!);
-    this.seen = new WeakMap();
+    this.anew();
     return null;
   }
 
