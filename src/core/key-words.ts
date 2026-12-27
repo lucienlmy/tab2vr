@@ -46,6 +46,8 @@ const TELLS = /^(?:could|couldn['’]?t|cannot|can['’]t|did|didn['’]t|was|wa
 const WHEN = /^\W*(?:when|whenever|while|until|once|if|as soon|then|когда|пока|если)(?!\p{L})/iu;
 /** "111 ms early", "+1": what has just happened, not what a key is called. */
 const COUNTS = /^\W*\d+(?:[.,]\d+)?(?:\s|$)/;
+/** "K" in a circle and "K.R.A" beside it: somebody in a list of the best, and the letter stands for his picture. */
+const INITIALS = /^\W*(?:\p{L}\.){1,4}\p{L}?\W*$/u;
 /** Keys that are of no use here, but they take their place in a list. */
 const OTHER_KEYS = /^\W*(?:mouse ?\d|mb\d|num(?:pad)? ?[\d+*/-]|f\d{1,2}|alt|del(?:ete)?|insert|caps(?: ?lock)?|backspace|(?:page|pg) ?(?:up|down|dn)|thumb ?\d|\d ?[-–—] ?\d)\W*$/i;
 const HELD = /(?:hold|удерж\p{L}*)(?: down)?(?: the)?\s*$/iu;
@@ -379,7 +381,7 @@ export class KeyWords {
       return;
     }
     const does = many ? all : all.replace(ALSO_PAUSES, ''), bare = keys.length === 1 && !pressed && !/^(?:Key[WASD]$|Arrow|Mouse|Button|Wheel|Escape)/.test(keys[0]!) ? BARE_WAY.exec(does) : null, said = bare ? (bare[1] ? 'up' : 'down') : actOf(does), act = said !== 'none' ? said : keys.length === 1 && BODY.test(keys[0]!) && COVER.test(does) ? 'crouch' : this.photos && PHOTO.test(does) ? 'other' : said;
-    if (act === 'other' && COUNTS.test(all)) return;
+    if (act === 'other' && (COUNTS.test(all) || INITIALS.test(all))) return;
     if (!pressed && !unsure && LANDS.test(does)) this.lands = true;
     if (pressed && act === 'none') return; // "Close  E" on a button: in play the key does something else
     if (keys.length === 1 && !pressed && !unsure && !many) {

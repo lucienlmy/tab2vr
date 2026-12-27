@@ -39,6 +39,12 @@ it('the Roman numbers of levels and heroes are no keys, and the same letters are
   expect(read('<div><p><span><kbd>I</kbd>Inventory</span><span><kbd>V</kbd>Change view</span><span><kbd>X</kbd>Reload</span><span><kbd>F</kbd>Flashlight</span></p></div>').words.map((w) => w.code)).toEqual(['KeyI', 'KeyV', 'KeyX', 'KeyF']);
 });
 
+it('the letters that stand for the pictures of the best players are no keys', () => {
+  const row = (face: string, tag: string) => `<li><span>4</span><span>${face}</span><span>${tag}</span><span>juniper</span><span>4:45</span></li>`;
+  const keys = '<div><p><span><kbd>Shift</kbd>Run</span><span><kbd>E</kbd>Take</span><span><kbd>Space</kbd>Jump</span></p></div>';
+  expect(read(`<div><ol>${row('J', 'J.U.N')}${row('K', 'K.R.A')}${row('T', 'T.O.')}</ol>${keys}</div>`).words.map((w) => w.code)).toEqual(['ShiftLeft', 'KeyE', 'Space']);
+});
+
 describe('what the keys of a page do, in its own words', () => {
   it('three keys in one sentence are a list, and one use that is known vouches for the others', () => {
     const w = read('<p>WASD / arrows to move. Your skills cast on their own. Level up to learn new ones. Esc to pause, C for your kit, K for the codex.</p>');
