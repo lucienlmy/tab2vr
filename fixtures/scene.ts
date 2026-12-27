@@ -57,6 +57,7 @@
 //   ?every=<ms>                         keeps to that long between its frames, and does nothing when it is asked sooner
 //   ?ui=menu | hud | form | list | column | tools | named | broad | icons | result | map | canvas | eye-hud | picture | dash | beside | closed      HTML interface over the canvas
 //   ?loads                              any: nothing is in its world until the event fixture:loaded; =stars | nothing: a title with START over points, or over nothing at all
+//   ?managed                           any: colours are worked out as light, as react-three-fiber had it with older versions, and a box is all fog in the colour of the background
 //   ?shadows=switch                    any: a lamp with shadows; the events shadows-off and shadows-on switch them as a page does that finds itself slow, shadows-rest leaves their maps
 import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
@@ -72,6 +73,10 @@ const params = new URLSearchParams(location.search);
 const mode = params.get('mode') ?? 'raf';
 const renderer = new THREE.WebGLRenderer({ antialias: true, reversedDepthBuffer: params.has('reversed') && params.get('reversed') !== 'draw' });
 const { min: kept } = Math;
+if (params.has('managed')) { // before the first colour
+  Object.assign(THREE.ColorManagement, { enabled: true });
+  if (Number(THREE.REVISION) < 152) Object.assign(renderer, { outputEncoding: 3001 });
+}
 renderer.setSize(innerWidth, innerHeight);
 const container = params.get('size') === 'container' ? document.createElement('div') : null;
 if (container) container.style.cssText = 'position:fixed;inset:0';
@@ -84,6 +89,12 @@ container?.append(renderer.domElement);
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(finished ? 0x101828 : 0x4060a0);
+if (params.has('managed')) {
+  scene.fog = new THREE.Fog(0x4060a0, 0.1, 0.2);
+  const cloud = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 1.2), new THREE.MeshBasicMaterial({ color: 0xff0000 }));
+  cloud.position.set(0, 2.6, 0);
+  scene.add(cloud);
+}
 if (params.has('lamps')) for (const x of [-1.2, 1.2]) {
   const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.35, 0.35), new THREE.MeshBasicMaterial({ color: 0x20ff20 }));
   lamp.position.set(x, 2.3, 0);

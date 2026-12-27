@@ -55,6 +55,7 @@ import { DrawnHud, hudPlace, type HudEye } from './drawn-hud';
 import { capturePageErrors, Log, readJson, safeLocalStorage } from './log';
 import { hookMath } from './math-hooks';
 import { FrameQueue, withClock, withLateClock } from './loop';
+import { colorsPastShaders } from './past-shaders';
 import { keepPicturesNear, patchPageScripts } from './page-scripts';
 import { applyPageSettings } from './page-settings';
 import { PagePointer, isOwn } from './page-pointer';
@@ -1160,7 +1161,7 @@ export class Tab2VR {
       this.log.info(`picture: ${this.auto!.mode}, ${this.auto!.why}`);
     }
     if (v.gpu) fewerWrites(v.gpu);
-    { const old = v.gpu ? null : modernXr(v.renderer, v.camera!), places = placeEyesInWorld(v.renderer), lens = reverseEyes(v.renderer, v.camera!), colors = v.gpu && finishColors(v.gpu, v.renderer.domElement, () => { v.render.call(v.renderer, v.selector.main!, v.camera!); }), texture = v.gpu && holdTexture(v.gpu, threeRevision(this.win)), lights = v.gpu && lightsForLenses(v.gpu); this.restoreOldXr = () => { lights?.(); texture?.(); colors?.(); lens(); places(); old?.(); }; }
+    { const old = v.gpu ? null : modernXr(v.renderer, v.camera!), past = v.gpu ? null : colorsPastShaders(v.renderer), places = placeEyesInWorld(v.renderer), lens = reverseEyes(v.renderer, v.camera!), colors = v.gpu && finishColors(v.gpu, v.renderer.domElement, () => { v.render.call(v.renderer, v.selector.main!, v.camera!); }), texture = v.gpu && holdTexture(v.gpu, threeRevision(this.win)), lights = v.gpu && lightsForLenses(v.gpu); this.restoreOldXr = () => { lights?.(); texture?.(); colors?.(); lens(); places(); past?.(); old?.(); }; }
     this.rig = new Rig(v.camera!, this.profile?.followPitch);
     this.rig.up = (camera) => {
       const { worldUp } = this, was = worldUp.z;

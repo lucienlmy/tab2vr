@@ -142,3 +142,32 @@ for (const three of ['three', 'three-r150']) {
     expect(errors).toEqual([]);
   });
 }
+
+for (const three of ['three', 'three-r150']) test(`${three}: the background and the fog have the colour of the page in VR`, async ({ page }) => {
+  await page.addInitScript({ path: 'dist/test/emulator.js' });
+  await page.addInitScript({ path: 'dist/tab2vr.user.js' });
+  await page.goto(`/?three=${three}&mode=raf&managed`);
+  await expect.poll(() => frames(page)).toBeGreaterThan(5);
+  /** Parts of the picture that have the colour of both, 0x4060a0, and parts that have what comes out of it with no step to the screen's colours. */
+  const parts = async () => {
+    const png = (await page.screenshot()).toString('base64');
+    return page.evaluate(async (data) => {
+      const img = new Image();
+      img.src = 'data:image/png;base64,' + data;
+      await img.decode();
+      const ctx = Object.assign(document.createElement('canvas'), { width: img.width, height: img.height }).getContext('2d')!;
+      ctx.drawImage(img, 0, 0);
+      const { data: px } = ctx.getImageData(0, 0, img.width, img.height), near = (i: number, ...c: number[]) => c.every((v, k) => Math.abs(px[i + k]! - v) < 3);
+      let right = 0, dark = 0;
+      for (let i = 0; i < px.length; i += 4) { if (near(i, 64, 96, 160)) right++; else if (near(i, 13, 30, 90)) dark++; }
+      return { right: right / px.length * 4, dark: dark / px.length * 4 };
+    }, png);
+  };
+  const flat = await parts();
+  expect(flat.right, 'on the page').toBeGreaterThan(0.8);
+  await enterVr(page);
+  await expect.poll(() => page.evaluate(() => window.__tab2vr.frameStats.frames)).toBeGreaterThan(5);
+  const vr = await parts();
+  expect(vr.dark, 'nothing is darker').toBeLessThan(0.001);
+  expect(vr.right, 'in the headset').toBeGreaterThan(0.8);
+});
