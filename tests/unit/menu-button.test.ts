@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { MenuButton, rank } from '../../src/core/menu-button';
+import { MenuButton, rank, ResumeButton, resumes } from '../../src/core/menu-button';
 
 it('a button for the menu by its name, and none that leaves the game', () => {
   for (const name of ['Pause', '⏸', '⏸️', 'Pause game', 'Пауза']) expect(rank(name), name).toBe(2);
@@ -71,4 +71,48 @@ it('a button that brings nothing is pressed once and no more', () => {
   button.sent(6000, play); run(button, 6000, 11000);
   expect(clicks()).toBe(1);
   expect(button.known).toBe(null);
+});
+
+it('what goes on with a game by its name, and nothing that begins another one or leaves it', () => {
+  for (const name of ['Resume', 'RESUME', ' Continue ', 'Carry on', 'Resume game', 'RESUME FLIGHT', 'Resume driving', 'RESUME ESC', 'Resume [P]', '▶ Resume', 'Back to game', 'Return to the race', 'Keep playing', 'Продолжить', 'Вернуться в игру', '继续游戏']) expect(resumes(name), name).toBe(true);
+  for (const name of ['Play', 'Start', 'New game', 'Continue as guest', 'Continue to menu', 'Back', 'Back to menu', 'Keep', 'Restart', 'Leave match', 'Resume upload', 'Resume music', 'Resume from the last checkpoint', '']) expect(resumes(name), name).toBe(false);
+});
+
+const paused = { menu: true, texts: 25 };
+const pauseMenu = () => {
+  class Event { constructor(readonly type: string) {} }
+  let clicks = 0, there = true;
+  const el = { getBoundingClientRect: () => ({ x: 0, y: 0, width: 9, height: 9 }), dispatchEvent: (e: Event) => { if (e.type === 'click') clicks++; } };
+  const b = new ResumeButton({ PointerEvent: Event, MouseEvent: Event } as never, () => (there ? el as never : null));
+  const go = (from: number, to: number, shows: typeof play) => { let n = 0; for (let t = from; t < to; t += 50) if (b.poll(t, shows)) n++; return n; };
+  return { b, go, clicks: () => clicks, hide: () => { there = false; } };
+};
+it('a menu that Y has brought and its key does not close: its button to go on is pressed, and by the next Y right away', () => {
+  const { b, go, clicks } = pauseMenu();
+  b.sent(1000, play);
+  expect(go(1000, 1300, play) + go(1300, 9000, paused), 'it stays as long as the player likes').toBe(0);
+  expect(b.press(), 'the key goes first').toBe(false);
+  b.sent(9000, paused);
+  expect(go(9000, 9850, paused), 'the page gets its time').toBe(0);
+  expect(go(9850, 10000, paused)).toBe(1);
+  go(10000, 11000, play);
+  b.sent(11000, play);
+  go(11000, 11200, play); go(11200, 15000, paused);
+  b.sent(15000, paused);
+  expect(b.press()).toBe(true);
+  expect(go(15000, 17000, paused), 'once is enough').toBe(0);
+  expect(clicks()).toBe(2);
+});
+it('nothing is pressed where the key closes the menu or a page of it, in a menu that was there without Y, and where no such button is', () => {
+  const closes = pauseMenu();
+  closes.b.sent(0, play); closes.go(100, 3000, paused); closes.b.sent(3000, paused); closes.go(3000, 3400, paused); closes.go(3400, 6000, play);
+  const page = pauseMenu();
+  page.b.sent(0, play); page.go(100, 3000, paused); page.b.sent(3000, { menu: true, texts: 9 }); page.go(3000, 6000, paused);
+  const first = pauseMenu();
+  first.go(0, 3000, paused); first.b.sent(3000, paused); first.go(3000, 6000, paused);
+  const later = pauseMenu();
+  later.b.sent(0, play); later.go(0, 9000, play); later.go(9000, 10000, paused); later.b.sent(10000, paused); later.go(10000, 13000, paused);
+  const none = pauseMenu();
+  none.hide(); none.b.sent(0, play); none.go(100, 3000, paused); none.b.sent(3000, paused); none.go(3000, 6000, paused);
+  for (const m of [closes, page, first, later, none]) { expect(m.clicks()).toBe(0); expect(m.b.press()).toBe(false); }
 });

@@ -48,6 +48,34 @@ test('a shooter: a click catches the mouse, the hand aims and shoots, Y lets go 
   expect((await report(page)).log.filter((l) => /error/i.test(l) && !/GL error: 0/.test(l))).toEqual([]);
 });
 
+test('a menu that comes as the page loses the mouse, and that only its own button closes: Y opens it and goes on with the game, each time', async ({ page }) => {
+  await open(page, 'mode=shooter&pad=off');
+  await page.evaluate(() => {
+    const w = window as unknown as { __keys: string[] }, canvas = document.querySelector<HTMLElement>('canvas[data-engine]')!;
+    w.__keys = [];
+    addEventListener('keydown', (e) => w.__keys.push(e.code));
+    document.addEventListener('pointerlockchange', () => {
+      if (document.pointerLockElement || document.getElementById('paused')) return;
+      document.body.insertAdjacentHTML('beforeend', '<div id="paused" style="position:fixed;inset:0;z-index:1000;background:#102030"><h1>Paused</h1><button>LEAVE MATCH</button><button>RESUME</button><button>Settings</button></div>');
+      document.querySelectorAll<HTMLElement>('#paused button')[1]!.onclick = () => { document.getElementById('paused')!.remove(); void canvas.requestPointerLock(); };
+    });
+    void canvas.requestPointerLock();
+  });
+  await expect.poll(() => channel(page)).toBe('mouse');
+  await page.waitForTimeout(1500);
+  const is = () => page.evaluate(() => (document.getElementById('paused') ? 'paused' : document.pointerLockElement ? 'plays' : 'lost')), state = () => report(page).then((r) => r.menuScreen.state);
+  for (const goes of ['paused', 'plays', 'paused', 'plays']) {
+    await button(page, 'y-button', 1, 'left');
+    await page.waitForTimeout(100);
+    await button(page, 'y-button', 0, 'left');
+    await expect.poll(is, { timeout: 8000 }).toBe(goes);
+    if (goes === 'paused') await expect.poll(state).toBe('menu'); else await expect.poll(state).not.toBe('menu');
+    await page.waitForTimeout(1500);
+    expect(await is(), 'and so it stays').toBe(goes);
+  }
+  expect(await page.evaluate(() => (window as unknown as { __keys: string[] }).__keys), 'the key is tried once').toEqual(['Escape']);
+});
+
 test('the page stands still for a moment while Y is pressed: it is a short press and lets go of the mouse all the same', async ({ page }) => {
   await open(page, 'mode=shooter&pad=off');
   await page.evaluate(() => void document.querySelector<HTMLElement>('canvas[data-engine]')!.requestPointerLock());

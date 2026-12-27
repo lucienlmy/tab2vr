@@ -92,3 +92,60 @@ export class MenuButton {
     return 'pressed';
   }
 }
+
+const KEY_HINT = String.raw`[[(]?(?:esc(?:ape)?|p|space|enter|start)?[\])]?`;
+/** What goes on with the game that a menu has stopped. "Play" and "Start" may begin a new one: not those. */
+const RESUMES = new RegExp(String.raw`^\s*(?:[▶⏵⏯]\uFE0F?\s*)?(?:resume\s+(?:the\s+|your\s+)?(?!music|sound|audio|video|(?:up|down)load)\p{L}+|(?:resume|continue|carry\s+on|unpause|keep)(?:\s+(?:the\s+|your\s+)?(?:game|play|playing|race|match|mission|run|battle|fight))?|(?:back|return)\s+to\s+(?:the\s+)?(?:game|race|match|battle|fight)|продолжить(?:\s+игру)?|вернуться\s+(?:в\s+игру|к\s+игре)|(?:spiel\s+)?fortsetzen|weiterspielen|reprendre|reanudar|continuar|继续(?:游戏)?|再開)\s*${KEY_HINT}\s*$`, 'iu');
+export const resumes = (name: string): boolean => RESUMES.test(name) && !/^\s*keep\s*$/iu.test(name);
+const SHORT = 40; // letters
+
+/** The button of the page's menu that goes on with the game, if a mouse could press it now. */
+export function findResume(win: Win): HTMLElement | null {
+  const { document: doc } = win, fits = (e: Element) => !isOwn(e) && (e.textContent?.length ?? 0) < SHORT && resumes(nameOf(e)) && usable(win, e);
+  return [...doc.querySelectorAll<HTMLElement>('button,[role="button"],a')].find(fits) ?? [...doc.querySelectorAll<HTMLElement>('div,span,li,p')].find(fits) ?? null;
+}
+
+const COMES = 4000; // ms: a menu that is there so soon after Y has come by it
+
+/** Many a page opens its menu when it loses the mouse or hears Escape, and closes it only by a button there. Y presses that one: once its key was sent and
+ * the menu stays, and from then on right away. Only in a menu that Y has brought: in the one before the game, "Continue" is something else. */
+export class ResumeButton {
+  /** It has closed the menu: Y needs no key for that. */
+  known = false;
+  private opened = -Infinity;
+  private ours = false;
+  private pressedAt: number | null = null;
+  private asked: { at: number; shown: Shown } | null = null;
+
+  constructor(private readonly win: Win, private readonly find: () => HTMLElement | null = () => findResume(win)) {}
+
+  /** Y was pressed, or has sent another key. */
+  sent(now: number, shown: Shown): void {
+    if (!shown.menu) { this.opened = now; this.ours = false; }
+    this.asked = shown.menu && this.ours ? { at: now, shown } : null;
+  }
+
+  /** Y. True: the button is pressed, and no key is needed. */
+  press(): boolean { return this.known && this.ours && this.click(); }
+
+  /** True once: the key has left the menu as it was, and the button is pressed. */
+  poll(now: number, shown: Shown): boolean {
+    if (!shown.menu) { if (this.pressedAt !== null) this.known = now - this.pressedAt < COMES; this.ours = false; this.pressedAt = this.asked = null; return false; }
+    if (now - this.opened < COMES) this.ours = true;
+    const { asked } = this;
+    if (!asked) return false;
+    if (Math.abs(shown.texts - asked.shown.texts) > FEW || (shown.caught && !asked.shown.caught)) { this.asked = null; return false; } // a page of the menu has closed, or the game goes on
+    if (now - asked.at < WAIT || (shown.looks ?? LOOKS) - (asked.shown.looks ?? 0) < LOOKS) return false;
+    if (!this.click()) return false;
+    this.pressedAt = now;
+    return true;
+  }
+
+  private click(): boolean {
+    this.asked = null;
+    const el = this.find();
+    if (!el) return false;
+    press(this.win, el);
+    return true;
+  }
+}
