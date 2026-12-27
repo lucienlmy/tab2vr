@@ -585,7 +585,7 @@ export class EyeFrames {
 
   /** The page is about to draw with its camera. If it writes the camera's place in the world itself, it has never asked it to update. */
   draws(camera: PerspectiveCamera): void {
-    if (this.once && camera === this.camera && this.applied && this.eye) this.placeAgain();
+    if (this.once && camera === this.camera && this.applied && this.eye && this.drawing) this.placeAgain();
     if (camera !== this.camera || !this.eye || this.applied) return;
     this.unsee();
     if (camera.matrixWorldAutoUpdate !== false) {
@@ -820,8 +820,9 @@ export class EyeFrames {
   /** `place`: in the world. */
   /** `still`: where the page has this camera. What hangs on it stays there: moved with the eye it would look the same to both, and so flat. */
   private from(c: PerspectiveCamera, still: Matrix4, place: Matrix4, draw: () => void): void {
-    const { held } = this, holds = c.children.length ? held.get(c) ?? heldBy(c, c.fov, c.aspect, this.rig.meter, still) : [];
-    held.set(c, holds);
+    // What hangs on the page's own camera has been put around that one by `updateEye`.
+    const { held } = this, main = c === this.camera, holds = !main && c.children.length ? held.get(c) ?? heldBy(c, c.fov, c.aspect, this.rig.meter, still) : [];
+    if (!main) held.set(c, holds);
     const stay = holds.length ? this.staying(c, still.clone(), holds) : null;
     const own = { position: c.position.clone(), quaternion: c.quaternion.clone(), matrix: c.matrix.clone() }, { matrixWorldAutoUpdate } = c, world = c.matrixWorld.clone();
     c.matrixWorldAutoUpdate = true;

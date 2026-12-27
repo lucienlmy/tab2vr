@@ -3,14 +3,14 @@
 // by call, and drawn again for an eye that got nothing: the same moment of the game, seen from where that eye is now.
 import { BufferLocks, type Locks } from './buffer-locks';
 import { ownDepth, turnDepth, type OwnDepth } from './reversed-depth';
-import type { Matrix4, Texture, Vector2, Vector3, Vector4 } from 'three';
+import type { InstancedMesh, Matrix4, Texture, Vector2, Vector3, Vector4 } from 'three';
 import { type Drawn, giveNumbers, noteNumbers, shared } from './draw-numbers';
 import type { HeadBlur, Ways } from './head-blur';
 import { type Mirror, Mirrors, switchesIn } from './mirror';
 import { MirrorShift } from './mirror-shift';
 import { PassNumbers } from './pass-numbers';
 import { Poses } from './poses';
-import { differ, standOf, Stands, type Stand } from './stands';
+import { Stands, Watch, type Stand } from './stands';
 import type { Material, Mesh, Object3D, PerspectiveCamera, Scene, WebGLRenderer, WebGLRenderTarget } from './three';
 
 type RenderArgs = Parameters<WebGLRenderer['render']>;
@@ -36,6 +36,8 @@ interface Call {
   args: RenderArgs | null;
   /** of `renderer.clear`, when it is that */
   clear: Parameters<WebGLRenderer['clear']>;
+  /** … and what the graphics card has cleared with: three.js works that out from the color for the buffer it had when the page named the color. */
+  cleared: Cleared | null;
   /** Between two buffers, past three.js: many pages keep the depth of their world like that. */
   blit: Blit | null;
   /** The page copies the screen between two of its draws: the same for the eye whose turn it is. */
@@ -61,7 +63,7 @@ interface Call {
   stand: Stand | null;
   /** The page has drawn this from another place than what it drew last: by so much. */
   away: Matrix4 | null;
-  /** where the first eye was, if its camera follows it */
+  /** where the first eye was, for a draw with its camera or one that follows it */
   seenFrom: Matrix4 | null;
   /** What each mesh wears: many pages have one full-screen mesh and give it another material for every step. */
   worn: Array<[Mesh, Mesh['material']]>;
@@ -192,6 +194,13 @@ function shifted({ projectionMatrix: p, projectionMatrixInverse: inverse }: Pers
 function texturesOf({ texture, textures }: WebGLRenderTarget): Texture[] { return textures ?? [texture].flat(); }
 const isFlat = (t: WebGLRenderTarget): boolean => !(t as { isWebGLCubeRenderTarget?: boolean }).isWebGLCubeRenderTarget && !(t.depth > 1);
 
+type Cleared = readonly [number, number, number, number];
+function clearedWith(r: WebGLRenderer): Cleared | null {
+  const gl = r.getContext?.() as WebGL2RenderingContext | undefined, now = gl?.getParameter?.(gl.COLOR_CLEAR_VALUE) as ArrayLike<number> | null | undefined;
+  return now?.length === 4 ? [now[0]!, now[1]!, now[2]!, now[3]!] : null;
+}
+function clearWith(r: WebGLRenderer, color: Cleared | null): void { if (color) r.state.buffers.color.setClear(...color, false); }
+
 /** How far the page has taken its camera away from there. Null: not at all. */
 function wayBetween(eye: Matrix4, camera: Matrix4): Matrix4 | null {
   const [from, to] = [eye, camera].map((m) => { // the eye may be of another size
@@ -206,9 +215,13 @@ function wayBetween(eye: Matrix4, camera: Matrix4): Matrix4 | null {
 
 function rootOf(object: Object3D): Object3D { let o = object; while (o.parent) o = o.parent; return o; }
 
-function hiddenIn(object: Object3D, found: Object3D[] = []): Object3D[] {
+/** `copied`: gets what is shown in many copies. */
+function hiddenIn(object: Object3D, copied: InstancedMesh[], found: Object3D[] = []): Object3D[] {
   if (!object.visible) found.push(object);
-  else for (const c of object.children) hiddenIn(c, found);
+  else {
+    if ((object as InstancedMesh).isInstancedMesh) copied.push(object as InstancedMesh);
+    for (const c of object.children) hiddenIn(c, copied, found);
+  }
   return found;
 }
 
@@ -458,7 +471,7 @@ export class LastPicture {
     this.locks = new BufferLocks(renderer);
     const own = Object.getOwnPropertyDescriptor(renderer, 'clear'), { clear } = renderer, self = this;
     const mine: WebGLRenderer['clear'] = function (this: WebGLRenderer, ...args) {
-      if (self.noted && !self.playing && !drawing() && renderer.getRenderTarget()) self.noted.push(self.call(null, args, false));
+      if (self.noted && !self.playing && !drawing() && renderer.getRenderTarget()) self.noted.push({ ...self.call(null, args, false), cleared: clearedWith(renderer) });
       clear.apply(this, args);
     };
     renderer.clear = mine;
@@ -526,6 +539,7 @@ export class LastPicture {
     this.poses.rest();
     this.noted = wanted ? [] : null;
     this.passes.begin();
+    this.watch.begin();
     if (!wanted && this.calls.length) this.calls = []; // it gets older from here on
   }
 
@@ -569,7 +583,7 @@ export class LastPicture {
     this.turns = call.shows.flatMap(({ places }) => places?.map(({ uniform }) => uniform) ?? []);
     const one = shared((call.args?.[0] as Scene | undefined)?.overrideMaterial), all = one ? () => { call.drawn = noteNumbers(one, this.made, draw); } : draw;
     try { all(); } finally { for (const [uniform, value] of own.reverse()) uniform.value = value; }
-    if (call.follows) call.seenFrom = this.camera.matrixWorld.clone();
+    if (call.follows || call.args?.[1] === this.camera) call.seenFrom = this.camera.matrixWorld.clone();
   }
 
   /**
@@ -607,7 +621,7 @@ export class LastPicture {
     if (drawn && this.noted) {
       if (eye) for (const c of this.noted) if (c.seenFrom) c.away = wayBetween(eye, c.seenFrom);
       const stood = this.noted.flatMap(({ stand }) => stand ?? []);
-      this.stood = differ(stood) ? stood : null;
+      this.stood = this.watch.differ(stood) ? stood : null;
     }
     if (drawn && this.noted) { this.calls = this.noted; this.frames++; }
     for (const c of this.noted ?? []) if (c.mirror) c.uniforms = c.uniforms.filter(({ uniform, value }) => uniform.value !== value);
@@ -622,6 +636,7 @@ export class LastPicture {
   /** How the draws of this frame have found the world, if the page has changed it between two of them. */
   private stood: Stand[] | null = null;
   private stands: Stands | null = null;
+  private readonly watch = new Watch();
 
   /** Who draws a step of the page. */
   steps: ((scene: Object3D, camera: PerspectiveCamera, target: WebGLRenderTarget | null, draw: () => void) => void) | null = null;
@@ -630,7 +645,7 @@ export class LastPicture {
    * `apart`: this eye is always drawn like this, and the page itself draws the other one. */
   play(stand: (camera: PerspectiveCamera, draw: () => void, away: Matrix4 | null) => void, eye = 0, apart = false): void {
     this.eye = eye;
-    const r = this.renderer, now = this.call(null, [], false);
+    const r = this.renderer, now = this.call(null, [], false), cleared = clearedWith(r);
     if (!apart) this.poses.rest();
     this.playing = true;
     this.stands = this.stood && new Stands(this.stood, () => { this.poses.draws(); });
@@ -670,7 +685,7 @@ export class LastPicture {
         this.set(c);
         this.now = apart ? c : null; // else the page has gone on since
         const again = () => this.redo(c), draw = c.args && this.steps ? () => { this.steps!(c.args![0], c.args![1] as PerspectiveCamera, c.target, again); } : again;
-        if (c.follows) stand(c.args![1] as PerspectiveCamera, draw, c.away); else if (apart && c.mirror && this.wet.has(c.target!)) this.mirrored(c, draw); else draw();
+        if (c.follows || c.away) stand(c.args![1] as PerspectiveCamera, draw, c.away); else if (apart && c.mirror && this.wet.has(c.target!)) this.mirrored(c, draw); else draw();
       }
     } finally {
       this.stands?.end();
@@ -680,6 +695,7 @@ export class LastPicture {
       this.poses.rest();
       this.turnBack();
       this.set(now);
+      clearWith(r, cleared);
       this.turned.clear();
     }
   }
@@ -783,7 +799,7 @@ export class LastPicture {
       if (c.args) this.draw(c, c.args);
       else if (c.blit) this.blit(c.blit);
       else if (c.copy) c.copy(this.copyFor(c.into));
-      else this.renderer.clear(...c.clear);
+      else { clearWith(this.renderer, c.cleared); this.renderer.clear(...c.clear); }
     } finally { back?.(); }
   }
 
@@ -988,16 +1004,16 @@ export class LastPicture {
     }
     const [object, camera] = (args ?? []) as [Object3D?, PerspectiveCamera?], scene = object as Scene | undefined;
     const often = scene?.isScene && (!this.ready || this.shared.has(rootOf(scene)));
-    const step = !!object && isStep(object, camera!);
+    const step = !!object && isStep(object, camera!), copied: InstancedMesh[] = [];
     const color: Color = { r: 0, g: 0, b: 0, alpha: r.getClearAlpha() };
     r.getClearColor({ copy: ({ r, g, b }: Color) => Object.assign(color, { r, g, b }) } as never);
     return {
       side, mirror: null, apart: !!camera?.isPerspectiveCamera && !follows && !side && camera !== this.camera && !!scene?.isScene,
       shift: camera === this.camera && this.middle ? shiftFrom(this.middle(), camera!) : null,
-      args, clear, drawn: null, blit: null, copy: null, into: null, depth: ownDepth(r, camera), follows, target, part: target && isFlat(target) && target !== this.screen?.() ? this.partOf(target) : null, face: r.getActiveCubeFace(), level: r.getActiveMipmapLevel(), color,
+      args, clear, cleared: null, drawn: null, blit: null, copy: null, into: null, depth: ownDepth(r, camera), follows, target, part: target && isFlat(target) && target !== this.screen?.() ? this.partOf(target) : null, face: r.getActiveCubeFace(), level: r.getActiveMipmapLevel(), color,
       state: some(own, 'outputColorSpace' in own ? NEW_STATE : STATE), range: this.range, locks: this.locks.now,
       scene: scene?.isScene ? some(scene, WORLD) : null, air: scene?.isScene ? airOf(scene.fog as Fog | null) : null,
-      hidden: often ? hiddenIn(scene) : null, stand: often && this.always && this.ready ? standOf(scene) : null, away: null, seenFrom: null, worn: object && (often || step) ? wornIn(object) : [], layers: camera?.layers.mask ?? 0,
+      hidden: often ? hiddenIn(scene, copied) : null, stand: often && this.always && this.ready ? this.watch.stand(scene, copied) : null, away: null, seenFrom: null, worn: object && (often || step) ? wornIn(object) : [], layers: camera?.layers.mask ?? 0,
       uniforms: step ? this.uniformsOf(object!) : [],
       shows: object && camera!.isPerspectiveCamera ? this.shownIn(object, this.always && this.shared.has(rootOf(object))) : [],
     };

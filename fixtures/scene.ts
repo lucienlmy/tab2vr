@@ -1078,7 +1078,7 @@ const two = mode === 'two' ? (() => {
     shown.value = n;
   };
   return () => {
-    renderer.setClearColor(0x203040, 1);
+    renderer.setClearColor(0x203038, 1);
     renderer.autoClear = false;
     renderer.setRenderTarget(world);
     renderer.clear();

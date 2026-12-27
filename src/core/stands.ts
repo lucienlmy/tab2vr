@@ -7,23 +7,98 @@ const DEEP = 3; // steps down from the scene: parts of a world are moved and tak
 const MANY = 500; // so many things side by side are single things; those are only looked at when others hang on them
 const MOST = 3000; // things looked at in one world: more are single things again
 const NUMBERS = 10; // place, turn, size
+const ROUND = 16; // frames: a large world is looked over piece by piece, and is through in so many. What the page changes is looked at in each of them.
+const ROUNDS = 4; // so often it is looked for what is in there by now, or sooner if something has come or gone right in the scene
 
-/** How one draw has found the world. */
+/** How one draw has found what is looked at in this frame. */
 export interface Stand { root: Object3D; objects: Object3D[]; numbers: Float64Array; lists: Array<readonly Object3D[]>; counts: Array<readonly [InstancedMesh, number]> }
 
-export function standOf(root: Object3D): Stand {
-  const objects: Object3D[] = [], lists: Array<readonly Object3D[]> = [];
+/** What is known of one world. */
+interface World {
+  /** outside ones first */
+  objects: Object3D[];
+  /** how many are right in the scene */
+  count: number;
+  frame: number; at: number; rounds: number;
+  /** which ones the page has changed between two draws, in the last round and in this one, and which are looked at now */
+  changing: Set<Object3D>; changed: Set<Object3D>; now: Object3D[];
+}
+
+/** Looks at the worlds that the page draws more than once in a frame. */
+export class Watch {
+  private readonly worlds = new WeakMap<Object3D, World>();
+  private frame = 0;
+
+  /** The page's frame starts. */
+  begin(): void { this.frame++; }
+
+  /** How the draw that comes now finds that world. `copied`: what it draws many copies of. */
+  stand(root: Object3D, copied: readonly InstancedMesh[] = []): Stand {
+    let w = this.worlds.get(root);
+    if (!w) this.worlds.set(root, (w = { objects: [], count: 0, frame: -1, at: ROUND, rounds: ROUNDS, changing: new Set(), changed: new Set(), now: [] }));
+    const next = w.frame !== this.frame, first = w.frame < 0;
+    w.frame = this.frame;
+    if (next && ++w.at >= ROUND) {
+      w.at = 0;
+      w.changing = w.changed;
+      w.changed = new Set();
+      if (++w.rounds >= ROUNDS || w.count !== root.children.length) { w.rounds = 0; w.objects = []; w.count = root.children.length; }
+    }
+    if (!w.at && !w.rounds) w.objects = together(w.objects, inside(root)); // at each draw of that frame: a part may be there for one of them only
+    if (next) {
+      const { objects, changing, changed } = w, size = first ? objects.length : Math.ceil(objects.length / ROUND), from = w.at * size;
+      if (changing.size + changed.size) w.now = objects.filter((o, i) => !i || (i >= from && i < from + size) || changing.has(o) || changed.has(o));
+      else { w.now = objects.slice(from, from + size); if (from) w.now.unshift(root); }
+    }
+    // What is not there for this draw has no place in it, and three.js leaves it where it was.
+    const objects = w.now.filter((o) => isIn(o, root)), numbers = new Float64Array(objects.length * NUMBERS);
+    objects.forEach((o, i) => { put(numbers, i * NUMBERS, o); });
+    return { root, objects, numbers, lists: objects.map((o) => o.children.slice()), counts: copied.map((m) => [m, m.count] as const) };
+  }
+
+  /** The frame is over: has the page changed anything between two of its draws? */
+  differ(all: readonly Stand[]): boolean {
+    const last = new Map<Object3D, { stand: Stand; i: number }>(), counts = new Map<InstancedMesh, number>();
+    let any = false;
+    for (const stand of all) {
+      stand.objects.forEach((o, i) => {
+        const before = last.get(o);
+        last.set(o, { stand, i });
+        if (!before || before.stand.root !== stand.root) return;
+        if (sameList(before.stand.lists[before.i]!, stand.lists[i]!) && sameNumbers(before.stand.numbers, before.i * NUMBERS, stand.numbers, i * NUMBERS)) return;
+        any = true;
+        this.worlds.get(stand.root)?.changed.add(o);
+      });
+      for (const [mesh, count] of stand.counts) { any ||= (counts.get(mesh) ?? count) !== count; counts.set(mesh, count); }
+    }
+    return any;
+  }
+}
+
+function inside(root: Object3D): Object3D[] {
+  const found: Object3D[] = [];
   const add = (o: Object3D, deep: number): void => {
-    objects.push(o);
-    lists.push(o.children.slice());
+    found.push(o);
+    if (!deep) return;
     const single = o.children.length > MANY;
     // What is hidden may be moved, too: three.js puts it in its place all the same.
-    if (deep) for (const c of o.children) if (objects.length < MOST && (!single || c.children.length)) add(c, deep - 1);
+    for (const c of o.children) if (found.length < MOST && (!single || c.children.length)) add(c, deep - 1);
   };
   add(root, DEEP);
-  const numbers = new Float64Array(objects.length * NUMBERS);
-  objects.forEach((o, i) => { put(numbers, i * NUMBERS, o); });
-  return { root, objects, numbers, lists, counts: countsIn(root) };
+  return found;
+}
+
+function together(a: Object3D[], b: Object3D[]): Object3D[] {
+  if (!a.length) return b;
+  if (sameList(a, b)) return a;
+  const known = new Set(a);
+  return [...a, ...b.filter((o) => !known.has(o))];
+}
+
+function isIn(object: Object3D, root: Object3D): boolean {
+  let o: Object3D | null = object;
+  while (o && o !== root) o = o.parent;
+  return !!o;
 }
 
 function put(to: Float64Array, at: number, { position: p, quaternion: q, scale: s }: Object3D): void {
@@ -32,11 +107,9 @@ function put(to: Float64Array, at: number, { position: p, quaternion: q, scale: 
   to[at + 7] = s.x; to[at + 8] = s.y; to[at + 9] = s.z;
 }
 
-function countsIn(o: Object3D, found: Stand['counts'] = []): Stand['counts'] {
-  if (!o.visible) return found;
-  if ((o as InstancedMesh).isInstancedMesh) found.push([o as InstancedMesh, (o as InstancedMesh).count]);
-  for (const c of o.children) countsIn(c, found);
-  return found;
+function sameNumbers(a: Float64Array, i: number, b: Float64Array, k: number): boolean {
+  for (let n = 0; n < NUMBERS; n++) if (a[i + n] !== b[k + n]) return false;
+  return true;
 }
 
 const sameList = (a: readonly unknown[], b: readonly unknown[]): boolean => a.length === b.length && a.every((x, i) => x === b[i]);
@@ -77,9 +150,7 @@ export class Stands {
   private move(o: Object3D, numbers: Float64Array, i: number): boolean {
     const now = this.at.get(o)!;
     if (now.numbers === numbers) return false;
-    let same = true;
-    for (let k = 0; k < NUMBERS && same; k++) same = numbers[i + k] === now.numbers[now.i + k];
-    if (same || o.matrixAutoUpdate === false) return false;
+    if (sameNumbers(numbers, i, now.numbers, now.i) || o.matrixAutoUpdate === false) return false;
     const { matrixWorld: world } = o, there = local(world, numbers, i), here = local(world, now.numbers, now.i);
     if (!here.determinant() || !there.determinant()) return false;
     // From the outside in: what it hangs on is in its place already. three.js has `parent * here` for it, and it has to be `parent * there`.
@@ -114,17 +185,4 @@ function carry(o: Object3D, by: Matrix4, kept: Array<[Object3D, Matrix4]>): void
 function bind(o: Object3D): void {
   const { isSkinnedMesh, bindMode, bindMatrixInverse } = o as SkinnedMesh;
   if (isSkinnedMesh && bindMode === 'attached') bindMatrixInverse.copy(o.matrixWorld).invert();
-}
-
-/** Has the page changed anything between two of these? */
-export function differ(all: readonly Stand[]): boolean {
-  const last = new Map<Object3D, Stand>();
-  for (const s of all) {
-    const before = last.get(s.root);
-    last.set(s.root, s);
-    if (!before) continue;
-    if (!sameList(before.objects, s.objects) || !before.lists.every((l, i) => sameList(l, s.lists[i]!)) || before.numbers.some((n, i) => n !== s.numbers[i])) return true;
-    if (!sameList(before.counts.flat(), s.counts.flat())) return true;
-  }
-  return false;
 }

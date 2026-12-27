@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { enterVr, eyes, frames, sameSharpness } from './helpers';
+import { colorsAt, enterVr, eyes, frames, sameSharpness } from './helpers';
 
 test.setTimeout(90_000); // on a slow processor
 for (const three of ['three', 'three-r150']) for (const how of ['hide', 'take', 'move', 'camera', 'count', 'number', 'clip', 'scenes', 'cameras', 'turns']) test(`${three}: both eyes see the same two worlds, drawn one after the other into one picture: ${how}`, async ({ page }) => {
@@ -19,6 +19,22 @@ for (const three of ['three', 'three-r150']) for (const how of ['hide', 'take', 
     expect(Math.abs(right.count - left.count), all).toBeLessThan(left.count * 0.05);
     expect(right.x, all).toBeCloseTo(left.x, 1);
     expect(right.y, all).toBeCloseTo(left.y, 1);
+  }
+  // … in the same colors, also those of what a buffer was cleared with
+  const [left, right] = await colorsAt(page, [red.left, red.right].map(({ x, y }, eye) => ({ x: (x + eye) / 2, y }))) as [number[], number[]];
+  left.forEach((v, i) => { expect(Math.abs(v - right[i]!), `${left} ${right}`).toBeLessThan(4); });
+  // … each world from its own place, and with the same depth, wherever the head is
+  if (how === 'camera') for (const up of [0.25, -0.25]) {
+    await page.evaluate((up) => { window.__xrDevice.ipd = 0.1; window.__xrDevice.position.y += up; }, up);
+    await page.waitForTimeout(700);
+    const [r, y] = [await eyes(page, 'red'), await eyes(page, 'yellow')], both = JSON.stringify({ up, r, y });
+    for (const { left, right } of [r, y]) {
+      expect(right.count, both).toBeGreaterThan(300);
+      expect(left.x - right.x, both).toBeGreaterThan(0.005);
+      expect(right.y, both).toBeCloseTo(left.y, 2);
+    }
+    expect(Math.abs((r.left.x - r.right.x) - (y.left.x - y.right.x)), both).toBeLessThan(0.004);
+    await page.evaluate((up) => { window.__xrDevice.position.y -= up; }, up);
   }
   expect(errors).toEqual([]);
 });

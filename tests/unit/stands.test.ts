@@ -1,14 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { Bone, BoxGeometry, Group, InstancedMesh, Mesh, MeshBasicMaterial, Object3D, Scene, Skeleton, SkinnedMesh, type Matrix4 } from 'three';
-import { differ, standOf, Stands } from '../../src/core/stands';
+import { Stands, Watch } from '../../src/core/stands';
 
 const thing = () => new Mesh(new BoxGeometry(), new MeshBasicMaterial());
 const world = (o: Object3D) => o.matrixWorld.elements.map((n) => +n.toFixed(6));
 /** A frame with one draw of the scene after each of these. */
-function frame(scene: Scene, ...steps: Array<() => void>) {
-  const stood = steps.map((step) => { step(); const s = standOf(scene); scene.updateMatrixWorld(); return s; });
+function frame(scene: Scene, ...steps: Array<() => void>) { return frameOf(new Watch(), scene, ...steps); }
+function frameOf(watch: Watch, scene: Scene, ...steps: Array<() => void>) {
+  watch.begin();
+  const stood = steps.map((step) => { step(); const many: InstancedMesh[] = []; scene.traverse((o) => { if (o instanceof InstancedMesh) many.push(o); }); const s = watch.stand(scene, many); scene.updateMatrixWorld(); return s; });
   let moved = 0;
-  return { stood, stands: new Stands(stood, () => { moved++; }), get moved() { return moved; } };
+  return { stood, differs: watch.differ(stood), stands: new Stands(stood, () => { moved++; }), get moved() { return moved; } };
 }
 
 describe('a world that the page changes between two draws of one frame', () => {
@@ -66,10 +68,32 @@ describe('a world that the page changes between two draws of one frame', () => {
   it('nothing to do where nothing has changed', () => {
     const scene = new Scene(), a = new Group();
     scene.add(a.add(thing()));
-    expect(differ(frame(scene, () => {}, () => {}).stood)).toBe(false);
-    expect(differ(frame(scene, () => {}, () => { a.position.x = 1; }).stood)).toBe(true);
-    expect(differ(frame(scene, () => {}, () => { a.add(new Group()); }).stood)).toBe(true);
-    const other = new Scene();
-    expect(differ([standOf(scene), standOf(other)]), 'two scenes').toBe(false);
+    expect(frame(scene, () => {}, () => {}).differs).toBe(false);
+    expect(frame(scene, () => {}, () => { a.position.x = 1; }).differs).toBe(true);
+    expect(frame(scene, () => {}, () => { a.add(new Group()); }).differs).toBe(true);
+    const watch = new Watch();
+    watch.begin();
+    expect(watch.differ([watch.stand(scene), watch.stand(new Scene())]), 'two scenes').toBe(false);
+  });
+  it('a large world is looked over piece by piece; what changes is found within a round, and is followed in every frame from then on', () => {
+    const scene = new Scene(), parts = Array.from({ length: 400 }, () => new Group()), watch = new Watch(), late = new Group();
+    scene.add(...parts);
+    const idle = () => frameOf(watch, scene, () => {}, () => {}), a = parts[333]!;
+    const moving = () => frameOf(watch, scene, () => { a.position.y = 0; }, () => { a.position.y = 1000; });
+    expect(idle().stood[0]!.objects).toHaveLength(401);
+    expect(idle().stood[0]!.objects.length).toBeLessThan(30);
+    let found = 0;
+    while (!moving().differs) found++;
+    expect(found).toBeLessThan(16);
+    for (let i = 0; i < 40; i++) expect(moving().differs, `${i}`).toBe(true);
+    for (let i = 0; i < 40; i++) idle();
+    expect(idle().stood[0]!.objects, 'and no longer').not.toContain(a);
+    for (let i = 0; i < 20; i++) expect(frameOf(watch, scene, () => { scene.add(late); }, () => { scene.remove(late); }).differs, 'what comes and goes is seen at once').toBe(true);
+  });
+  it('a part is not looked at while it is out: its place is then that of the draw it was in', () => {
+    const scene = new Scene(), a = new Group();
+    const f = frame(scene, () => { scene.add(a); a.position.x = 4; }, () => { scene.remove(a); a.position.x = 90; });
+    f.stands.set(f.stood[0]!);
+    expect(a.matrixWorld.elements[12]).toBe(4);
   });
 });

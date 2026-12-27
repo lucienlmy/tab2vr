@@ -125,6 +125,21 @@ export async function eyes(page: Page, color: 'red' | 'yellow' | 'magenta' | 'cy
   }, [png, color, from] as const);
 }
 
+/** The colors at these places of the picture, 0…1 from its upper left corner. */
+export async function colorsAt(page: Page, places: ReadonlyArray<{ x: number; y: number }>): Promise<number[][]> {
+  const png = (await page.screenshot()).toString('base64');
+  return page.evaluate(async ([data, places]) => {
+    const img = new Image();
+    img.src = 'data:image/png;base64,' + data;
+    await img.decode();
+    const c = document.createElement('canvas');
+    c.width = img.width; c.height = img.height;
+    const ctx = c.getContext('2d')!;
+    ctx.drawImage(img, 0, 0);
+    return places.map(({ x, y }) => [...ctx.getImageData(Math.floor(x * c.width), Math.floor(y * c.height), 1, 1).data]);
+  }, [png, places] as const);
+}
+
 /** At least so long, and at least so many frames of the headset: on a busy machine a frame may take longer than a press. */
 export async function pass(page: Page, ms: number, count: number): Promise<void> {
   const session = () => page.evaluate(() => { const t = window.__tab2vr; return { on: t.presenting, frames: t.frameStats.frames }; });
