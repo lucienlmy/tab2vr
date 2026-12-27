@@ -13,15 +13,16 @@ const PULLED = 0.015; // so far it has gone by itself, beside what it does for t
 const LOOKS = 14; // frames to judge by
 const LEAST = 5; // to judge at all
 const SURE = 2; // times the likely error
-const WEAK = 0.75, FULL = 0.8;
+const WEAK = 0.65, FULL = 0.8;
 const NONE = 0.3; // it hardly answers: no page takes aim that finely
+const ALIKE = 0.15; // so near to each other are the two ways of a page that turns less
 const REST = 0.05, SHARE = 0.3; // the camera does so much of a move, or of what it does at once, only in the frame after: it follows late
 const GENTLY = 0.007; // radians a frame, until it is known what goes on: what turns out to be wrong has not gone far then
 const FAST = 0.035; // the same once it is known that the mouse works, or nothing shows after so many frames:
 const WAIT = 16;
 const AGREED = 8; // frames in a row that say the mouse works in full: only then the aim is taken to be where the camera is
 const CALM = 20; // frames without anything odd
-const DOUBT = 20; // frames in which nothing shows that it is still pulled: a gun that kicks looks like that
+const DOUBT = 60; // frames in which nothing shows that it is still pulled: a gun that kicks looks like that
 const LONGEST = 6000; // ms by the page's own clock:
 const STEP = 50; // it goes this much a frame at most, as pages do that would not jump after a slow one
 const SWAY = 0.0017; // radians, to and fro: a tenth of a degree
@@ -31,8 +32,12 @@ export class PagePull {
   private last: number | null = null;
   /** where the mouse has turned the view, whatever the camera shows */
   private meant = 0;
-  /** what was sent, and what the camera did, frame by frame */
+  /** what was sent, and what the camera did, frame by frame, since something is going on */
   private seen: Array<[sent: number, by: number]> = [];
+  /** the same, whatever goes on */
+  private rows: Array<[sent: number, by: number]> = [];
+  /** the other of the two ways that the view turns: a page that turns less does so both ways, one that pulls its camera down does not */
+  other: PagePull | null = null;
   /** How far the camera turns for a move of one radian. Moves are in radians by the page's own measure already, so it is one until the page shows otherwise. */
   private usual = 1;
   private odd = false;
@@ -57,7 +62,7 @@ export class PagePull {
   held = false;
 
   /** The hand was away, or the player took aim. How much the camera turns usually is as it was. */
-  reset(): void { this.last = null; this.calm(); }
+  reset(): void { this.last = null; this.rows = []; this.calm(); }
 
   /** Once a frame. `view`: where the page's camera looks; `sent`: how far the mouse was to turn it since the last time. Returns where the page aims. */
   poll(view: number, sent: number, now: number): number {
@@ -70,6 +75,7 @@ export class PagePull {
     const due = this.usual * sent;
     this.meant += due;
     this.seen = [...this.seen.slice(1 - LOOKS), [sent, by]];
+    this.rows = [...this.rows.slice(1 - LOOKS), [sent, by]];
     this.slip = this.slip * 0.8 + by - due;
     const strange = Math.abs(this.slip) >= ODD;
     if (!this.odd) {
@@ -95,7 +101,7 @@ export class PagePull {
       else if (!full && (this.doubt = says < 0 ? 0 : this.doubt + 1) < DOUBT) return this.meant;
       else if (full) this.pulls = true;
       this.calm();
-    } else if (weak && (Math.abs(this.all.by - much * this.all.sent) > PULLED || much < this.usual * NONE || this.pulls)) {
+    } else if (weak && (Math.abs(this.all.by - much * this.all.sent) > PULLED || much < this.usual * NONE || this.pulls || !this.alike(much))) {
       this.held = true;
       this.doubt = 0;
       this.until = this.time + LONGEST;
@@ -125,9 +131,17 @@ export class PagePull {
 
   private calm(): void { this.odd = this.held = false; this.quiet = this.slip = 0; this.seen = []; }
 
+  /** The view turns that much less the other way, too. */
+  private alike(much: number): boolean {
+    const { other } = this;
+    if (!other) return true;
+    const its = other.answer(other.rows), share = much / this.usual;
+    return Math.abs((its.off < ALIKE ? its.much : other.usual) - share) < ALIKE;
+  }
+
   /** How far the camera goes for a move of one radian, at once and in the frame after it, and how wrong both may be. */
-  private answer(): { much: number; rest: number; off: number } {
-    const { seen } = this, bend = (i: number, k: 0 | 1) => seen[i]![k] - (seen[i - 1]![k] + seen[i + 1]![k]) / 2;
+  private answer(seen = this.seen): { much: number; rest: number; off: number } {
+    const bend = (i: number, k: 0 | 1) => seen[i]![k] - (seen[i - 1]![k] + seen[i + 1]![k]) / 2;
     let n = 0, aa = 0, ab = 0, bb = 0, ay = 0, by = 0, yy = 0;
     for (let i = 2; i < seen.length - 1; i++) {
       const a = bend(i, 0), b = bend(i - 1, 0), y = bend(i, 1);

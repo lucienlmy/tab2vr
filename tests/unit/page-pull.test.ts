@@ -65,6 +65,22 @@ describe('PagePull', () => {
       expect(worst, `${hz} fps, ${most}, ${sway} degrees about ${middle}`).toBeLessThan(2);
     }
   });
+  it('nor when the hand happens to be where the page pulls its camera to: that looks like a page that turns less, but then it would do so both ways', () => {
+    for (const [phase, start] of [[2, 9.31], [3.2, 3]] as const) for (const shake of [0, 0.006]) {
+      let look = 0, yaw = 0, now = 0, t = 0, w = 0, worst = 0, seed = 7, shaken = 0;
+      const chance = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+      const aim = new MouseAim({ turn: 0.002 }, (x, y) => { yaw -= x * 0.002; look -= y * 0.002; });
+      while (t < start + 4) {
+        t += 1 / 72; now += 1000 / 72;
+        if (t > start) w += (1 - w) * (1 - Math.exp(-14 / 72));
+        shaken = t > start && t % 0.4 < 1 / 72 ? shake : shaken * Math.exp(-11 / 72); // a blow taken: the page's camera trembles
+        const mouse = look + shaken * (2 * chance() - 1), hand = (-5 + 14 * Math.sin(t * 2.9 + phase)) * DEG;
+        aim.poll({ yaw, pitch: mouse + (-0.237 - mouse) * 0.78 * w }, { yaw: 12 * DEG * Math.sin(t * 2.1 + phase), pitch: hand }, { x: 0, y: 0 }, true, now, 0);
+        if (t > start + 0.9) worst = Math.max(worst, Math.abs(look - hand) / DEG);
+      }
+      expect(worst, `${phase}, ${start}, ${shake}`).toBeLessThan(2);
+    }
+  });
   it('a page that takes no notice of the mouse for a while has the hand again soon after, wherever that has gone', () => {
     // A blow in slow motion: the camera flies by itself, and the player looks where they looked before.
     let look = 0, now = 0;
