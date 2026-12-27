@@ -116,3 +116,22 @@ it('nothing is pressed where the key closes the menu or a page of it, in a menu 
   none.hide(); none.b.sent(0, play); none.go(100, 3000, paused); none.b.sent(3000, paused); none.go(3000, 6000, paused);
   for (const m of [closes, page, first, later, none]) { expect(m.clicks()).toBe(0); expect(m.b.press()).toBe(false); }
 });
+
+it('a button for the pause that has faded away with its strip: the mouse stirs, and it is pressed once it is back, by each Y', () => {
+  class Event { constructor(readonly type: string) {} }
+  let now = 0, shownUntil = -1, clicks = 0, stirs = 0, label = 'Pause';
+  const el = { isConnected: true, getBoundingClientRect: () => ({ x: 0, y: 0, width: 9, height: 9 }), dispatchEvent: (e: Event) => { if (e.type === 'click') { clicks++; label = label === 'Pause' ? 'Play' : 'Pause'; } }, getAttribute: (n: string) => (n === 'aria-label' ? label : null) } as never;
+  const there = () => now >= shownUntil - 2000 && now < shownUntil;
+  const b = new MenuButton({ PointerEvent: Event, MouseEvent: Event, performance: { now: () => now } } as never, () => (there() && label === 'Pause' ? el : null), there, () => (there() ? null : el), () => { stirs++; shownUntil = now + 2200; }, () => !there());
+  const go = (ms: number) => { const said: string[] = []; for (const end = now + ms; now < end; now += 50) { const s = b.poll(now, { menu: false, texts: there() ? 19 : 1 }, [now, 0, 0]); if (s) said.push(s); } return said; };
+  go(5000);
+  b.sent(now, { menu: false, texts: 1 });
+  expect(go(4000)).toEqual(['pressed', 'known']);
+  expect([clicks, stirs, label]).toEqual([1, 1, 'Play']);
+  for (const [n, is] of [[2, 'Pause'], [3, 'Play']] as const) {
+    go(4000);
+    expect(b.press(), 'no key is needed').toBe(true);
+    go(2000);
+    expect([clicks, stirs, label]).toEqual([n, n, is]);
+  }
+});

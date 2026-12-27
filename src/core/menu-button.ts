@@ -34,6 +34,23 @@ export function findMenuButton(win: Win): HTMLElement | null {
   return all.filter(({ n }) => n > 0).sort((a, b) => b.n - a.n).find(({ b }) => usable(win, b))?.b ?? null;
 }
 
+const faded = (win: Win, el: HTMLElement): boolean => {
+  const { x, y, width: w, height: h } = el.getBoundingClientRect();
+  return el.isConnected && w >= 4 && h >= 4 && x + w / 2 > 0 && y + h / 2 > 0 && x + w / 2 < win.innerWidth && y + h / 2 < win.innerHeight && !el.checkVisibility({ opacityProperty: true, visibilityProperty: true });
+};
+/** A button for the pause that is there but not shown: many a strip of buttons fades away while the mouse rests, and in the headset it always does. */
+const findFaded = (win: Win): HTMLElement | null =>
+  [...win.document.querySelectorAll<HTMLElement>('button,[role="button"]')].find((b) => !isOwn(b) && rank(nameOf(b)) === 2 && faded(win, b)) ?? null;
+
+/** The mouse stirs where that button is, as a player moves it to have the strip back. */
+const stir = (win: Win, el: HTMLElement): void => {
+  const r = el.getBoundingClientRect(), clientX = r.x + r.width / 2, clientY = r.y + r.height / 2;
+  const over = win.document.elementsFromPoint(clientX, clientY).find((e) => !isOwn(e)) ?? win.document.body;
+  const at = { bubbles: true, cancelable: true, composed: true, view: win, clientX, clientY, movementX: 1, movementY: 0 };
+  over.dispatchEvent(new win.PointerEvent('pointermove', { ...at, pointerId: 1, pointerType: 'mouse', isPrimary: true }));
+  over.dispatchEvent(new win.MouseEvent('mousemove', at));
+};
+
 const press = (win: Win, el: HTMLElement): void => {
   const r = el.getBoundingClientRect(), at = { bubbles: true, cancelable: true, composed: true, view: win, clientX: r.x + r.width / 2, clientY: r.y + r.height / 2 };
   const pointer = { ...at, pointerId: 1, pointerType: 'mouse', isPrimary: true };
@@ -47,12 +64,14 @@ const press = (win: Win, el: HTMLElement): void => {
 export class MenuButton {
   /** It has brought a menu: Y presses it from now on. */
   known: HTMLElement | null = null;
-  private asked: { at: number; shown: Shown; stood: boolean; el: HTMLElement | null; /** it was called a pause as it was pressed */ pause?: boolean } | null = null;
+  private asked: { at: number; shown: Shown; stood: boolean; el: HTMLElement | null; /** it was called a pause as it was pressed */ pause?: boolean; /** the button for the pause was faded away as Y was pressed */ faded?: boolean } | null = null;
+  /** Y was pressed while the button was faded away: it is pressed as soon as it is back. */
+  private due: number | null = null;
   private readonly vain = new WeakSet<HTMLElement>();
   private place: readonly number[] = [];
   private movedAt = -Infinity;
 
-  constructor(private readonly win: Win, private readonly find: () => HTMLElement | null = () => findMenuButton(win), private readonly can: (el: HTMLElement) => boolean = (el) => usable(win, el)) {}
+  constructor(private readonly win: Win, private readonly find: () => HTMLElement | null = () => findMenuButton(win), private readonly can: (el: HTMLElement) => boolean = (el) => usable(win, el), private readonly hid: () => HTMLElement | null = () => findFaded(win), private readonly wake: (el: HTMLElement) => void = (el) => stir(win, el), private readonly gone: (el: HTMLElement) => boolean = (el) => faded(win, el)) {}
 
   /** There is one, whether Y has pressed it yet or not. */
   get there(): boolean { return !!this.known || !!this.find(); }
@@ -61,21 +80,37 @@ export class MenuButton {
   press(): boolean {
     if (!this.known) return false; // the key is on its way, and what comes of it is still to be seen
     if (!this.known.isConnected) this.known = this.find();
-    if (!this.known || !this.can(this.known)) return false;
+    if (!this.known) return false;
+    if (!this.can(this.known)) {
+      if (!this.gone(this.known)) return false;
+      this.due = this.win.performance.now();
+      this.wake(this.known);
+      return true;
+    }
     press(this.win, this.known);
     return true;
   }
 
   /** Y was pressed and has sent a key. */
-  sent(now: number, shown: Shown): void { this.asked = shown.menu || this.known ? null : { at: now, shown, stood: now - this.movedAt > STILL, el: null }; }
+  sent(now: number, shown: Shown): void {
+    this.asked = null;
+    if (shown.menu || this.known) return;
+    const el = this.find() ? null : this.hid();
+    this.asked = { at: now, shown, stood: now - this.movedAt > STILL, el: null, faded: !!el };
+    if (el) this.wake(el);
+  }
 
   /** `pos`: where the game has its camera. 'pressed': nothing came of the key, and the button is pressed. 'known': that has brought a menu. */
   poll(now: number, shown: Shown, pos: readonly number[]): 'pressed' | 'known' | null {
     if (this.place.length !== pos.length || pos.some((v, i) => Math.abs(v - this.place[i]!) > STEP)) this.movedAt = now;
     this.place = [...pos];
+    if (this.due !== null) {
+      if (this.known && this.can(this.known)) { this.due = null; press(this.win, this.known); } else if (now - this.due > WAIT) this.due = null;
+    }
     const { asked } = this;
     if (!asked) return null;
-    const came = shown.menu || Math.abs(shown.texts - asked.shown.texts) > FEW || !!asked.shown.caught && !shown.caught;
+    // A strip that comes back with its button is more to read, and no answer to Y.
+    const came = shown.menu || (!asked.faded && Math.abs(shown.texts - asked.shown.texts) > FEW) || !!asked.shown.caught && !shown.caught;
     if (asked.el) {
       if (came || asked.el.getAttribute('aria-expanded') === 'true' || (asked.pause && GOES_ON.test(nameOf(asked.el)))) { this.known = asked.el; this.asked = null; return 'known'; }
       if (now - asked.at > 2 * WAIT && (shown.looks ?? LOOKS) - (asked.shown.looks ?? 0) >= LOOKS) { this.vain.add(asked.el); this.asked = null; }
@@ -87,7 +122,7 @@ export class MenuButton {
     if (!asked.stood && now - this.movedAt > STILL) return null; // it has stopped without a word: that was the pause
     const el = this.find();
     if (!el || this.vain.has(el)) return null;
-    this.asked = { ...asked, at: now, shown, el, pause: rank(nameOf(el)) === 2 };
+    this.asked = { ...asked, at: now, shown, el, faded: false, pause: rank(nameOf(el)) === 2 };
     press(this.win, el);
     return 'pressed';
   }

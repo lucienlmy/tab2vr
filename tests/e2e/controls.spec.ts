@@ -76,6 +76,28 @@ test('a menu that comes as the page loses the mouse, and that only its own butto
   expect(await page.evaluate(() => (window as unknown as { __keys: string[] }).__keys), 'the key is tried once').toEqual(['Escape']);
 });
 
+test('a page whose button for the pause fades away while the mouse rests, and that knows no key: Y pauses it and goes on, each time', async ({ page }) => {
+  await open(page, 'mode=shooter&pad=off');
+  await expect.poll(() => channel(page)).toBe('keys');
+  await page.evaluate(() => {
+    document.body.insertAdjacentHTML('beforeend', '<div id="strip" style="position:fixed;left:20px;right:20px;bottom:10px;z-index:1000;color:#fff;opacity:0"><button id="play" aria-label="Pause">II</button><p>Time</p><p>Speed</p><p>Sound</p><p>Captions</p></div>');
+    const strip = document.getElementById('strip')!, play = document.getElementById('play')!;
+    let rests = 0;
+    addEventListener('mousemove', () => { strip.style.opacity = '1'; clearTimeout(rests); rests = window.setTimeout(() => { strip.style.opacity = '0'; }, 2000); });
+    play.onclick = () => play.setAttribute('aria-label', play.getAttribute('aria-label') === 'Pause' ? 'Play' : 'Pause');
+  });
+  await page.waitForTimeout(1500);
+  const label = () => page.evaluate(() => document.getElementById('play')!.getAttribute('aria-label'));
+  for (const says of ['Play', 'Pause', 'Play']) {
+    await button(page, 'y-button', 1, 'left');
+    await page.waitForTimeout(100);
+    await button(page, 'y-button', 0, 'left');
+    await expect.poll(label, { timeout: 8000 }).toBe(says);
+    await page.waitForTimeout(3500);
+    expect(await label(), 'and so it stays').toBe(says);
+  }
+});
+
 test('the page stands still for a moment while Y is pressed: it is a short press and lets go of the mouse all the same', async ({ page }) => {
   await open(page, 'mode=shooter&pad=off');
   await page.evaluate(() => void document.querySelector<HTMLElement>('canvas[data-engine]')!.requestPointerLock());
