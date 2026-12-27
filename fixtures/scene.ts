@@ -47,7 +47,8 @@
 //   ?spot=on                            composer: its last step draws a spot in the middle of the picture
 //   ?shine=live                         raf: a metal ball shows what is around it now, and is drawn before all else
 //   ?mask=on                            composer: paints what is inside of a ball in front of the player magenta, by way of the stencil
-//   ?inset=map | mirror                 raf: its world once more in a corner of its picture, before magenta: with a camera above, or one that looks back
+//   ?inset=map | mirror                 raf, composer: its world once more in a corner of its picture, before magenta: with a camera above, or one that looks back
+//   ?wipes                              … and it wipes that corner itself
 //   ?flat=on | corner                   raf: draws two marks over its world with a flat camera, sprites without a mesh; corner: only into a small part of its picture
 //   ?trail=on                           composer: what has been seen fades out over the next frames
 //   ?drive=walk | steps | car | plane | board | above | range     game: W, A, S and D walk, drive a car, or steer what flies by itself
@@ -189,7 +190,10 @@ const inset = params.has('inset') ? ((other: THREE.PerspectiveCamera, size: numb
   renderer.setScissorTest(true);
   renderer.setScissor(20, 20, size, size);
   renderer.setViewport(20, 20, size, size);
+  const { autoClear } = renderer;
+  if (params.has('wipes')) { renderer.autoClear = false; renderer.clear(); }
   renderer.render(scene, other);
+  renderer.autoClear = autoClear;
   renderer.setScissorTest(false);
 }) (new THREE.PerspectiveCamera(60, 1, 0.1, 200), innerHeight / 4) : null;
 if (inset) scene.background = null;
@@ -1038,6 +1042,7 @@ function frame(time = 0): void {
   else if (composer) {
     composer.renderToScreen = !state.astray;
     composer.render();
+    if (inset) { inset(); renderer.setClearColor(0x203040, 1); renderer.setViewport(0, 0, innerWidth, innerHeight); }
     if (state.astray) return;
   }
   else if (hdr) {

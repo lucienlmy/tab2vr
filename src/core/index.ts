@@ -52,8 +52,8 @@ import { Unseen } from './unseen';
 import { UnseenShadows } from './unseen-shadows';
 import { coversPicture } from './overlays';
 import { keepPlaces } from './eye-place';
-import { shareOfPicture, WorldSettings } from './inset';
-import { DrawnHud, hudPlace, type HudEye } from './drawn-hud';
+import { insetOn, shareOfPicture, watchClears, WorldSettings } from './inset';
+import { DrawnHud, hudPlace, hudSize, type HudEye } from './drawn-hud';
 import { capturePageErrors, Log, readJson, safeLocalStorage } from './log';
 import { hookMath } from './math-hooks';
 import { FrameQueue, withClock, withLateClock } from './loop';
@@ -367,6 +367,8 @@ export class Tab2VR {
   private inXrFrame = false;
   private mainDrawn = false;
   private readonly worldSettings = new WorldSettings();
+  private unwatchClears: (() => void) | null = null;
+  private wholeEye = false; // the page has filled this eye's picture: what comes in a corner is no part of a picture that it finishes in strips
   private readonly skippedFrame = new SkippedFrame();
   private readonly evenSteps = new EvenSteps();
   private readonly ownLimit = new OwnLimit((own, before, after) => {
@@ -756,7 +758,7 @@ export class Tab2VR {
     // Where the page's picture comes from is known: a light's view of the world, however large, is not it.
     const candidate = info.isScene && info.isPerspective && !info.nested && !cutsAway(camera) && (world ? world.scene === scene && world.camera === camera : info.viewSized && !held);
     const width = target && target !== this.xrTarget ? target.width
-      : v.canvasWidth * (candidate && !v.gpu && v.depth === 1 ? shareOfPicture(r, this.pictureSize) : 1); // a map in a corner is not the player's view
+      : v.canvasWidth * (candidate && !v.gpu && v.depth === 1 ? shareOfPicture(r, this.worldSettings.larger(this.pictureSize)) : 1); // a map in a corner is not the player's view
     const name = this.profile?.exposureUniform;
     if (name && !this.pageQuad && !info.isPerspective) {
       const exposure = findUniform(scene, name);
@@ -782,13 +784,21 @@ export class Tab2VR {
     // The world is on the screen already, and this goes into a buffer of its own: a layer over it. Drawn as the world, it would need other shaders than the page has.
     const layer = this.picksPicture && !v.gpu && !this.eyeFrames && this.mainDrawn && !info.toScreen;
     if (candidate && !layer && (info.isMainScene = this.noteCandidate(v, scene, camera, width, null, !!v.gpu && v.depth === 1 && info.toScreen)) && !v.gpu && this.picksPicture) v.buffered = target !== null && target !== this.xrTarget;
+    const inset = v.depth === 1 && info.toScreen && !info.isMainScene ? this.inset(v) : null;
+    if (inset) {
+      this.stats.aux++;
+      const { shadowMap } = r, { autoUpdate } = shadowMap;
+      if (scene === v.selector.main) shadowMap.autoUpdate = false; // its shadows are those of the world just drawn
+      try { this.drawHud(v, () => { v.render.apply(r, args); }, inset); } finally { shadowMap.autoUpdate = autoUpdate; }
+      return;
+    }
     if (this.frameSteps?.running) {
       if (info.toScreen && !info.isScene && v.depth === 1 && !v.inside) this.seePipeline(v, scene);
       this.drawingEyes = true;
       try { if (this.frameSteps.takes(args, info.toScreen)) { this.stats[info.isMainScene ? 'main' : info.toScreen ? 'post' : 'aux']++; return; } } finally { this.drawingEyes = false; }
     }
     if (this.eyeFrames?.target) {
-      if (this.picksPicture && info.toScreen && this.eyeFrames.drawn && !info.isPerspective && !coversPicture(scene, camera)) { this.stats.aux++; this.drawHud(v, args); return; }
+      if (this.picksPicture && info.toScreen && this.eyeFrames.drawn && !info.isPerspective && !coversPicture(scene, camera)) { this.stats.aux++; this.drawHud(v, () => { v.render.apply(r, args); }); return; }
       if (v.depth === 1) {
         const side = info.isPerspective && this.eyeFrames.isSide(camera);
         this.eyeFrames.last?.note(args, info.isPerspective && !side && ((standsWith(camera, this.eyeFrames.camera) && !cutsAway(camera)) || this.eyeFrames.holds(camera)), side);
@@ -815,7 +825,7 @@ export class Tab2VR {
     // The page draws its world straight to the screen, and then flat things over that. There is nothing to be finished here: it can only be a HUD.
     if (this.picksPicture && !v.gpu && !this.eyePipeline && !this.frameSteps && this.inXrFrame && this.mainDrawn && v.depth === 1 && info.toScreen && !info.isPerspective && scene !== v.selector.main && !coversPicture(scene, camera) && this.isWhole(r)) {
       this.stats.aux++;
-      this.drawHud(v, args);
+      this.drawHud(v, () => { v.render.apply(r, args); });
       return;
     }
     const kind: PassKind = classifyPass(info);
@@ -872,14 +882,22 @@ export class Tab2VR {
     return { width: Math.min(innerWidth, width), height: Math.min(innerHeight, height) };
   }
 
+  /** Over its finished world the page draws into a corner now: a map, a mirror, a view of its own. On the flat picture that is a part of the HUD. */
+  private inset(v: View): ReturnType<typeof insetOn> {
+    const { eyeFrames, worldSettings: { view } } = this, { width, height } = this.pictureSize;
+    if (v.gpu || !this.picksPicture || this.eyePipeline || this.frameSteps || !this.inXrFrame || !(eyeFrames ? eyeFrames.drawn && this.wholeEye : this.mainDrawn)) return null;
+    const whole = view && view[2] >= 0.95 * width && view[3] >= 0.95 * height ? view : null, size = this.hudShape(v), picture = eyeFrames ? [0, 0, size.w, size.h] as const : whole;
+    return picture && insetOn(v.renderer, [...picture], hudSize(size));
+  }
+
   /** The page's HUD, drawn with three.js: to the screen in VR, not into the eyes. */
-  private drawHud(v: View, args: Parameters<RenderFn>): void {
+  private drawHud(v: View, paint: () => void, inset: ReturnType<typeof insetOn> = null): void {
     const { eyeFrames } = this, r = v.renderer;
     if (v.gpu || this.hudFailed || !this.xrTarget || !this.settings.hud) return;
     try {
       this.hud ??= new DrawnHud(r);
       if (!this.hud.works) { this.hudFailed = true; return; }
-      this.hud.draw(this.frameStats.frames, eyeFrames?.eyeNow ?? 0, this.hudShape(v), this.xrTarget, () => { v.render.apply(r, args); });
+      this.hud.draw(this.frameStats.frames, eyeFrames?.eyeNow ?? 0, this.hudShape(v), this.xrTarget, paint, inset);
     } catch (e) { this.hudFailed = true; this.log.error('the page\'s drawn HUD', e); }
   }
 
@@ -924,7 +942,12 @@ export class Tab2VR {
     if (this.patches && !(args[1] as PerspectiveCamera).isPerspectiveCamera) this.patches.apply(args[0] as Scene); // the page's full-screen shaders
     if (toScreen && this.headsetLayer?.isFlat && ((args[1] as PerspectiveCamera).isPerspectiveCamera || !onlyCovers(args[0] as Scene, args[1] as PerspectiveCamera))) this.needSmooth('the page draws more than its finished picture');
     const first = !eyeFrames!.drawn;
-    if (toScreen) { r.setRenderTarget(eyeFrames!.target); this.mainDrawn = eyeFrames!.drawn = true; }
+    if (toScreen) {
+      if (first) this.wholeEye = false;
+      if (v.depth === 1) this.wholeEye ||= shareOfPicture(r, { width: eyeFrames!.pictureSize.w, height: eyeFrames!.pictureSize.h }) >= 0.95;
+      r.setRenderTarget(eyeFrames!.target);
+      this.mainDrawn = eyeFrames!.drawn = true;
+    }
     const world = () => { v.graphics.draw(this.frameStats.frames, this.settings, drawn); }, line = fire?.(), into = r.getRenderTarget() as WebGLRenderTarget | null;
     try {
       if (main && line && into) this.aimDepth!.watch(into, args[1] as PerspectiveCamera, line.from, line.dir, this.orbit.radius ? this.orbit.radius + 0.5 : 0.7, world);
@@ -1259,6 +1282,11 @@ export class Tab2VR {
     if (this.profile?.shaders && view && !v.gpu) this.patches = new ShaderPatches(this.profile.shaders, view, v.camera!.projectionMatrix);
     this.between = new BetweenFrames(v.renderer, () => this.inXrFrame, !v.gpu);
     if (!v.gpu) {
+      this.unwatchClears = watchClears(v.renderer, (wipe) => {
+        const inset = v.depth === 0 ? this.inset(v) : null;
+        if (inset) this.drawHud(v, wipe, inset);
+        return !!inset;
+      });
       this.screenReads = new ScreenReads(v.renderer.getContext() as WebGL2RenderingContext, () => this.shownNow(v), () => this.between?.draw());
     }
     if (this.profile?.lateReads && !v.gpu) this.reads = new LateReads(v.renderer.getContext() as WebGL2RenderingContext);
@@ -2166,6 +2194,7 @@ export class Tab2VR {
     this.attempt('head camera', () => headCamera?.dispose());
     this.attempt('maps', () => maps?.dispose());
     this.attempt('lean world', () => { this.lean?.dispose(); this.lean = null; });
+    this.attempt('clears', () => { this.unwatchClears?.(); this.unwatchClears = null; this.worldSettings.forget(); });
     this.attempt('draws between frames', () => { this.between?.dispose(); this.between = null; }); // before the eye frames: they have wrapped the same calls first
     this.attempt('eye frames', () => eyeFrames?.dispose());
     this.attempt('screen copy', () => this.screenCopy.dispose());

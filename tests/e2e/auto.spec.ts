@@ -531,21 +531,36 @@ for (const three of ['three', 'three-r150']) for (const inset of ['map', 'mirror
   await enterVr(page);
   await expect.poll(async () => { const e = await eyes(page, 'red'); return Math.min(e.left.count, e.right.count); }, { message: 'the world', timeout: 20_000 }).toBeGreaterThan(100);
   await stereo(page);
-  for (let k = 0; k < 4; k++) {
-    const { left, right } = await eyes(page, 'magenta');
-    expect(left.count + right.count, 'the background of the corner').toBeLessThan(20);
-  }
+  for (let k = 0; k < 4; k++) await inTheCorner(page);
   expect((await report(page)).picture!.mode).toBe('simple');
   expect(errors).toEqual([]);
 });
 
-test('what the page draws flat into a corner of its picture does not fill the screen in VR', async ({ page }) => {
+/** What is magenta hangs low on the left in front of both eyes, and is no larger than a small part of what they see. */
+async function inTheCorner(page: Page, least = 100): Promise<void> {
+  await expect.poll(async () => { const e = await eyes(page, 'magenta'); return Math.min(e.left.count, e.right.count); }, { message: 'the corner', timeout: 20_000 }).toBeGreaterThan(least);
+  const { left, right } = await eyes(page, 'magenta'), { width, height } = page.viewportSize()!;
+  expect(Math.abs(left.count - right.count), 'the same in both').toBeLessThan(left.count * 0.2);
+  for (const e of [left, right]) {
+    expect(e.count, 'small').toBeLessThan((width / 2) * height * 0.1);
+    expect(e.x).toBeLessThan(0.5);
+    expect(e.y).toBeGreaterThan(0.5);
+  }
+}
+
+for (const [how, query] of [['a page that wipes the corner itself', 'mode=raf&wipes'], ['a page with a pipeline', 'mode=composer']] as const) test(`a map in a corner of the picture hangs there in front of both eyes: ${how}`, async ({ page }) => {
+  const errors = await open(page, `${query}&inset=map&hud=off`);
+  await enterVr(page);
+  await stereo(page);
+  for (let k = 0; k < 3; k++) await inTheCorner(page);
+  expect(errors).toEqual([]);
+});
+
+test('what the page draws flat into a corner of its picture hangs there in VR, and does not fill the screen', async ({ page }) => {
   await open(page, 'mode=raf&flat=corner&hud=off');
   await enterVr(page);
   await stereo(page);
-  await page.waitForTimeout(3000);
-  const { left, right } = await eyes(page, 'magenta');
-  expect(left.count + right.count).toBeLessThan(20);
+  await inTheCorner(page, 20); // two small marks
 });
 
 test('what the player holds comes in the middle of the game, in a buffer of its own: it is there in both eyes, and the page\'s shaders are enough for it', async ({ page }) => {

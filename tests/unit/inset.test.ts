@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { shareOfPicture, WorldSettings } from '../../src/core/inset';
+import { insetOn, shareOfPicture, watchClears, WorldSettings } from '../../src/core/inset';
 import type { WebGLRenderer } from '../../src/core/three';
 
 function renderer() {
@@ -39,6 +39,54 @@ describe('shareOfPicture', () => {
     const large = shareOfPicture(r, picture);
     s.view = [480, 0, 480, 270];
     expect(shareOfPicture(r, picture)).toBeLessThan(large);
+  });
+});
+
+describe('insetOn', () => {
+  const hud = { w: 1920, h: 1080 };
+  it('is as far from the edges as on the flat picture, and as large', () => {
+    const { s, r } = renderer();
+    s.view = [20, 20, 135, 135];
+    expect(insetOn(r, [0, 0, 960, 540], hud)).toEqual({ view: [40, 40, 270, 270], cut: [40, 40, 270, 270] });
+    s.view = [805, 385, 135, 135]; // 20 from the right and from the top
+    expect(insetOn(r, [0, 0, 960, 540], hud)!.view).toEqual([1610, 770, 270, 270]);
+  });
+  it('keeps its shape and its corner where the HUD has another shape than the picture', () => {
+    const { s, r } = renderer();
+    s.view = [860, 440, 100, 100];
+    expect(insetOn(r, [0, 0, 960, 540], { w: 540, h: 540 })!.view).toEqual([484, 484, 56, 56]);
+  });
+  it('is only what is cut out of a larger view', () => {
+    const { s, r } = renderer();
+    s.test = true; s.cut = [0, 0, 96, 54];
+    expect(insetOn(r, [0, 0, 960, 540], hud)).toEqual({ view: [0, 0, 1920, 1080], cut: [0, 0, 192, 108] });
+  });
+  it('is nothing for the whole picture, for one of two halves, and outside of it', () => {
+    const { s, r } = renderer();
+    expect(insetOn(r, [0, 0, 960, 540], hud)).toBeNull();
+    s.view = [480, 0, 480, 540];
+    expect(insetOn(r, [0, 0, 960, 540], hud)).toBeNull();
+    s.view = [-200, 0, 100, 100];
+    expect(insetOn(r, [0, 0, 960, 540], hud)).toBeNull();
+  });
+});
+
+describe('watchClears', () => {
+  it('lets the HUD have what is wiped of a corner, once, and gives the page its own call back', () => {
+    const { s, r } = renderer(), done: unknown[][] = [], own = (...a: unknown[]) => { done.push(a); };
+    Object.assign(r, { clear: own });
+    let takes = true, taken = 0;
+    const stop = watchClears(r, (wipe) => { if (takes) { taken++; wipe(); } return takes; });
+    r.clear(true, false, false);
+    expect(taken).toBe(0);
+    s.test = true;
+    r.clear(true, true, false);
+    takes = false;
+    r.clear();
+    expect(taken).toBe(1);
+    expect(done).toEqual([[true, false, false], [true, true, false], []]);
+    stop();
+    expect(r.clear).toBe(own);
   });
 });
 

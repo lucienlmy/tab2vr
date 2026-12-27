@@ -1,6 +1,7 @@
 // Some games draw their HUD, and the menu of their pause, with three.js itself: flat pictures over the finished one, places on the screen and no
 // depth. In the headset each eye would have them somewhere else, so they are left out of its picture. They get a buffer of their own instead, and
 // that hangs in the world where the screen with the page's menus is.
+import { toldAgain, type Four } from './inset';
 import { asScreen } from './lens-check';
 import { lookOf } from './page-canvases';
 import type { Matrix4 } from 'three';
@@ -61,8 +62,8 @@ export class DrawnHud {
 
   get works(): boolean { return !!this.gl.createVertexArray && !!this.renderer.resetState; }
 
-  /** One draw of the page. `told`: the size that the page believes its picture to have. */
-  draw(frame: number, eye: number, told: { w: number; h: number }, screen: WebGLRenderTarget, paint: () => void): void {
+  /** One draw of the page. `told`: the size that the page believes its picture to have. `inset`: only there, with a background of its own. */
+  draw(frame: number, eye: number, told: { w: number; h: number }, screen: WebGLRenderTarget, paint: () => void, inset: { view: Four; cut: Four } | null = null): void {
     const first = frame !== this.frame;
     if (!first && eye !== this.eye) return; // the same once more, for the other eye
     this.frame = frame;
@@ -84,9 +85,22 @@ export class DrawnHud {
         forgetState(r);
         r.setRenderTarget(this.target);
       }
-      r.autoClear = false;
-      paint();
+      if (inset) {
+        this.target.viewport.set(...inset.view);
+        this.target.scissor.set(...inset.cut);
+        this.target.scissorTest = true;
+        r.setRenderTarget(this.target);
+        toldAgain(r);
+        const wipe = () => { r.state.buffers.depth.setMask(true); gl.clear(gl.DEPTH_BUFFER_BIT); };
+        wipe();
+        paint();
+        wipe(); // for what comes over it
+      } else {
+        r.autoClear = false;
+        paint();
+      }
     } finally {
+      this.target.scissorTest = false;
       r.autoClear = autoClear;
       r.xr.enabled = enabled;
       r.setRenderTarget(before);
