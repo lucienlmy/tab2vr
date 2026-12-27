@@ -316,6 +316,20 @@ describe('a step drawn again', () => {
     expect(world.fog).toBe(above);
   });
 
+  it('what a thing of the page writes into its own numbers just before it is drawn is seen, and is gone again afterwards', () => {
+    const place = new Vector3(7, 0, 9), many = [new Vector3(1, 0, 0)], material = new ShaderMaterial({ uniforms: { place: { value: place }, many: { value: many } } }), mesh = new Mesh(new PlaneGeometry(), material), scene = new Scene();
+    scene.add(mesh);
+    let height = 0;
+    const seen: unknown[] = [];
+    const { last, on } = noting(() => { place.y = many[0]!.y = height; const { uniforms: u } = material; seen.push([...(u.place!.value as Vector3).toArray(), (u.many!.value as Vector3[])[0]!.y]); });
+    for (let frame = 0; frame < 3; frame++) { last.begin(frame); place.set(7, -5, 9); on(buffer); last.note([scene, eye] as never, false); last.end(true); }
+    place.set(1, 2, 3); height = 116;
+    last.play((_, draw) => draw());
+    expect(seen).toEqual([[7, 116, 9, 116]]);
+    expect(place.toArray()).toEqual([1, 2, 3]);
+    expect(material.uniforms.place!.value).toBe(place);
+  });
+
   it('also when the page has one fog and changes its numbers', () => {
     const fog = new Fog(0xffffff, 1, 900), world = new Scene(), camera = new PerspectiveCamera();
     world.fog = fog;

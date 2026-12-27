@@ -16,12 +16,12 @@ type RenderArgs = Parameters<WebGLRenderer['render']>;
 interface Color { r: number; g: number; b: number; alpha: number }
 interface Uniform { value: unknown }
 type WithUniforms = Material & { uniforms?: Record<string, Uniform> };
-interface Copyable { clone(): unknown; copy(o: unknown): unknown }
+interface Copyable { clone(): unknown; copy(o: unknown): unknown; equals?(o: unknown): boolean }
 type Numbers = Matrix4 | Vector2 | Vector3 | Vector4;
 type View = (camera: PerspectiveCamera) => Numbers;
 /** `live`: the page has copied it from its camera, so it has to be the eye's. */
-/** `old`: it is about the view of the page's last frame. */
-interface Kept { uniform: Uniform; value: unknown; old?: boolean; live: ((camera: PerspectiveCamera, eye: number) => Numbers) | null }
+/** `old`: it is about the view of the page's last frame. `own`: the page's own object, where `value` is what stood in it. */
+interface Kept { uniform: Uniform; value: unknown; own?: unknown; old?: boolean; live: ((camera: PerspectiveCamera, eye: number) => Numbers) | null }
 /** The numbers of a fog: pages also keep one and give it other numbers. */
 interface Air { fog: Fog; color: [number, number, number]; near?: number; far?: number; density?: number }
 type Fog = { color: { r: number; g: number; b: number } } & Pick<Air, 'near' | 'far' | 'density'>;
@@ -67,7 +67,7 @@ interface Call {
   /** One shader for the whole world, with other numbers for each thing in it. */
   drawn: Drawn | null;
   /** Things in front of the player's camera that show a picture of the page's: a wet window with what is behind it. Which picture that was. */
-  shows: Array<{ uniform: Uniform; value: unknown; /** where a point of the water is in that picture */ places?: ReturnType<Mirror['numbersOf']>; pass?: boolean }>;
+  shows: Array<{ uniform: Uniform; value: unknown; own?: unknown; /** where a point of the water is in that picture */ places?: ReturnType<Mirror['numbersOf']>; pass?: boolean }>;
   /** By how much of a pixel the page has moved its picture, another way in each frame: it finds smooth edges like that. In numbers of its projection. */
   shift: readonly [number, number] | null;
   /** The world from a camera that is not the player's: a reflection, a map, a screen on a wall. */
@@ -93,6 +93,13 @@ const place: View = (c) => c.position.clone().setFromMatrixPosition(c.matrixWorl
 const isMatrix = (v: unknown): v is Matrix4 => !!(v as { isMatrix4?: boolean } | null)?.isMatrix4;
 const isPlace = (v: unknown): v is Vector3 => !!(v as Vector3 | null)?.isVector3;
 const isCopyable = (v: unknown): v is Copyable => typeof v === 'object' && !!v && !(v as { isTexture?: boolean }).isTexture && typeof (v as Copyable).clone === 'function' && typeof (v as Copyable).copy === 'function';
+/** The page's own object holds what stood in it then. Not a copy in its place: just before a thing is drawn the page may write into its own one,
+ *  like the height of its camera, and that has to be seen. The answer puts back what is in it now. */
+function lend(own: Copyable, value: Copyable): () => void {
+  const alike = (): boolean => !!own.equals?.(value), now = alike() ? value : own.clone();
+  if (now !== value) own.copy(value);
+  return () => { if (now !== value || !alike()) own.copy(now); };
+}
 const close = (a: number, b: number): boolean => Math.abs(a - b) <= 1e-5 * Math.max(1, Math.abs(b));
 const near = (a: ArrayLike<number>, b: ArrayLike<number>): boolean => { for (let i = 0; i < a.length; i++) if (!close(a[i]!, b[i]!)) return false; return true; };
 
@@ -886,6 +893,13 @@ export class LastPicture {
     this.noted = null;
   }
 
+  private lends(given: ReadonlyArray<{ value: unknown; own?: unknown }>, back: Array<() => void>): void {
+    for (const { own, value } of given) {
+      if (isCopyable(own)) back.push(lend(own, value as Copyable));
+      else if (Array.isArray(own)) own.forEach((v: unknown, i) => { const then = (value as unknown[])[i]; if (isCopyable(v) && isCopyable(then)) back.push(lend(v, then)); });
+    }
+  }
+
   private draw({ scene, air, worn, layers, uniforms, shows, hidden, shift, drawn }: Call, args: RenderArgs): void {
     const [object, camera] = args as [Object3D, PerspectiveCamera], own = camera.layers.mask, changed = worn.filter(([m, material]) => m.material !== material).map(([m, material]) => ({ m, material, now: m.material }));
     const was = scene && some(object, WORLD), before = airOf(air?.fog);
@@ -899,10 +913,12 @@ export class LastPicture {
     camera.layers.mask = layers;
     const values = uniforms.map(({ uniform }) => uniform.value), unshift = shift && shifted(camera, shift);
     const others = shows.map(({ uniform }) => uniform.value), moved: Array<{ uniform: Uniform; own: unknown }> = [];
-    for (const { uniform, value } of shows) uniform.value = this.asSeen(value);
+    const back: Array<() => void> = [];
+    this.aside(() => { this.lends(shows, back); this.lends(uniforms as Kept[], back); });
+    for (const { uniform, value, own } of shows) uniform.value = own ?? this.asSeen(value);
     const blur = !camera.isPerspectiveCamera && worn.some(([, m]) => [m].flat().some((one) => this.blurs.has(one, this.to)));
     if (blur) this.blurring?.(true);
-    for (const { uniform, value, live } of uniforms) uniform.value = live ? live(this.camera, this.eye) : this.asSeen(value);
+    for (const { uniform, value, own, live } of uniforms as Kept[]) uniform.value = live ? live(this.camera, this.eye) : own ?? this.asSeen(value);
     if (blur) this.blurring?.(false);
     if (this.told.size && this.heads) for (const { value } of [...uniforms, ...shows]) if (this.told.has(value as Texture)) this.heads.blur.notice(value as Texture, this.heads.ways(this.eye), this.asSeen(value) as Texture);
     if (blur) for (const [uniform, texture] of this.steady(uniforms, this.eye)) uniform.value = texture;
@@ -914,6 +930,7 @@ export class LastPicture {
     try { if (one) giveNumbers(one, drawn!, this.eye, render); else render(); } finally {
       for (const { uniform, own } of moved.reverse()) uniform.value = own;
       uniforms.forEach(({ uniform }, i) => { uniform.value = values[i]; });
+      if (back.length) this.aside(() => { for (const f of back.reverse()) f(); });
       shows.forEach(({ uniform }, i) => { uniform.value = others[i]; });
       unshift?.();
       for (const o of seen ?? []) o.visible = false;
@@ -1048,7 +1065,8 @@ export class LastPicture {
         for (const uniform of uniforms) {
           const { value } = uniform, made = this.live?.(value);
           const live = made ? (_: PerspectiveCamera, eye: number) => made(eye) : first && isLens(value) ? null : viewIn(value, this.camera, views);
-          kept.push({ uniform, live, ...(made && this.old?.(value) && { old: true }), value: live ? null : isCopyable(value) ? value.clone() : Array.isArray(value) ? value.map((v: unknown) => (isCopyable(v) ? v.clone() : v)) : value });
+          const own = !live && !(first && isLens(value)) && (isCopyable(value) || (Array.isArray(value) && value.some(isCopyable)));
+          kept.push({ uniform, live, ...(own && { own: value }), ...(made && this.old?.(value) && { old: true }), value: live ? null : isCopyable(value) ? value.clone() : Array.isArray(value) ? value.map((v: unknown) => (isCopyable(v) ? v.clone() : v)) : value });
         }
       }
     }));

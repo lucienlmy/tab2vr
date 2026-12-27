@@ -27,6 +27,21 @@ describe('what the page gives its world between two draws of one frame', () => {
       expect(told(second)).toEqual({ size: [800, 600], wet: 1, behind: far });
     }
   });
+  it('with the object of the page itself, for what a thing writes into it just before it is drawn', () => {
+    const { u, passes, draw } = setup();
+    for (let frame = 0; frame < 2; frame++) {
+      passes.begin();
+      u.size.value.set(300, 200); u.wet.value = 0;
+      const first = draw();
+      u.size.value.set(800, 600); u.wet.value = 1;
+      const second = draw();
+      passes.end();
+      const given = [...first, ...second];
+      expect(given.map((g) => g.own)).toEqual([u.size.value, undefined, u.size.value, undefined]);
+      expect(given[0]!.own).toBe(u.size.value);
+      expect(given[0]!.value).not.toBe(u.size.value);
+    }
+  });
   it('nothing is noted while nothing changes between the draws, also if it does from frame to frame', () => {
     const { u, passes, draw } = setup();
     for (let frame = 0; frame < 5; frame++) {
