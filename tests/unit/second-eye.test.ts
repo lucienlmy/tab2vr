@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { BufferAttribute, DynamicDrawUsage, Euler, InstancedInterleavedBuffer, InterleavedBufferAttribute, Matrix4, PerspectiveCamera, Vector3 } from 'three';
-import { alike, copyOf, differing, forget, mirrored, mirrorOf, wideLens } from '../../src/core/second-eye';
+import { alike, copyOf, differing, forget, mirrored, mirrorOf, wideLens, nodesOf } from '../../src/core/second-eye';
 
 const NEAR = 0.1;
 /** An eye of a headset: its lens is uneven, and it is turned outwards. */
@@ -110,4 +110,13 @@ it('a camera behind a mirror is known by its place and its lens, and so is where
   }
   expect(mirrorOf(eyes[0], eyes[0]), 'the eye itself').toBe(null);
   expect(mirrorOf(eye(3, 1, [-1.3, 0.9, 1, -1.2]), eyes[0]), 'a camera on a wall').toBe(null);
+});
+
+it('a group of numbers can be set from its nodes, if it has nothing else in it', () => {
+  const a = {}, b = {}, of = (node?: object) => ({ nodeUniform: { node }, getValue: () => 1 }), updateByType = () => true;
+  expect(nodesOf({ uniforms: [of(a), of(b)], updateByType })).toEqual([a, b]);
+  expect(nodesOf({ uniforms: [of(a), of()], updateByType }), 'one is not from a node').toBeNull();
+  expect(nodesOf({ uniforms: [of(a), { nodeUniform: { node: b } }], updateByType }), 'one tells no value').toBeNull();
+  expect(nodesOf({ uniforms: [of(a)] })).toBeNull();
+  expect(nodesOf({}), 'a picture, or a list').toBeNull();
 });

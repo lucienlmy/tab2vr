@@ -45,10 +45,10 @@ interface Eyed { binding: Binding; uniforms: Uniform[] }
 /** What is known about a thing with one of its materials. */
 interface Known { version: number; before: unknown; after: unknown; same: number; other: number }
 type Item = { bundle: GPURenderBundle } | { args: Args; known: Known | null; looks: Look[] };
-interface Tape { target: object | null; mrt: object | null; items: Item[]; /** they set the shared numbers for the second eye */ leaders: Args[]; led: Set<object>; eyed: Eyed[]; /** what those numbers were for the first eye */ told: Map<object, number[]>; broken: boolean }
+interface Tape { target: object | null; mrt: object | null; items: Item[]; /** they bring the shared numbers up to date for the second eye */ leaders: Args[]; led: Set<object>; /** groups of such numbers, each to be set from them */ common: Binding[]; eyed: Eyed[]; /** what those numbers were for the first eye */ told: Map<object, number[]>; broken: boolean }
 interface Now { tape: Tape; eye: number; /** in a mirror */ there: boolean; context: object | null; open: boolean; lens: (() => void) | null; look: Look[] | null; /** something else was drawn on the way */ busy: boolean; /** passes of three.js's own within this one */ inner: number; /** numbers that hang on the eye, as the second one has them */ seen: Map<object, number[]> }
 
-const blank = (target: object | null, mrt: object | null): Tape => ({ target, mrt, items: [], leaders: [], led: new Set(), eyed: [], told: new Map(), broken: false });
+const blank = (target: object | null, mrt: object | null): Tape => ({ target, mrt, items: [], leaders: [], led: new Set(), common: [], eyed: [], told: new Map(), broken: false });
 const SURE = 2, GIVE_UP = 4; // looks that found the same for both eyes, or not
 const CUSTOM_BLENDING = 5, DYNAMIC_DRAW = 35048;
 
@@ -103,6 +103,17 @@ export function differing(uniforms: readonly Uniform[], a: Uint8Array, b: Uint8A
  */
 export function forget(binding: Pick<Binding, 'buffer' | 'values' | 'uniforms'>): void {
   if (binding.uniforms) (binding.values ?? binding.buffer as Float32Array | null | undefined)?.fill(NaN);
+}
+
+/**
+ * The nodes behind a group of numbers, if it can be set from them alone. Every material may have a group of its own with the same few
+ * numbers of the camera in it: one thing for each number is enough then, not one for each group. Null: three.js has to set it.
+ */
+export function nodesOf(binding: Pick<Binding, 'uniforms' | 'updateByType' | 'values'>): object[] | null {
+  const { uniforms } = binding;
+  if (!uniforms?.length || !binding.updateByType) return null;
+  const nodes = uniforms.map((u) => u.getValue ? u.nodeUniform?.node : undefined);
+  return nodes.every((n) => n !== undefined) ? nodes as object[] : null;
 }
 
 /** Has the thing a function of its own that three.js calls when it draws it? */
@@ -309,11 +320,8 @@ export class SecondEye {
     const { tape } = now, r = this.renderer;
     this.muted = true;
     try { for (const args of tape.leaders) r.renderObject(...args); } finally { this.muted = false; }
-    for (const { binding, uniforms } of tape.eyed) {
-      if (!uniforms.reduce((is, u) => binding.updateByType!(u) || is, false)) continue;
-      this.backend.updateBinding(binding);
-      binding.clearUpdateRanges?.();
-    }
+    for (const b of tape.common) this.set(b, b.uniforms!);
+    for (const { binding, uniforms } of tape.eyed) this.set(binding, uniforms);
     for (const item of tape.items) {
       if ('bundle' in item) { this.execute(now, item.bundle); continue; }
       const { args, known, looks } = item, mine: Look[] = [];
@@ -325,6 +333,15 @@ export class SecondEye {
         && looks.every((a, i) => { const b = mine[i]!; return a.pipeline === b.pipeline && list(a.groups, b.groups) && this.agree(a, b); });
       if (same) known.same++; else { known.same = 0; known.other++; }
     }
+  }
+
+  /** Numbers of nodes that are up to date by now. */
+  private set(binding: Binding, uniforms: readonly Uniform[]): void {
+    let is = false;
+    for (const u of uniforms) is = binding.updateByType!(u) || is;
+    if (!is) return;
+    this.backend.updateBinding(binding);
+    binding.clearUpdateRanges?.();
   }
 
   /** Null: it is always drawn for each eye. */
@@ -445,7 +462,12 @@ export class SecondEye {
         const { led, leaders } = tape, args = self.leader;
         if (!args || !now.open) return;
         let leads = false;
-        for (const b of self.sharedBy(drawn)) if (!led.has(b)) { led.add(b); leads = true; }
+        for (const b of self.sharedBy(drawn)) if (!led.has(b)) {
+          led.add(b);
+          const nodes = nodesOf(b);
+          if (nodes) tape.common.push(b); else leads = true;
+          for (const n of nodes ?? []) if (!led.has(n)) { led.add(n); leads = true; }
+        }
         for (const e of eyed) for (const u of e.uniforms) if (!led.has(u.nodeUniform!.node!)) { led.add(u.nodeUniform!.node!); leads = true; }
         tape.eyed.push(...eyed);
         if (leads && leaders.at(-1) !== args) leaders.push(args);
