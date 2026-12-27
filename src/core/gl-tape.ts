@@ -5,6 +5,7 @@
 import type { Matrix4, Vector3 } from 'three';
 import { Between, firstWay, inverse, times, Way, waysFor } from './eye-numbers-of';
 import { wideLens } from './second-eye';
+import { keepSeen, sidesOf, type Sides } from './seen-by-one';
 import type { Object3D, PerspectiveCamera, WebGLRenderer } from './three';
 
 type Gl = WebGL2RenderingContext;
@@ -19,6 +20,8 @@ interface Deed { /** the thing that has worked something out itself before this 
 interface Tape { /** the buffers that the smoothed picture goes to from the one where the world began, in order: each eye may have its own */ outs: object[]; ops: number[]; at: number[]; args: unknown[]; bad: string; deeds: Deed[] | null; view: number[]; lens: number[]; home: Map<number, unknown[]>; draws: number; /** those of them that the second eye has, too */ mine: number; progs: Prog[]; unit: number; /** something that has not been compared yet */ fresh: boolean; /** pictures of the first eye's own that it shows */ halves: Set<object> }
 interface Leaf { addr?: object; id?: unknown; type?: number; seq?: Leaf[]; cache?: ArrayLike<number> }
 interface EyeView { matrixWorld: Matrix4; projectionMatrix: Matrix4 }
+/** `wide`: a lens that sees what either eye does. `own`: that of the first eye. What is seen by each of the two. */
+export interface Both { wide: Matrix4; own: Matrix4; first: Sides; second: Sides }
 interface Pose { view: number[]; lens: number[] }
 
 const FB = 0x8d40, READ_FB = 0x8ca8, DRAW_FB = 0x8ca9, SCISSOR_TEST = 0xc11, DEPTH_TEST = 0xb71, STENCIL_TEST = 0xb90, BLEND = 0xbe2, NEARER = [0x201, 0x203, 0x204, 0x206], UNIFORM_BUFFER = 0x8a11, FEEDBACK_BUFFER = 0x8c8e, ELEMENTS = 0x8893, TEXTURE0 = 0x84c0;
@@ -118,20 +121,20 @@ export class GlTape {
   /** Another world, or the headset's lenses have changed. */
   reset(): void { this.first = null; this.sure = this.left = 0; for (const p of this.progs.values()) { p.ready = 0; for (const u of p.all) { u.ways = -1; u.split = u.given = false; } } this.mates.clear(); this.mirrored = this.presents = false; }
 
-  /** three.js draws the world for the first eye with `draw`. `wide`: a lens that sees what either eye does, as one for this camera. */
-  record(scene: Object3D, camera: PerspectiveCamera, wide: (() => Matrix4 | null) | null, draw: () => void, gifts: readonly Told[] = []): void {
+  /** three.js draws the world for the first eye with `draw`. `eyes`: what the two see. */
+  record(scene: Object3D, camera: PerspectiveCamera, eyes: (() => Both | null) | null, draw: () => void, gifts: readonly Told[] = []): void {
     this.first = null;
     this.gifts = gifts.map((of) => ({ of, first: Array.from(elementsOf(of)), second: [] }));
     if (this.tape || this.rest-- > 0) return draw();
-    const lens = wide?.();
-    if (!lens) return draw();
-    this.wide = Array.from(lens.elements);
+    const both = eyes?.();
+    if (!both) return draw();
+    this.both = both;
     this.stamp++; this.after = false; this.changed.length = this.touched.length = 0;
     const learn = this.sure < SURE || this.left-- <= 0;
     if (this.batches === 1 || this.hooks === 1) this.findHooks(scene);
-    this.batchEye = { camera, lens: lens.clone(), world: null, inverse: null, at: null };
+    this.batchEye = { camera, lens: both.wide, world: null, inverse: null, at: null };
     let tape: Tape | null;
-    try { tape = this.write(camera, lens, learn, draw); } finally { if (!learn) this.batchEye = null; }
+    try { tape = this.write(scene, camera, both.own, learn, draw); } finally { if (!learn) this.batchEye = null; }
     this.after = true;
     if (tape) this.first = { tape, scene, camera };
   }
@@ -148,7 +151,7 @@ export class GlTape {
     if (this.batches === 1) { this.stats.given++; return draw(); } // each eye has still found its own things for them
     if (!camera.parent && camera.matrixWorldAutoUpdate !== false) camera.updateMatrixWorld();
     const pose = poseOf(camera), turn = new Between(tape.view, tape.lens, pose.view, pose.lens);
-    if (tape.deeds) { this.batchEye = batchEye; return this.compare(tape, turn, camera, draw); }
+    if (tape.deeds) { this.batchEye = batchEye; return this.compare(tape, turn, scene, camera, draw); }
     if (tape.fresh) { this.left = 0; this.stats.given++; return draw(); } // something new has come into view: next time
     const here = this.switches.get(DRAW_TO)?.args[1] as object | null | undefined, outs = (here && this.outs.get(here)) || [];
     for (const t of tape.halves) if (!this.mates.has(t)) { this.left = 0; this.stats.given++; return draw(); }
@@ -160,12 +163,13 @@ export class GlTape {
 
   // ---- writing
 
-  private write(camera: PerspectiveCamera, wide: Matrix4, learn: boolean, draw: () => void): Tape | null {
+  private write(scene: Object3D, camera: PerspectiveCamera, looks: Matrix4, learn: boolean, draw: () => void): Tape | null {
     const { info } = this.renderer, tape: Tape = { outs: [], ops: [], at: [], args: [], bad: '', deeds: learn ? [] : null, view: [], lens: [], home: new Map(), draws: 0, mine: 0, progs: [], unit: 0, fresh: false, halves: new Set() };
     for (const [key, s] of this.switches) if (isPlace(key)) tape.home.set(key, [s.op, ...s.args]);
-    // By the lens three.js finds out what is in view, and what is behind what. With its first program it is to be the eye's own again.
+    // By the lens three.js finds out what is in view, and what is behind what: for both eyes it is the first one's own. Even a little further
+    // back things would change places: two floors of one height, and the other one is seen. With its first program it is the eye's own again.
     this.lens = { camera, own: camera.projectionMatrix.clone() };
-    camera.projectionMatrix.copy(wide);
+    camera.projectionMatrix.copy(looks);
     (this.renderer.state as unknown as { useProgram(p: null): void }).useProgram(null);
     this.pose = null;
     this.atStart = () => { this.lensBack(); this.pose = poseOf(camera); };
@@ -174,8 +178,12 @@ export class GlTape {
     info.autoReset = false;
     tape.unit = this.unit;
     this.sent.clear();
+    // What stands still needs no update, and three.js does it again: but where a thing is has to be known here already.
+    const old = scene as unknown as { matrixWorldAutoUpdate?: boolean; autoUpdate?: boolean };
+    if (old.matrixWorldAutoUpdate ?? old.autoUpdate) scene.updateMatrixWorld();
+    const { both } = this, back = both && keepSeen(scene, both.first, both.second);
     this.tape = tape;
-    try { draw(); } finally { info.autoReset = autoReset; this.tape = null; this.atStart = null; this.lensBack(); }
+    try { draw(); } finally { back?.(); info.autoReset = autoReset; this.tape = null; this.atStart = null; this.lensBack(); }
     const pose = this.pose as Pose | null;
     if (!pose) return null; // nothing was drawn
     Object.assign(tape, pose);
@@ -454,14 +462,14 @@ export class GlTape {
 
   // ---- comparing
 
-  private compare(a: Tape, turn: Between, camera: PerspectiveCamera, draw: () => void): void {
+  private compare(a: Tape, turn: Between, scene: Object3D, camera: PerspectiveCamera, draw: () => void): void {
     // The same things in the same order as for the first eye: by the lens and the place that were taken there.
-    const wide = camera.projectionMatrix.clone(), out = new Array<number>(16).fill(0);
-    times(out, this.wide, inverse(turn.view));
-    wide.fromArray(out);
+    const looks = camera.projectionMatrix.clone(), out = new Array<number>(16).fill(0);
+    times(out, this.both!.own.elements, inverse(turn.view));
+    looks.fromArray(out);
     this.stamp++; this.after = false; this.changed.length = this.touched.length = 0;
     let b: Tape | null;
-    try { b = this.write(camera, wide, true, draw); } finally { this.batchEye = null; }
+    try { b = this.write(scene, camera, looks, true, draw); } finally { this.batchEye = null; }
     this.stats.compared++;
     if (!b || b.bad) return this.giveUp(b?.bad ?? 'nothing for the second eye');
     if (!same3(b.view, turn.viewB) || !same3(b.lens, turn.lensB)) return this.giveUp('the camera moves on the way');
@@ -539,8 +547,7 @@ export class GlTape {
   /** by the buffer that an eye is drawn to: those that its picture is copied to */
   private readonly sent = new Set<unknown>(); // pictures that the page has sent to the card in this tape
   private readonly outs = new WeakMap<object, readonly object[]>();
-  /** the lens by which the first eye's things were found */
-  private wide: number[] = [];
+  private both: Both | null = null;
 
   // ---- playing
 
@@ -644,12 +651,13 @@ export class GlTape {
 function poseOf(camera: PerspectiveCamera): Pose { return { view: Array.from(camera.matrixWorldInverse.elements), lens: Array.from(camera.projectionMatrix.elements) }; }
 function same3(a: ArrayLike<number>, b: ArrayLike<number>): boolean { for (let i = 0; i < 16; i++) if (Math.abs(a[i]! - b[i]!) > 1e-6 * (1 + Math.abs(b[i]!))) return false; return true; }
 
-/** A lens for the camera of the first eye that has in it what either of them sees. */
-export function forBoth(camera: PerspectiveCamera, eyes: readonly EyeView[]): Matrix4 | null {
+/** What the two eyes see, when the camera is that of the first one. */
+export function forBoth(camera: PerspectiveCamera, eyes: readonly EyeView[]): Both | null {
   const [a, b] = eyes;
   if (!a || !b || eyes.length !== 2) return null;
   if (!camera.parent && camera.matrixWorldAutoUpdate !== false) camera.updateMatrixWorld();
   const home = { matrixWorld: camera.matrixWorld, projectionMatrix: camera.projectionMatrix };
   const other = { matrixWorld: a.matrixWorld.clone().invert().premultiply(camera.matrixWorld).multiply(b.matrixWorld), projectionMatrix: b.projectionMatrix };
-  return wideLens(camera.projectionMatrix.clone(), [home, other] as never, 0, camera.near);
+  const sides = ({ matrixWorld, projectionMatrix }: EyeView): Sides => sidesOf(matrixWorld.clone().invert().premultiply(projectionMatrix));
+  return { wide: wideLens(camera.projectionMatrix.clone(), [home, other] as never, 0, camera.near), own: camera.projectionMatrix.clone(), first: sides(home), second: sides(other) };
 }

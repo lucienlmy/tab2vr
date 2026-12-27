@@ -1,4 +1,4 @@
-import { Matrix4, Object3D, PerspectiveCamera, Scene, type WebGLRenderer } from 'three';
+import { BoxGeometry, Frustum, Matrix4, Mesh, MeshBasicMaterial, Object3D, PerspectiveCamera, Scene, Sphere, Vector3, type WebGLRenderer } from 'three';
 import { describe, expect, it } from 'vitest';
 import { forBoth, GlTape } from '../../src/core/gl-tape';
 
@@ -42,7 +42,7 @@ class Card {
 }
 
 /** As three.js draws: it sends the numbers that hang on the camera, and leaves out what the card has already. `odd`: a number that each eye has its own of. */
-function world({ own = -1, things = 3, odd = () => 0, smooth = false, batch = false, live = false, wood, mirror, spot, forest, seen }: { /** where a point of the water is in that picture */ spot?: { value: Matrix4 }; /** what a mirror in the world shows the eye */ mirror?: (eye: number) => object; forest?: Object3D; seen?: { value: number }; /** a program that three.js knows nothing of, with so many numbers, draws last */ own?: number; wood?: (draw: number) => number; live?: boolean; batch?: boolean;  things?: number; odd?: (draw: number) => number; smooth?: boolean } = {}) {
+function world({ own = -1, things = 3, odd = () => 0, smooth = false, batch = false, live = false, wood, mirror, spot, forest, seen, looks, lenses }: { /** three.js looks what is in the picture */ looks?: (camera: PerspectiveCamera) => void; lenses?: Matrix4[]; /** where a point of the water is in that picture */ spot?: { value: Matrix4 }; /** what a mirror in the world shows the eye */ mirror?: (eye: number) => object; forest?: Object3D; seen?: { value: number }; /** a program that three.js knows nothing of, with so many numbers, draws last */ own?: number; wood?: (draw: number) => number; live?: boolean; batch?: boolean;  things?: number; odd?: (draw: number) => number; smooth?: boolean } = {}) {
   const gl = new Card(), names = ['modelViewMatrix', 'projectionMatrix', 'cameraPosition', 'glow'], locs = names.map(() => ({}));
   const program = { numbers: new Map<object, number[]>(), names: new Map(locs.map((l, i) => [l, names[i]!])) };
   const call = (n: string, ...a: unknown[]): unknown => (gl[n] as (...a: unknown[]) => unknown)(...a);
@@ -70,6 +70,7 @@ function world({ own = -1, things = 3, odd = () => 0, smooth = false, batch = fa
   if (forest) scene.add(forest);
   const draw = (): void => {
     turns++;
+    looks?.(camera);
     if (first) {
       call('bindFramebuffer', FB, map); renderer.state.useProgram(shade);
       renderer.info.render.calls++; call('drawElements', 4, 3, 5123, 0);
@@ -99,7 +100,7 @@ function world({ own = -1, things = 3, odd = () => 0, smooth = false, batch = fa
     }
   };
   const tape = new GlTape(renderer as unknown as WebGLRenderer, (t) => done.push(t));
-  const eyes = [-0.03, 0.03].map((x) => ({ matrixWorld: new Matrix4().makeTranslation(x, 0, 0), projectionMatrix: new PerspectiveCamera(80, 1 + x, 0.1, 100).projectionMatrix.clone() }));
+  const eyes = [-0.03, 0.03].map((x) => ({ matrixWorld: new Matrix4().makeTranslation(x, 0, 0), projectionMatrix: lenses?.[+(x > 0)] ?? new PerspectiveCamera(80, 1 + x, 0.1, 100).projectionMatrix.clone() }));
   /** One picture for the headset. What the card has drawn for the second eye, and how often three.js was asked. */
   const frame = (t: number, change?: (i: number) => void, second = 1, parted = 0): { second: Drawn[]; turns: number } => {
     const before = turns;
@@ -303,6 +304,30 @@ describe('the second eye on WebGL', () => {
     for (let t = 0; t < 30; t++) w.frame(t);
     expect(w.tape.stats.played).toBe(0);
     expect(w.tape.stats.why).toMatch(/has more for one eye/);
+  });
+
+  it('a row of houses that only the second eye shows, by a ball that is an old one, is in what is said again', () => {
+    const row = new Mesh(new BoxGeometry(), new MeshBasicMaterial()), shown: boolean[] = [];
+    row.geometry.boundingSphere = new Sphere(new Vector3(-20, 0, 40), 42.5);
+    const wide = (l: number, r: number): Matrix4 => new Matrix4().makePerspective(l * 0.1, r * 0.1, 0.1, -0.14, 0.1, 100), lenses = [wide(-1.38, 0.84), wide(-0.84, 1.38)];
+    const looks = (c: PerspectiveCamera): void => { shown.push(!row.frustumCulled || new Frustum().setFromProjectionMatrix(new Matrix4().multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse)).intersectsObject(row)); };
+    const w = world({ forest: row, looks, lenses });
+    for (let t = 0; t < 6; t++) w.frame(0);
+    expect(shown.every(Boolean)).toBe(true);
+    shown.length = 0; w.truth();
+    expect(shown).toEqual([true]);
+    expect(row.frustumCulled).toBe(true);
+  });
+
+  it('three.js puts things in the order that the first eye has by itself: also a floor whose middle is just behind it', () => {
+    const orders = [false, true].map((alone) => {
+      const order: boolean[] = [];
+      const depth = (c: PerspectiveCamera, z: number): number => new Vector3(0, -1, z).applyMatrix4(new Matrix4().multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse)).z;
+      const w = world({ looks: (c) => { order.push(depth(c, 0.02) > depth(c, -5)); } });
+      for (let t = 0; t < 6; t++) { if (alone) w.truth(); else w.frame(0); }
+      return order;
+    });
+    expect(new Set(orders[0])).toEqual(new Set(orders[1]));
   });
 
   it('three.js finds the card as it believes it to be', () => {
