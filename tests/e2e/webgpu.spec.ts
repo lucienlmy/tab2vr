@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { sameSharpness, aimAt, button, enterVr, expectReadyMenu, eyes, frames, noteShaders, pull, putCardsAway, xrFrames, headsetLenses } from './helpers';
+import { sameSharpness, aimAt, button, enterVr, expectReadyMenu, eyes, frames, noteShaders, pull, putCardsAway, xrFrames, zeroSettled, headsetLenses } from './helpers';
 
 // WebGPU on the processor: works on any machine, slowly.
 test.use({ launchOptions: { args: ['--enable-unsafe-webgpu', '--enable-features=Vulkan', '--use-webgpu-adapter=swiftshader', '--use-vulkan=swiftshader', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] } });
@@ -477,6 +477,7 @@ for (const [how, query] of [['', ''], [', with a reversed depth buffer and the l
   await page.evaluate(() => { (window.__tab2vr as { profile: unknown }).profile = { id: 'test', match: [], eyePipeline: true }; });
   await enterVr(page);
   await keepSize(page);
+  await zeroSettled(page);
   // However slow the computer is: frames, not time.
   const settled = async () => { const from = await xrFrames(page); await expect.poll(() => xrFrames(page), { timeout: 20_000 }).toBeGreaterThan(from + 10); };
   await page.evaluate(() => { window.__xrDevice.quaternion.set(-0.17, 0, 0.09, 0.98); });
@@ -1367,9 +1368,11 @@ test('steps: a drop on the glass, in the middle of the page\'s pixels, is straig
     const page = await context.newPage(), errors = await open(page, `mode=steps${drop}`);
     await headsetLenses(page);
     await enterVr(page);
+    await zeroSettled(page);
     const before = await xrFrames(page);
     await expect.poll(() => xrFrames(page), { timeout: 20_000 }).toBeGreaterThan(before + 3);
     if (drop) await expect.poll(async () => (await eyes(page, 'cyan')).left.x, { timeout: 20_000 }).toBeCloseTo(0.5 + 0.2424 / 2, 1);
+    await expect.poll(async () => (await eyes(page, 'red')).left.count, { timeout: 20_000 }).toBeGreaterThan(50); // on a slow computer the first frames have no box yet
     seen.push(await eyes(page, 'red'));
     if (!drop) continue;
     const { left, right } = await eyes(page, 'cyan');

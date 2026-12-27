@@ -21,6 +21,11 @@ export async function enterVr(page: Page): Promise<void> {
   await expect.poll(() => xrFrames(page)).toBeGreaterThan(10);
 }
 
+/** What is straight ahead is asked for a second time, once the headset's word can be trusted: a head turned before that is straight ahead then. */
+export async function zeroSettled(page: Page): Promise<void> {
+  await expect.poll(() => page.evaluate(() => { const t = window.__tab2vr as unknown as { firstPose: object | null; recenterPending: boolean }; return !t.firstPose && !t.recenterPending; }), { timeout: 20_000 }).toBe(true);
+}
+
 export interface Blob { count: number; x: number; y: number }
 
 /** The pictures of the controllers have letters and icons in all colours. They are tested in buttons.spec.ts, everywhere else they are in the way. */
