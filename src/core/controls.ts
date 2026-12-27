@@ -413,6 +413,63 @@ export class WheelWatch {
   }
 }
 
+const PACE = [500, 1500, 2500]; // ms after the start: how fast it is there, over half a second each
+const COASTS = 1200; // ms after the last push
+
+/** What rolls, slides or floats gets faster for seconds, and goes on when nobody asks it to any more. Who walks is at his pace after a few steps and
+ *  stands when the stick is let go. It has to have stood before: what is carried along all the time says nothing by going on. */
+export class RollWatch {
+  rolls = false;
+  private votes = 0;
+  private last: { pos: Vec; at: number } | null = null;
+  private still = 0;
+  private stood = false;
+  private start: { at: number; marks: { pos: Vec; at: number }[] } | null = null;
+  private push: { pos: Vec; at: number }[] = [];
+  private coast: { at: number; speed: number; from: { pos: Vec; at: number } | null } | null = null;
+
+  /** `ahead`: the stick is forward or the gas is pressed. `asks`: anything at all asks it to move. */
+  poll(ahead: boolean, asks: boolean, pos: Vec, now: number): void {
+    const { last } = this, here = { pos, at: now };
+    this.last = here;
+    if (this.rolls || !last) return;
+    const speed = (a: { pos: Vec; at: number }, b: { pos: Vec; at: number }): number => distance(a.pos, b.pos) / Math.max(1, b.at - a.at);
+    this.still = !asks && speed(last, here) <= 0.0005 ? this.still + now - last.at : 0;
+    if (this.still > REST) this.stood = true;
+    if (ahead) {
+      if (!this.push.length && this.stood && !this.coast) this.start = { at: now, marks: [] };
+      this.push = [...this.push.filter((p) => now - p.at <= 300), here];
+      this.coast = null;
+      this.starts(here, speed);
+      return;
+    }
+    if (this.push.length > 1 && !asks && this.stood) this.coast = { at: now, speed: speed(this.push[0]!, this.push.at(-1)!), from: null };
+    this.push = [];
+    this.start = null;
+    if (asks) { this.coast = null; return; }
+    const { coast } = this;
+    if (!coast || now - coast.at < COASTS) return;
+    if (!coast.from) { coast.from = here; return; }
+    if (now - coast.from.at < 300) return;
+    if (coast.speed > 0.002 && speed(coast.from, here) > coast.speed * 0.4) this.vote();
+    this.coast = null;
+  }
+
+  private starts(here: { pos: Vec; at: number }, speed: (a: { pos: Vec; at: number }, b: { pos: Vec; at: number }) => number): void {
+    const { start } = this;
+    if (!start) return;
+    const { marks } = start, next = PACE[marks.length >> 1]! + (marks.length % 2 ? 500 : 0);
+    if (here.at - start.at < next) return;
+    marks.push(here);
+    if (marks.length < PACE.length * 2) return;
+    const [a, b, c] = [0, 2, 4].map((i) => speed(marks[i]!, marks[i + 1]!)) as [number, number, number];
+    this.start = null;
+    if (a > 0.0005 && b > a * 1.4 && c > b * 1.15) this.vote();
+  }
+
+  private vote(): void { this.rolls = ++this.votes >= 2; }
+}
+
 /** From a stand and with the stick only to the side it goes straight to that side, and the view does not turn; then the same the other way.
  *  A car needs gas for that, and even then it goes ahead: whoever does this is on foot, also where the page's texts never say so. */
 export class SidleWatch {
@@ -566,6 +623,7 @@ export class ControlChoice {
   private readonly gain: TurnWatch;
   private readonly wheels = new WheelWatch();
   private readonly side = new SidleWatch();
+  private readonly roll = new RollWatch();
   private readonly flight = new FlightWatch();
   private readonly nose = new NoseWatch();
   private readonly noWalk = new DeafWatch(1500);
@@ -668,7 +726,7 @@ export class ControlChoice {
   /** The left stick turns wheels. */
   get wheel(): boolean { return !this.flies && (this.wheels.wheel || this.toldWheel) && (this.channel === 'keys' || (this.channel === 'mouse' && this.person === 'third')); }
   /** Which ways of the left stick may be pressed for a part of the time: half of its way is half of a turn. */
-  get smooth(): Smooth { return this.flies && this.keysFly ? 'both' : this.wheel ? 'sides' : 'none'; }
+  get smooth(): Smooth { return this.flies && this.keysFly ? 'both' : this.wheel || (this.roll.rolls && this.channel === 'keys' && !this.side.sidles) ? 'sides' : 'none'; }
   get keys(): KeyMap { return layoutOf(this.channel, { menu: this.menu, arrows: this.arrows, wheel: this.wheel, flies: this.flies, clicks: this.cares && !this.menu && !this.locked && !this.deafMouse && this.tries < TRIES, cursor: this.channel === 'keys' && this.cursor.steers, points: this.points && !this.cued, words: this.known, ...(this.settled && { late: this.words }), strolls: this.strolls, sidles: this.side.sidles }); }
 
   /** Does this key use what stands before the player, a door or a car? */
@@ -752,7 +810,7 @@ export class ControlChoice {
     const dt = Math.min(100, f.now - this.last);
     this.last = f.now;
     this.began ??= f.now;
-    const state = () => [this.channel, this.person, this.arrows, this.menu, this.wheel, this.flies, this.rolls, this.keysFly, this.locked, this.cares, this.deafMouse, this.tries < TRIES, this.cursor.steers, this.points, this.strolls, this.side.sidles].join(), before = state(), news = this.news;
+    const state = () => [this.channel, this.person, this.arrows, this.menu, this.wheel, this.flies, this.rolls, this.keysFly, this.locked, this.cares, this.deafMouse, this.tries < TRIES, this.cursor.steers, this.points, this.strolls, this.side.sidles, this.smooth].join(), before = state(), news = this.news;
     this.news = false;
     this.menu = f.menu;
     this.locked = f.locked;
@@ -780,6 +838,7 @@ export class ControlChoice {
     const drives = this.channel === 'keys' || (f.locked && this.person === 'third' && f.now - this.lookedAt > STILL);
     if (this.channel !== 'gamepad' && !f.menu && !this.flies && !this.points) this.wheels.poll(drives ? f.side : 0, f.pos, f.yaw, f.now);
     if (this.channel === 'keys' && !f.menu && !this.flies && !this.points) this.side.poll(f.side, !f.fires && !f.drives && Math.abs(f.ahead) < 0.3, f.pos, f.dir, f.now);
+    if (this.channel === 'keys' && !f.menu && !this.flies && !this.points) this.roll.poll(f.ahead > 0.6 || f.drives, f.walks || f.drives || f.fires, f.pos, f.now);
     const plays = !f.menu && (this.channel === 'keys' || (this.channel === 'mouse' && f.locked));
     if (this.noWalk.poll(plays && !this.flies && f.forward, f.pos, dt)) this.arrows = !this.arrows;
     const changed = news || before !== state();

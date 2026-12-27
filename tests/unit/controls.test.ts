@@ -207,6 +207,19 @@ describe('what a page is played with', () => {
     go(75, -1, 0.004);
     expect(c.wheel).toBe(true);
   });
+  it('what gets faster for seconds and goes on without gas is steered by halves, also when the view never turns; who walks is not', () => {
+    const goes = (pace: (v: number, gas: boolean) => number) => {
+      const { c, run } = game();
+      let v = 0, z = 0;
+      const step = (gas: boolean) => () => { v = pace(v, gas); return { pos: [0, 1.6, (z -= v)] as [number, number, number] }; };
+      run(100);
+      for (let k = 0; k < 2; k++) { run(350, { walks: true, forward: true, ahead: 1 }, step(true)); run(200, { walks: false, forward: false, ahead: 0 }, step(false)); }
+      return c;
+    };
+    const car = goes((v, gas) => (gas ? v + 0.002 : v * 0.998)), feet = goes((v, gas) => v + ((gas ? 0.08 : 0) - v) * 0.15);
+    expect([car.smooth, feet.smooth]).toEqual(['sides', 'none']);
+    expect(car.wheel, 'the buttons stay where they are').toBe(false);
+  });
   it('a click in a menu, the gas in play', () => {
     expect(layoutOf('keys', { menu: true })['right-trigger']).toBe('Button0');
     expect(layoutOf('keys', { arrows: true })['right-trigger']).toBe('Button0+ArrowUp');
