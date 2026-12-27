@@ -310,7 +310,7 @@ test('a stripe that a page lays over the picture of the chosen card, under its n
     const r = await route.fetch();
     await route.fulfill({ response: r, body: await r.text() + `<style>.card{position:fixed;left:240px;top:240px;width:200px;height:200px;border:0;padding:0;background:rgb(20,40,60)}.card img{position:absolute;inset:0;width:100%;height:100%}
       .card::after{content:'';position:absolute;inset:0;background:linear-gradient(0deg,rgb(255,112,40) 0 22%,transparent 22%)}.card::before{content:'';position:absolute;z-index:3;left:0;top:0;width:40px;height:40px;background:rgb(0,200,90);clip-path:polygon(0 0,100% 0,0 100%)}
-      .card strong{position:absolute;z-index:2;left:60px;bottom:12px}</style><button class="card"><img src="data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200"><rect width="200" height="200" fill="#1040c0"/></svg>')}"><strong>Runner</strong></button>` });
+      .card strong{position:absolute;z-index:2;left:60px;bottom:12px}</style><div style="position:fixed;inset:0;z-index:1000;background:#000c"><button class="card"><img src="data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200"><rect width="200" height="200" fill="#1040c0"/></svg>')}"><strong>Runner</strong></button><h1 style="position:fixed;left:560px;top:200px;color:#fff">Choose a runner</h1>${['Start', 'Back', 'Settings'].map((t, i) => `<button style="position:fixed;left:560px;top:${300 + i * 80}px;width:300px;height:60px">${t}</button>`).join('')}</div>` });
   });
   await page.addInitScript({ path: 'dist/test/emulator.js' });
   await page.addInitScript({ path: 'dist/tab2vr.user.js' });
