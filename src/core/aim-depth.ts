@@ -7,6 +7,7 @@ import type { V3 } from './orbit';
 const SIDE = 384; // pixels
 const EVERY = 3; // frames
 const FAR = 250, LIMIT = 150; // scene units
+const LOST = 1000; // ms
 const QUICK = 0.05, SLOW = 0.5; // seconds
 const COMPLETION = 0x91b1; // of KHR_parallel_shader_compile
 const SHADER = `#version 300 es
@@ -96,6 +97,7 @@ export class AimDepth {
   private waits: { sync: WebGLSync; from: number; about: number | null } | null = null;
   /** Has the picture shown it, or do we only know where it should be? */
   found = false;
+  private foundAt = -Infinity;
   private at = 0;
   private raw: number | null = null;
   private failed = false;
@@ -103,8 +105,11 @@ export class AimDepth {
   private readonly program: WebGLProgram | null = null;
   private made = false;
 
-  /** `frame`: two of them should not look at the same frame. */
-  constructor(private readonly renderer: WebGLRenderer, private frame = 0) {
+  /**
+   * `frame`: two of them should not look at the same frame. `strict`: a picture that does not show the place says nothing about it. Far to the
+   * side only one eye sees it, and the other one's "nothing there" would count as very far away.
+   */
+  constructor(private readonly renderer: WebGLRenderer, private frame = 0, private readonly strict = false) {
     this.gl = renderer.getContext() as WebGL2RenderingContext;
     // Long before it is needed: the driver takes its time for a shader, and whoever asks for it at once stands still for so long.
     try { this.program = this.compile(); } catch { this.failed = true; }
@@ -129,9 +134,11 @@ export class AimDepth {
       this.waits = null;
       const s = (bytes[0]! + bytes[1]! / 255 + bytes[2]! / 65025) / 255 / 0.999;
       this.found = bytes[3]! > 200;
+      if (this.found) this.foundAt = now;
       if (!this.found && waits.about !== null) this.raw = Math.min(LIMIT, waits.about);
-      else if (bytes[3]) this.raw = s > 0.0001 ? Math.min(LIMIT, waits.from / s) : LIMIT;
+      else if (this.found || (bytes[3] && !this.strict)) this.raw = s > 0.0001 ? Math.min(LIMIT, waits.from / s) : LIMIT;
     }
+    if (this.strict && now - this.foundAt > LOST) this.raw = this.distance = this.calm = null;
     if (this.raw === null) return;
     const near = (d: number | null, time: number) => (d === null ? this.raw! : 1 / (1 / d + (1 / this.raw! - 1 / d) * (1 - Math.exp(-dt / time)))); // the eyes turn by 1 / distance
     this.distance = near(this.distance, QUICK);

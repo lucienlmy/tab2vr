@@ -2163,7 +2163,7 @@ export class Tab2VR {
     const { rig, aimRay, active: view } = this;
     if (!this.handPast || !rig || !aimRay || !view?.camera) return draw();
     const e = rig.pointing(aimRay, view.camera.matrixWorld.clone()).elements as number[], long = Math.hypot(e[8]!, e[9]!, e[10]!) || 1;
-    (this.handDepth ??= new AimDepth(view.renderer, 1)).watch(into, camera, [e[12]!, e[13]!, e[14]!], [-e[8]! / long, -e[9]! / long, -e[10]! / long], this.handPast, draw);
+    (this.handDepth ??= new AimDepth(view.renderer, 1, true)).watch(into, camera, [e[12]!, e[13]!, e[14]!], [-e[8]! / long, -e[9]! / long, -e[10]! / long], this.handPast, draw);
   }
 
   private traceAim(v: View, pad: Gamepad | undefined, frame: XRFrame): void {
