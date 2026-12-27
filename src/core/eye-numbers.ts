@@ -491,6 +491,13 @@ export class EyeNumbers {
     for (const k in uniforms) { const value = uniforms[k]?.value; if ((isPair(value) || isPlace(value)) && !this.notes.has(value)) this.spots.look(value); }
   }
 
+  /** `liveOf` in the middle of a draw. */
+  drawnOf(t: unknown): ((i: number) => Matrix4 | Vector3) | null {
+    const made = typeof t === 'object' && t ? this.madeOf(t) : null;
+    if (!made) return this.liveOf(t);
+    return (i) => { const v = (t as Matrix4).clone(); write(v, this.valueFor(made, i)); return v; };
+  }
+
   /** The page works out by hand where a point of its picture looks to, and only knows lenses that look straight ahead: it has nothing that says how far theirs is off. */
   get evenOnly(): boolean {
     const { sights } = this;

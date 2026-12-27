@@ -4,6 +4,7 @@
 import { BufferLocks, type Locks } from './buffer-locks';
 import { ownDepth, turnDepth, type OwnDepth } from './reversed-depth';
 import type { Matrix4, Texture, Vector2, Vector3, Vector4 } from 'three';
+import { type Drawn, giveNumbers, noteNumbers, shared } from './draw-numbers';
 import type { HeadBlur, Ways } from './head-blur';
 import { type Mirror, Mirrors, switchesIn } from './mirror';
 import { MirrorShift } from './mirror-shift';
@@ -63,6 +64,8 @@ interface Call {
   /** One of the worlds that the picture is made of, with a camera of its own. */
   side: boolean;
   uniforms: Kept[];
+  /** One shader for the whole world, with other numbers for each thing in it. */
+  drawn: Drawn | null;
   /** Things in front of the player's camera that show a picture of the page's: a wet window with what is behind it. Which picture that was. */
   shows: Array<{ uniform: Uniform; value: unknown; /** where a point of the water is in that picture */ places?: ReturnType<Mirror['numbersOf']>; pass?: boolean }>;
   /** By how much of a pixel the page has moved its picture, another way in each frame: it finds smooth edges like that. In numbers of its projection. */
@@ -401,6 +404,8 @@ export class LastPicture {
   old: ((value: unknown) => boolean) | null = null;
   /** Is this about the first eye's view and something else, so that the other eye can't have its own? */
   mixed: ((value: unknown) => boolean) | null = null;
+  /** What this would be for an eye, asked while the first one's numbers are in it. */
+  made: ((value: unknown) => ((eye: number) => unknown) | null) | null = null;
   /** Such a step comes next, or another one. */
   blurring: ((on: boolean) => void) | null = null;
   /** How the page has left the buffers that are drawn to again. */
@@ -536,7 +541,8 @@ export class LastPicture {
     for (const { places } of call.shows) for (const { uniform, first } of places ?? []) { const to = first(); if (to) { own.push([uniform, uniform.value]); uniform.value = to; } }
     this.swapped = own.length;
     this.turns = call.shows.flatMap(({ places }) => places?.map(({ uniform }) => uniform) ?? []);
-    try { draw(); } finally { for (const [uniform, value] of own.reverse()) uniform.value = value; }
+    const one = shared((call.args?.[0] as Scene | undefined)?.overrideMaterial), all = one ? () => { call.drawn = noteNumbers(one, this.made, draw); } : draw;
+    try { all(); } finally { for (const [uniform, value] of own.reverse()) uniform.value = value; }
   }
 
   /**
@@ -880,7 +886,7 @@ export class LastPicture {
     this.noted = null;
   }
 
-  private draw({ scene, air, worn, layers, uniforms, shows, hidden, shift }: Call, args: RenderArgs): void {
+  private draw({ scene, air, worn, layers, uniforms, shows, hidden, shift, drawn }: Call, args: RenderArgs): void {
     const [object, camera] = args as [Object3D, PerspectiveCamera], own = camera.layers.mask, changed = worn.filter(([m, material]) => m.material !== material).map(([m, material]) => ({ m, material, now: m.material }));
     const was = scene && some(object, WORLD), before = airOf(air?.fog);
     const seen = hidden && reveal(object, new Set(hidden)), hide = hidden?.filter((o) => o.visible);
@@ -904,7 +910,8 @@ export class LastPicture {
       if (places === null) uniform.value = value;
       else if (places && uniform.value !== value) for (const { uniform: at, second } of places) { const to = second(); if (to) { moved.push({ uniform: at, own: at.value }); at.value = to; } }
     }
-    try { this.renderer.render(...args); } finally {
+    const one = drawn?.size ? shared((object as Scene).overrideMaterial) : null, render = (): void => { this.renderer.render(...args); };
+    try { if (one) giveNumbers(one, drawn!, this.eye, render); else render(); } finally {
       for (const { uniform, own } of moved.reverse()) uniform.value = own;
       uniforms.forEach(({ uniform }, i) => { uniform.value = values[i]; });
       shows.forEach(({ uniform }, i) => { uniform.value = others[i]; });
@@ -935,7 +942,7 @@ export class LastPicture {
     return {
       side, mirror: null, apart: !!camera?.isPerspectiveCamera && !follows && !side && camera !== this.camera && !!scene?.isScene,
       shift: camera === this.camera && this.middle ? shiftFrom(this.middle(), camera!) : null,
-      args, clear, blit: null, copy: null, into: null, depth: ownDepth(r, camera), follows, target, part: target && isFlat(target) && target !== this.screen?.() ? this.partOf(target) : null, face: r.getActiveCubeFace(), level: r.getActiveMipmapLevel(), color,
+      args, clear, drawn: null, blit: null, copy: null, into: null, depth: ownDepth(r, camera), follows, target, part: target && isFlat(target) && target !== this.screen?.() ? this.partOf(target) : null, face: r.getActiveCubeFace(), level: r.getActiveMipmapLevel(), color,
       state: some(own, 'outputColorSpace' in own ? NEW_STATE : STATE), range: this.range, locks: this.locks.now,
       scene: scene?.isScene ? some(scene, WORLD) : null, air: scene?.isScene ? airOf(scene.fog as Fog | null) : null,
       hidden: often ? hiddenIn(scene) : null, worn: object && (often || step) ? wornIn(object) : [], layers: camera?.layers.mask ?? 0,
