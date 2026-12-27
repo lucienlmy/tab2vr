@@ -2,12 +2,11 @@
 // the page's camera sees it, goes into a buffer of its own, and the pipeline takes it from there by the place on the screen. Drawn once, it is
 // that of a third place between the eyes, seen through another lens: the shade of a wall lies on the grass beside it, and has no depth.
 // So what a page draws like that waits until the pipeline comes, and is drawn for each eye right before it.
-import { withSize, type SizedRenderer } from './eye-pipeline';
 import type { Mesh, Object3D, WebGLRenderer, WebGLRenderTarget } from './three';
 
 type Colours = Pick<WebGLRenderer, 'toneMapping' | 'toneMappingExposure' | 'outputColorSpace' | 'autoClear'>;
 /** One full-screen step of the page, and what it was to be drawn with. */
-export interface Early { quad: Object3D; target: WebGLRenderTarget; width: number; height: number; colours: Colours; draw: () => void }
+export interface Early { quad: Object3D; target: WebGLRenderTarget; colours: Colours; draw: () => void }
 
 const coloursOf = ({ toneMapping, toneMappingExposure, outputColorSpace, autoClear }: Colours): Colours => ({ toneMapping, toneMappingExposure, outputColorSpace, autoClear });
 const materialOf = (quad: Object3D): unknown => (quad as Mesh).material;
@@ -27,7 +26,7 @@ export class EarlyQuads {
     const { waiting, renderer: r } = this;
     if (!this.changing && (waiting.length || this.holding.has(quad))) {
       if (!waiting.some((w) => w.quad === quad || materialOf(w.quad) === materialOf(quad))) {
-        waiting.push({ quad, target, width: r.domElement.width, height: r.domElement.height, colours: coloursOf(r), draw });
+        waiting.push({ quad, target, colours: coloursOf(r), draw });
         return;
       }
       this.changing = true;
@@ -44,12 +43,16 @@ export class EarlyQuads {
   /** The pipeline comes, or the page has left it out. */
   take(): Early[] { return this.waiting.splice(0); }
 
-  /** At the size that the page has for it: the page made its buffer for that. */
-  draw({ target, width, height, colours, draw }: Early): void {
+  /**
+   * At the size of the eye, like the pipeline, though the page may have made its buffer for another one, as it has until it hears of a new
+   * sharpness. Both may have one pass: sized anew between them, its buffers are gone, and what the first eye has drawn from them can't be
+   * drawn again for the second one.
+   */
+  draw({ target, colours, draw }: Early): void {
     const r = this.renderer, own = coloursOf(r), previous = r.getRenderTarget(), side = r.getActiveCubeFace(), level = r.getActiveMipmapLevel();
     r.setRenderTarget(target);
     Object.assign(r, colours);
-    try { withSize(r as unknown as SizedRenderer, width, height, draw); } finally {
+    try { draw(); } finally {
       Object.assign(r, own);
       r.setRenderTarget(previous, side, level);
     }

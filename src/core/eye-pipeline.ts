@@ -21,7 +21,7 @@ import type { GpuRenderer } from './webgpu';
 interface NodeFrame { frameId: number }
 /** Base class of three.js's nodes. three.js asks every node that has work before a draw when to do it, and names the frame. */
 interface NodeClass { getUpdateBeforeType(frame?: NodeFrame): unknown }
-export interface SizedRenderer {
+interface SizedRenderer {
   getDrawingBufferSize(size: Vector2): Vector2;
   getSize(size: Vector2): Vector2;
   getPixelRatio(): number;
@@ -231,9 +231,7 @@ export class EyePipeline {
         this.canvas.watch(quad, () => { this.homes.during(camera, home, () => { this.render.call(r, this.stage, quadCamera); }); });
       };
       try {
-        if (eyes[0] && early.length) this.blurs.look(early[0]!.height, eyes[0].projectionMatrix, this.lens(camera));
         for (const step of early) this.homes.during(camera, home, () => { this.early.draw(step); });
-        if (eyes[0] && early.length) this.blurs.look(height, eyes[0].projectionMatrix, this.lens(camera));
         if (other && this.canvas.wanted(quad)) this.canvas.draw(target, i, width, height, paint); else paint();
       } finally { r.autoClear = autoClear; still?.(); shadows.back(); copiesBack(); back(); this.history.end(); this.second.end(); this.wet.end(); }
     });

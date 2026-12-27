@@ -509,6 +509,27 @@ for (const three of ['r187', 'now']) test(`a pipeline for each eye, three.js ${t
   expect(errors).toEqual([]);
 });
 
+test('a pipeline for each eye: now and then the page draws with its pass before the pipeline, too, and the sharpness changes: the graphics card refuses nothing', async ({ page }, info) => {
+  test.setTimeout(60_000);
+  const errors = await open(page, 'mode=pipeline&hardware&lights&early&shaded&seldom');
+  await headsetLenses(page);
+  await page.evaluate(() => { (window.__tab2vr as { profile: unknown }).profile = { id: 'test', match: [], eyePipeline: true }; });
+  await enterVr(page);
+  await keepSize(page);
+  await page.waitForTimeout(3000); // the boxes are gone through once by then
+  for (const scale of [0.6, 1.2, 1]) {
+    await page.evaluate((scale) => { (window.__tab2vr as unknown as { detail: { told: object } }).detail.told = { scale, free: false }; }, scale);
+    const from = await xrFrames(page);
+    await expect.poll(() => xrFrames(page), { timeout: 15_000 }).toBeGreaterThan(from + 45); // two of the page's steps at least
+    const red = await eyes(page, 'red');
+    info.annotations.push({ type: 'numbers', description: JSON.stringify({ scale, red, errors: errors.length }) });
+    await info.attach('at ' + scale, { body: await page.screenshot(), contentType: 'image/png' });
+    for (const side of ['left', 'right'] as const) expect.soft(red[side].count, `${side} at ${scale}`).toBeGreaterThan(300);
+  }
+  expect((await report(page)).log.filter((l) => /error/i.test(l))).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
 test('a pipeline for each eye: what the page draws before it from its world, like the shade in corners, is in its place for each eye', async ({ page }, info) => {
   const errors = await open(page, 'mode=pipeline&hardware&early');
   await headsetLenses(page);

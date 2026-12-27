@@ -28,6 +28,7 @@ interface Backend {
   updateBinding(binding: Binding): void;
   compute(...args: unknown[]): void;
   copyFramebufferToTexture(to: object, ...args: unknown[]): void;
+  destroyTexture(texture: object, ...rest: unknown[]): void;
 }
 type Args = [object: Object3D, scene: Scene, camera: PerspectiveCamera, geometry: object, material: Material, ...rest: unknown[]];
 type DrawObject = (...args: Args) => void;
@@ -48,10 +49,10 @@ interface Known { version: number; before: unknown; after: unknown; same: number
 /** A shared number, or a list of them that has no nodes, and what the first eye had in it. */
 interface Shared { of: object; read: () => ArrayLike<number> | null; was: ArrayLike<number> | null }
 type Item = { bundle: GPURenderBundle } | { args: Args; known: Known | null; looks: Look[] };
-interface Tape { target: object | null; mrt: object | null; items: Item[]; /** they bring the shared numbers up to date for the second eye */ leaders: Args[]; led: Set<object>; /** groups of such numbers, each to be set from them */ common: Binding[]; eyed: Eyed[]; /** things that would only bring numbers that have been the same for both eyes so far */ excused: Array<{ args: Args; shared: Shared[] }>; /** those that the leaders bring, to compare them */ tried: Shared[]; /** what those numbers were for the first eye */ told: Map<object, number[]>; /** pictures of its own for every eye that things in a bundle read */ memories: Set<object>; broken: boolean }
+interface Tape { target: object | null; mrt: object | null; items: Item[]; /** they bring the shared numbers up to date for the second eye */ leaders: Args[]; led: Set<object>; /** groups of such numbers, each to be set from them */ common: Binding[]; eyed: Eyed[]; /** things that would only bring numbers that have been the same for both eyes so far */ excused: Array<{ args: Args; shared: Shared[] }>; /** those that the leaders bring, to compare them */ tried: Shared[]; /** what those numbers were for the first eye */ told: Map<object, number[]>; /** pictures of its own for every eye that things in a bundle read */ memories: Set<object>; /** what is in the bundles */ drawn: Drawn[]; broken: boolean }
 interface Now { tape: Tape; camera: PerspectiveCamera; eye: number; /** in a mirror */ there: boolean; context: object | null; open: boolean; lens: (() => void) | null; look: Look[] | null; /** something else was drawn on the way */ busy: boolean; /** passes of three.js's own within this one */ inner: number; /** numbers that hang on the eye, as the second one has them */ seen: Map<object, number[]> }
 
-const blank = (target: object | null, mrt: object | null): Tape => ({ target, mrt, items: [], leaders: [], led: new Set(), common: [], eyed: [], excused: [], tried: [], told: new Map(), memories: new Set(), broken: false });
+const blank = (target: object | null, mrt: object | null): Tape => ({ target, mrt, items: [], leaders: [], led: new Set(), common: [], eyed: [], excused: [], tried: [], told: new Map(), memories: new Set(), drawn: [], broken: false });
 const SURE = 2, GIVE_UP = 4; // looks that found the same for both eyes, or not
 const SETTLED = 3, SHORT = 1024; // times that a shared number was the same for both eyes; bytes
 const CUSTOM_BLENDING = 5, DYNAMIC_DRAW = 35048;
@@ -487,13 +488,20 @@ export class SecondEye {
     return drawn.getBindings().some((g) => g.bindings.some((b) => { const t = b.textureNode?.value; return typeof t === 'object' && !!t && this.taken.has(t); }));
   }
 
+  /** A picture gets another size, and a new buffer for it. The bundles still have the old one, and the graphics card would refuse them. */
+  private gone(texture: object): void {
+    for (const tape of [...this.tapes, ...[...this.mirrors.values()].map((m) => m.tape)]) {
+      if (!tape.broken && tape.drawn.some((d) => d.getBindings().some((g) => g.bindings.some((b) => b.textureNode?.value === texture)))) tape.broken = true;
+    }
+  }
+
   private lookAt(drawn: Drawn): Look {
     const own = this.ownOf(drawn);
     return { pipeline: drawn.pipeline, groups: drawn.getBindings().map((g) => this.backend.get(g).group), numbers: own.map(copyOf), own };
   }
 
   private listen(): void {
-    const { backend } = this, self = this, names = ['draw', 'beginRender', 'finishRender', 'updateBinding', 'compute', 'copyFramebufferToTexture'] as const;
+    const { backend } = this, self = this, names = ['draw', 'beginRender', 'finishRender', 'updateBinding', 'compute', 'copyFramebufferToTexture', 'destroyTexture'] as const;
     const was = Object.fromEntries(names.map((n) => [n, backend[n]])) as Pick<Backend, (typeof names)[number]>;
     const mine: typeof was = {
       draw(drawn, info) {
@@ -509,6 +517,7 @@ export class SecondEye {
         if (eyed.length && !self.oneForAll(eyed, now.eye ? now.seen : tape.told)) tape.broken = true;
         const { led, leaders } = tape, args = self.leader;
         if (!args || !now.open) return;
+        tape.drawn.push(drawn);
         for (const t of self.memories(drawn)) tape.memories.add(t);
         let leads = false;
         const shared: Shared[] = [], add = (of: object, read: Shared['read']): void => { shared.push({ of, read, was: read() }); };
@@ -556,6 +565,10 @@ export class SecondEye {
         self.taken.add(to);
         if (now) { now.busy = true; self.close(now); }
         was.copyFramebufferToTexture.call(this, to, ...args);
+      },
+      destroyTexture(texture, ...rest) {
+        self.gone(texture);
+        was.destroyTexture.call(this, texture, ...rest);
       },
     };
     Object.assign(backend, mine);

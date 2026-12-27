@@ -25,6 +25,8 @@
 //   ?lights=plain | clustered           red lights along a white wall, sorted by three.js into the parts of the picture they reach, or not
 //   ?wet                                before its pipeline the page draws what a wet street shows: a scene of its own, with the player's camera
 //   ?early                              with pipeline: before it the page draws its world into a buffer of its own, and shows magenta where that is not as red
+//   ?seldom                             with early and shaded: it does that in some frames only, as if to see how bright the world is, with the pass that its pipeline has, too.
+//                                       That one leaves out the boxes, and they read its depth instead
 //   ?shaded                             with early: boxes along the wall show what that buffer has to the right of them
 //   ?puddles                            before its pipeline the page draws what puddles show: the world straight above the player, into a large square
 //   ?table                              a wet table: before its pipeline the page draws the world from below it, copies that picture with a quad, and lays both on the table by
@@ -223,16 +225,20 @@ if (mode === 'pipeline' || mode === 'closed') {
   // Without the glow: in a smaller picture it is wider, and tints the red.
   const picture = params.has('pixels') ? rtt(world).load(ivec2(screenCoordinate.xy)) : params.has('blurred') ? gaussianBlur(world, vec2(1.7), 4, { resolutionScale: 0.25 }) : world.add(bloom(world, 0.3));
   if (params.has('early')) {
-    const half = new THREE.RenderTarget(innerWidth, innerHeight, { type: THREE.HalfFloatType, depthBuffer: false }), again = pass(scene, camera).getTextureNode();
+    const half = new THREE.RenderTarget(innerWidth, innerHeight, { type: THREE.HalfFloatType, depthBuffer: false }), before = pass(scene, camera), again = before.getTextureNode(), seldom = params.has('seldom');
+    let count = 0;
+    if (seldom) { const all = new THREE.Layers(); before.setLayers(all); camera.layers.enable(1); }
     const quad = new THREE.QuadMesh(new THREE.MeshBasicNodeMaterial({ fragmentNode: vec4(again.r.sub(again.g), 0, 0, 1) }));
     if (params.has('shaded')) for (let i = 0; i < 20; i++) {
-      const m = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, 0.1), new THREE.MeshBasicNodeMaterial({ colorNode: vec4(texture(half.texture, screenUV.add(vec2(0.12, 0))).r, 0, 0, 1) }));
+      const m = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, 0.1), new THREE.MeshBasicNodeMaterial({ colorNode: vec4(seldom ? texture(before.renderTarget.depthTexture!, screenUV).r.greaterThanEqual(0).select(1, 0) : texture(half.texture, screenUV.add(vec2(0.12, 0))).r, 0, 0, 1) }));
+      if (seldom) m.layers.set(1);
       m.position.set((i % 5) * 0.3 - 0.6, 1.2 + Math.floor(i / 5) * 0.25, 0.4);
       scene.add(m);
     }
-    early = () => { renderer.setRenderTarget(half); quad.render(renderer); renderer.setRenderTarget(null); };
+    early = () => { if (seldom && ++count % 20) return; renderer.setRenderTarget(half); quad.render(renderer); renderer.setRenderTarget(null); };
+    const picture = seldom ? again.mul(0).add(world) : world; // it draws the shared one, too, after the boxes
     const other = world.r.sub(world.g).sub(texture(half.texture, screenUV).r).abs().greaterThan(0.1);
-    pipeline = new THREE.RenderPipeline(renderer, other.select(vec4(0.8, 0, 0.8, 1), world));
+    pipeline = new THREE.RenderPipeline(renderer, other.select(vec4(0.8, 0, 0.8, 1), picture));
   } else pipeline = new THREE.RenderPipeline(renderer, mode === 'closed' ? Fn(() => vec4(picture.rgb, world.a))() : picture);
 }
 const trail = uniform(0.98);
