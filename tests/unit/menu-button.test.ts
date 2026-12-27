@@ -85,7 +85,7 @@ const pauseMenu = () => {
   const el = { getBoundingClientRect: () => ({ x: 0, y: 0, width: 9, height: 9 }), dispatchEvent: (e: Event) => { if (e.type === 'click') clicks++; } };
   const b = new ResumeButton({ PointerEvent: Event, MouseEvent: Event } as never, () => (there ? el as never : null));
   const go = (from: number, to: number, shows: typeof play) => { let n = 0; for (let t = from; t < to; t += 50) if (b.poll(t, shows)) n++; return n; };
-  return { b, go, clicks: () => clicks, hide: () => { there = false; } };
+  return { b, go, clicks: () => clicks, hide: () => { there = false; }, show: () => { there = true; } };
 };
 it('a menu that Y has brought and its key does not close: its button to go on is pressed, and by the next Y right away', () => {
   const { b, go, clicks } = pauseMenu();
@@ -115,6 +115,22 @@ it('nothing is pressed where the key closes the menu or a page of it, in a menu 
   const none = pauseMenu();
   none.hide(); none.b.sent(0, play); none.go(100, 3000, paused); none.b.sent(3000, paused); none.go(3000, 6000, paused);
   for (const m of [closes, page, first, later, none]) { expect(m.clicks()).toBe(0); expect(m.b.press()).toBe(false); }
+});
+it('a menu that has closed since our last look: the next Y opens it, and it is not closed again by itself', () => {
+  const { b, go, clicks, hide, show } = pauseMenu();
+  b.sent(0, play); go(100, 3000, paused);
+  b.sent(3000, paused); hide(); go(3000, 3300, paused); // its key has closed it, and we have not looked yet
+  b.sent(3300, paused); expect(b.press()).toBe(false); show(); // the key of this Y opens it
+  expect(go(3300, 9000, paused)).toBe(0);
+  expect(clicks()).toBe(0);
+  b.sent(9000, paused);
+  expect(go(9000, 10000, paused), 'it is one that Y has brought').toBe(1);
+});
+it('a menu that was there without Y does not become one that Y has brought, though it has no such button at first', () => {
+  const { b, go, clicks, hide, show } = pauseMenu();
+  hide(); go(0, 3000, paused); b.sent(3000, paused); go(3000, 4000, paused);
+  show(); b.sent(4000, paused); go(4000, 7000, paused);
+  expect(clicks()).toBe(0);
 });
 
 it('a button for the pause that has faded away with its strip: the mouse stirs, and it is pressed once it is back, by each Y', () => {

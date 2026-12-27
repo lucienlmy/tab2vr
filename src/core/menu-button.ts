@@ -154,9 +154,10 @@ export class ResumeButton {
 
   constructor(private readonly win: Win, private readonly find: () => HTMLElement | null = () => findResume(win)) {}
 
-  /** Y was pressed, or has sent another key. */
+  /** Y was pressed, or has sent another key. Called before the page hears of it: `shown` is from our last look, and on a slow page the menu may have
+   * closed since. Without its button there now, this Y opens it anew, and what it opens must not be closed for the player. */
   sent(now: number, shown: Shown): void {
-    if (!shown.menu) { this.opened = now; this.ours = false; }
+    if (!shown.menu || (this.ours && !this.find())) { this.opened = now; this.ours = false; }
     this.asked = shown.menu && this.ours ? { at: now, shown } : null;
   }
 
