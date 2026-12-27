@@ -386,7 +386,7 @@ export class Tab2VR {
     this.own = findProfile(profiles, win.location.href);
     this.settings = loadSettings(this.firstSettings);
     this.log.info('tab2vr ' + version + ', profile: ' + (this.own?.id ?? 'auto') + ', page state: ' + win.document.readyState);
-    if (this.profile?.pageSettings) applyPageSettings(win.localStorage, this.profile.pageSettings, this.log, cardName);
+    if (this.profile?.pageSettings) applyPageSettings(win.localStorage, this.profile.pageSettings, this.log, cardName, win);
     openMin(win.Math);
     this.frames = new FrameQueue(win, (e, stands) => this.frameFailed(e, stands));
     if (this.profile?.startsAgain) new FreshStart(win, this.profile.startsAgain, this.log, () => this.presenting, () => this.discardViews());

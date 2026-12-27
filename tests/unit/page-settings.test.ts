@@ -70,3 +70,51 @@ it('our settings do not make a new player of Voltane look like an old one, who h
   };
   expect([after({}), after({ 'volt.first-launch': 'done' }), after({ 'volt.first-launch': 'started' })]).toEqual(['new', 'done', 'started']);
 });
+
+/** A page that picks its picture for the graphics card, but only on its first run, as Survive The Night does. */
+const firstRunPage = (saved: string | null, picks: string) => {
+  const site = { ...findProfile(profiles, 'https://survivethenightgame.com/')!.pageSettings![0]! } as { key: string; when: Record<string, unknown> };
+  const data = new Map(saved === null ? [] : [[site.key, saved]]);
+  class Store { getItem(k: string) { return data.get(k) ?? null; } setItem(k: string, v: string) { data.set(k, v); } }
+  const win = { JSON: { stringify: JSON.stringify }, Storage: Store }, storage = new Store(), { setItem } = Store.prototype, log = { info: vi.fn(), error: vi.fn() };
+  applyPageSettings(storage, [site as never], log as unknown as Log, undefined, win);
+  const found = JSON.parse(storage.getItem(site.key) ?? 'null') as object | null;
+  let settings: Record<string, unknown> = { quality: 'medium', volume: 1, ...site.when, ...found };
+  const save = (changes: object) => { settings = { ...settings, ...changes }; storage.setItem(site.key, win.JSON.stringify(settings)); };
+  const start = () => { if (!found) save({ quality: picks }); };
+  return { start, save, storage, win, log, now: () => settings, kept: () => JSON.parse(data.get(site.key) ?? 'null') as Record<string, unknown> | null, untouched: () => win.JSON.stringify === JSON.stringify && Store.prototype.setItem === setItem };
+};
+const still = { viewBob: false, cameraShake: 0, weaponSway: false, filmGrain: 0, fullscreen: false };
+
+it('the page picks its own picture on its first run, and our settings join it at once', () => {
+  for (const picks of ['high', 'medium', 'low']) {
+    const page = firstRunPage(null, picks);
+    expect(page.kept(), 'nothing is saved before the page').toBeNull();
+    page.start();
+    expect(page.now(), 'in this very run').toMatchObject({ ...still, quality: picks, volume: 1 });
+    expect(page.kept()).toEqual(page.now());
+    expect(page.untouched(), 'nothing stays on the page').toBe(true);
+    page.save({ viewBob: true });
+    expect(page.kept(), 'the player turned it on again').toMatchObject({ viewBob: true, cameraShake: 0, quality: picks });
+  }
+});
+
+it('a page that has saved something before is not on its first run', () => {
+  const ours = firstRunPage(JSON.stringify(still), 'high');
+  ours.start();
+  expect(ours.kept(), 'saved by an older version').toEqual(still);
+  const own = JSON.stringify({ quality: 'ultra', viewBob: true, cameraShake: 0.5, weaponSway: true, filmGrain: 1, fullscreen: true });
+  const chosen = firstRunPage(own, 'high');
+  chosen.start();
+  expect(JSON.stringify(chosen.kept())).toBe(own);
+  expect([ours.untouched(), chosen.untouched()]).toEqual([true, true]);
+});
+
+it('waiting for the first save of the page: what is not it passes through', () => {
+  const page = firstRunPage(null, 'high');
+  page.storage.setItem('other', page.win.JSON.stringify({ ...page.now() }));
+  expect(JSON.parse(page.storage.getItem('other')!)).toMatchObject({ viewBob: true });
+  page.save({ viewBob: false });
+  expect(page.kept(), 'the player was faster and has chosen').toMatchObject({ viewBob: false, cameraShake: 1, filmGrain: 1 });
+  expect(page.untouched()).toBe(true);
+});

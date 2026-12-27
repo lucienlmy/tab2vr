@@ -16,6 +16,7 @@
   "pageSettings": [
     {
       "key": "stn.settings",
+      "pageFirst": true,
       "when": { "viewBob": true, "cameraShake": 1, "weaponSway": true, "filmGrain": 1, "fullscreen": true },
       "set": { "viewBob": false, "cameraShake": 0, "weaponSway": false, "filmGrain": 0, "fullscreen": false }
     }

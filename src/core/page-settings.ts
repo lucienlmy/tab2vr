@@ -1,5 +1,5 @@
 // First values for the page's own settings, for pages whose usual ones are made for a flat screen (motion blur, blurred corners).
-// They are written where the page keeps them, before it starts, and only until the player chooses something there.
+// They are written where the page keeps them, before it starts (or with its own first ones: `pageFirst`), and only until the player chooses something there.
 import type { Log } from './log';
 
 export type PageSetting = {
@@ -10,6 +10,9 @@ export type PageSetting = {
   /** Values that mean "nothing chosen yet". A saved setting that differs is left alone; of an object inside, only what is named here counts. */
   when: Record<string, unknown>;
   set: Record<string, unknown>;
+  /** The page picks the rest itself on its first run (the picture for this graphics card), and only while nothing is saved:
+   *  then nothing is written before it, and `set` joins what it saves first. */
+  pageFirst?: boolean;
 } | {
   /** The page's localStorage key. Its value is a plain text. */
   key: string;
@@ -25,8 +28,44 @@ function has(value: unknown, wanted: unknown): boolean {
   return !!value && typeof value === 'object' && Object.entries(wanted).every(([k, v]) => has((value as Record<string, unknown>)[k], v));
 }
 
+type Storing = Pick<Storage, 'getItem' | 'setItem'>;
+/** What of the page's window is needed to see its first save. */
+export type SavingPage = { JSON: Pick<JSON, 'stringify'>; Storage: { prototype: Storing } };
+
+/** Waits for the page to save `key` for the first time and adds `set` to it: to the text, and to the page's own object that the
+ *  text was made of, so that it holds from then on and not only after the page is opened again. */
+function joinFirstSave(page: SavingPage, storage: Storing, key: string, when: object, set: object, log: Log): void {
+  const json = page.JSON, proto = page.Storage.prototype, { stringify } = json, { setItem } = proto;
+  let last: { from: object; text: string } | null = null, waits = true;
+  const watched = function (this: unknown, ...args: Parameters<typeof stringify>): string {
+    const text = stringify.apply(json, args), from: unknown = args[0];
+    if (waits && has(from, when)) last = { from: from as object, text };
+    return text;
+  } as typeof stringify;
+  const saves = function (this: Storing, k: string, value: string): void {
+    if (waits && this === storage && String(k) === key) {
+      waits = false;
+      // Whoever has wrapped them since keeps ours inside: it only passes on from here.
+      if (json.stringify === watched) json.stringify = stringify;
+      if (proto.setItem === saves) proto.setItem = setItem;
+      try {
+        const saved: unknown = JSON.parse(value);
+        if (has(saved, when)) {
+          if (last?.text === value && !Object.isFrozen(last.from)) Object.assign(last.from, set);
+          value = stringify.call(json, { ...(saved as object), ...set });
+          log.info('page settings for VR, with the first ones of the page: ' + key);
+        }
+      } catch (e) { log.error('page settings', e); }
+      last = null;
+    }
+    setItem.call(this, k, value);
+  };
+  json.stringify = watched;
+  proto.setItem = saves;
+}
+
 /** `card`: the name of the graphics card, asked for only when a setting depends on it. */
-export function applyPageSettings(storage: Pick<Storage, 'getItem' | 'setItem'>, settings: readonly PageSetting[], log: Log, card: () => string = () => ''): void {
+export function applyPageSettings(storage: Storing, settings: readonly PageSetting[], log: Log, card: () => string = () => '', page?: SavingPage): void {
   let name: string | undefined;
   for (const setting of settings) {
     const { key } = setting;
@@ -39,9 +78,10 @@ export function applyPageSettings(storage: Pick<Storage, 'getItem' | 'setItem'>,
         log.info('page settings for VR: ' + key);
         continue;
       }
-      const { when, set } = setting;
+      const { when, set, pageFirst } = setting as Exclude<PageSetting, { set: string }>;
       const saved = JSON.parse(storage.getItem(key) ?? 'null') as Record<string, unknown> | null;
       if (saved && !has(saved, when)) continue;
+      if (!saved && pageFirst && page) { joinFirstSave(page, storage, key, when, set, log); continue; }
       storage.setItem(key, JSON.stringify({ ...saved, ...set }));
       log.info('page settings for VR: ' + key);
     } catch (e) { log.error('page settings', e); }
