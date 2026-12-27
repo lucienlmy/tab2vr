@@ -461,7 +461,7 @@ export class UiMirror {
     const { settingsRect } = this.panel;
     const settingsOpen = !!settingsRect;
     if (!this.size.width || !this.adjusting()) this.size = { width: settingsOpen ? settings.settingsWidth : settings.menuWidth, distance: settings.menuDistance };
-    const large = ({ canvas }: Picture) => { const { width, height } = canvas.getBoundingClientRect(); return this.canvases.isLarge(width, height); }; // as it is on the page: here it may be narrower
+    const large = ({ canvas }: Picture) => { if (!('getBoundingClientRect' in canvas)) return false; const { width, height } = canvas.getBoundingClientRect(); return this.canvases.isLarge(width, height); }; // as it is on the page: here it may be narrower
     const choose = () => chooseContent(layout, { hud: settings.hud, settingsOpen, mouseActive: this.mouseActive() || this.pointing, menu, pictures });
     let content = choose();
     if (content.state === 'menu' && !shaped && !settingsOpen) { // or it would stand there upright first
@@ -555,7 +555,7 @@ export class UiMirror {
     if (!visible) return;
     screen.fit(shapeOf(this.size, { width, height }, view), content.state === 'hud' ? HUD_PIXELS : undefined);
     const { pixels } = screen, backdrop = settingsOpen ? 'solid' : pointing ? 'frame' : 'none';
-    const s = pixels.width / view.w;
+    const s = (this.art.scale = pixels.width / view.w);
     const on = (p: Part) => contentIn(content, { x: view.x + p.x / s, y: view.y + p.y / s, w: p.w / s, h: p.h / s });
     const key = (p: Part) => {
       const here = on(p), middle = MESSAGE_AT * pixels.height, room = pixels.width * 0.03;

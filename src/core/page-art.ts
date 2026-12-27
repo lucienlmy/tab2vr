@@ -131,7 +131,7 @@ export function layersOf(list: string): string[] {
 export interface Cut { canvas: HTMLImageElement; src: string; from: Rect; w: number; h: number; x: number; y: number; turn: [number, number, number, number] }
 
 /** `src`: it looks the same until that changes. `from`: the part of it that shows. `ink`: the text colour, if it is drawn in that. */
-export interface Art { canvas: HTMLImageElement; src: string; from?: Rect; ink?: string; /** a colour over it */ shade?: string; /** the colour under it, and how the two are mixed */ tint?: { color: string; blend: GlobalCompositeOperation } }
+export interface Art { canvas: HTMLImageElement | ImageBitmap; src: string; from?: Rect; ink?: string; /** a colour over it */ shade?: string; /** the colour under it, and how the two are mixed */ tint?: { color: string; blend: GlobalCompositeOperation } }
 
 /** Only the letters show its background: nothing of it stands behind them. */
 export const inLetters = (cs: Pick<CSSStyleDeclaration, 'backgroundClip'>): boolean => !!cs.backgroundClip && cs.backgroundClip.split(',').every((c) => c.trim() === 'text');
@@ -139,13 +139,16 @@ export const inLetters = (cs: Pick<CSSStyleDeclaration, 'backgroundClip'>): bool
 /** Is its colour cut out with a picture? A gradient only fades it at an edge. */
 export function hasCut(cs: Pick<CSSStyleDeclaration, 'maskImage'>): boolean { return !!cs.maskImage && cs.maskImage.includes('url('); }
 
-/** A drawing of the page. `look`: as it was when its last picture was begun; `moves`: not for long like this; `shown`: the last picture that was loaded, it stays until the next one is. */
-interface Known { look?: string; moves?: boolean; shown?: Art; coming?: Art }
+/** A drawing of the page. `look`: as it was when its last picture was begun; `moves`: not for long like this; `shown`: the last picture that was loaded, it stays until the next one is; `scale`: what that was made for, if it was made ahead. */
+interface Known { look?: string; moves?: boolean; shown?: Art; coming?: boolean; scale?: number }
 
 /** Pictures made of what can't be drawn on a canvas as it is. They take a moment to load, and are there in one of the next updates. */
 export class PageArt {
   private readonly images = new Map<string, HTMLImageElement>();
   private readonly drawings = new WeakMap<Element, Known>();
+
+  /** Pixels of our picture for one of the page. */
+  scale = 1;
 
   constructor(private readonly win: Window & typeof globalThis) {}
 
@@ -184,30 +187,46 @@ export class PageArt {
   /**
    * On its own, an icon knows nothing of the page's styles: it takes its colours along. A picture of a gauge is out of date before it is loaded:
    * it is shown all the same, and only then the next one is made, of what the page has by then. So the last one comes, too.
+   * To draw it from its lines takes longer than a frame has: what changes is made ahead, next to the page's work, in the size we need.
    */
   private drawing(svg: SVGSVGElement, cs: CSSStyleDeclaration): Art | null {
     const { width, height } = svg.getBoundingClientRect();
     if (!width || !height) return null;
     let known = this.drawings.get(svg);
     if (!known) this.drawings.set(svg, (known = {}));
-    this.arrived(known);
     if (known.coming) return known.shown ?? null;
     const style = `color:${cs.color};fill:${cs.fill};stroke:${cs.stroke};stroke-width:${cs.strokeWidth}`, look = [width, height, style, svg.innerHTML].join();
     // While it fades in or unfolds, it looks different every time without a word in the page.
     const moves = svg.getAnimations({ subtree: true }).some((a) => a.playState === 'running' && a.effect?.getComputedTiming().iterations !== Infinity);
-    if (known.look !== look || known.moves) {
-      const src = this.sourceOf(svg, width, height, style);
-      Object.assign(known, { look, moves, coming: { canvas: this.image(src), src, ...(/currentcolor/i.test(svg.outerHTML) && { ink: cs.color }) } });
-      this.arrived(known);
+    const first = known.look === undefined, scale = this.scale;
+    if (known.look !== look || known.moves || (known.scale && known.scale !== scale)) {
+      const src = this.sourceOf(svg, width, height, style), ink = /currentcolor/i.test(svg.outerHTML) && { ink: cs.color };
+      Object.assign(known, { look, moves });
+      if (first) this.arrives(known, this.image(src), { src, ...ink });
+      else void this.ahead(known, src, Math.max(1, Math.round(width * scale)), Math.max(1, Math.round(height * scale)), scale, ink);
     }
     return known.shown ?? null;
   }
 
-  /** What was on its way is shown once it is loaded, and forgotten if it can't be. */
-  private arrived(known: Known): void {
-    if (!known.coming?.canvas.complete) return;
-    if (known.coming.canvas.naturalWidth) known.shown = known.coming;
-    known.coming = undefined;
+  /** It is shown once it is loaded, and forgotten if it can't be. */
+  private arrives(known: Known, canvas: HTMLImageElement, art: Omit<Art, 'canvas'>): void {
+    const done = () => { known.coming = false; if (canvas.naturalWidth) known.shown = { canvas, ...art }; };
+    if (canvas.complete) return done();
+    known.coming = true;
+    canvas.addEventListener('load', done, { once: true });
+    canvas.addEventListener('error', done, { once: true });
+  }
+
+  /** The same for a picture that won't be there for long: nobody else will ask for it, so it is not kept with the others. */
+  private async ahead(known: Known, src: string, resizeWidth: number, resizeHeight: number, scale: number, ink: { ink: string } | false): Promise<void> {
+    known.coming = true;
+    const image = new this.win.Image();
+    try {
+      await new Promise((done, failed) => { image.onload = done; image.onerror = failed; image.src = src; });
+      const canvas = await this.win.createImageBitmap(image, { resizeWidth, resizeHeight, resizeQuality: 'high' }).catch(() => image);
+      Object.assign(known, { shown: { canvas, ...ink, src: `${resizeWidth}x${resizeHeight} ${src}` }, scale });
+    } catch { /* it can't be drawn: the last one stays */ }
+    known.coming = false;
   }
 
   private sourceOf(svg: SVGSVGElement, width: number, height: number, style: string): string {
