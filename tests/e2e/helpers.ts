@@ -78,7 +78,7 @@ export async function eyes(page: Page, color: 'red' | 'yellow' | 'magenta' | 'cy
 }
 
 /** At least so long, and at least so many frames of the headset: on a busy machine a frame may take longer than a press. */
-async function pass(page: Page, ms: number, count: number): Promise<void> {
+export async function pass(page: Page, ms: number, count: number): Promise<void> {
   const session = () => page.evaluate(() => { const t = window.__tab2vr; return { on: t.presenting, frames: t.frameStats.frames }; });
   const from = await session();
   await page.waitForTimeout(ms);

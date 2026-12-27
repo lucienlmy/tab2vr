@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { aim, aimAt, button, enterVr, eyes, frames, pull } from './helpers';
+import { aim, aimAt, button, enterVr, eyes, frames, pass, pull } from './helpers';
 
 const events = (page: Page) => page.evaluate(() => window.__fixture!.events);
 const pressed = (page: Page) => page.evaluate(() => window.__fixture!.pressed);
@@ -565,7 +565,7 @@ test('Y opens a <dialog> of the page, and closes it as Escape does', async ({ pa
   const isOpen = () => page.evaluate(() => document.querySelector<HTMLDialogElement>('#paused')!.open);
   for (const is of [true, false, true]) {
     await button(page, 'y-button', 1, 'left');
-    await page.waitForTimeout(100);
+    await pass(page, 100, 2);
     await button(page, 'y-button', 0, 'left');
     await expect.poll(isOpen).toBe(is);
     await page.waitForTimeout(1500);

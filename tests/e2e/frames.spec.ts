@@ -240,7 +240,7 @@ test('extension: the frame that comes later, on a site that is on already', asyn
     await button(first, ON).click();
     await closed(first);
     expect(await asked(first)).toEqual([[own(SITE)]]);
-    await expect.poll(() => page.evaluate(() => '__tab2vr' in window)).toBe(true);
+    await expect.poll(() => page.evaluate(() => '__tab2vr' in window).catch(() => false)).toBe(true); // the page is loading again just now
     await page.bringToFront();
     await page.getByRole('button', { name: 'Run game' }).click();
     await expect(said(page.mainFrame())).toContainText(FRAME);
