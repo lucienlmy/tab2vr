@@ -4,6 +4,7 @@
 // Whatever turns out to be different for the second eye is drawn anew, in its place among the others.
 import type { Material, Matrix4, Object3D, PerspectiveCamera, Scene } from 'three';
 import type { Eye } from './eye-pipeline';
+import { turnLens } from './gpu-mirrors';
 import type { GpuRenderer } from './webgpu';
 
 /** One number, vector or matrix of a shader: three.js takes it from its node, which many things may share. */
@@ -46,7 +47,7 @@ interface Eyed { binding: Binding; uniforms: Uniform[] }
 interface Known { version: number; before: unknown; after: unknown; same: number; other: number }
 type Item = { bundle: GPURenderBundle } | { args: Args; known: Known | null; looks: Look[] };
 interface Tape { target: object | null; mrt: object | null; items: Item[]; /** they bring the shared numbers up to date for the second eye */ leaders: Args[]; led: Set<object>; /** groups of such numbers, each to be set from them */ common: Binding[]; eyed: Eyed[]; /** what those numbers were for the first eye */ told: Map<object, number[]>; broken: boolean }
-interface Now { tape: Tape; eye: number; /** in a mirror */ there: boolean; context: object | null; open: boolean; lens: (() => void) | null; look: Look[] | null; /** something else was drawn on the way */ busy: boolean; /** passes of three.js's own within this one */ inner: number; /** numbers that hang on the eye, as the second one has them */ seen: Map<object, number[]> }
+interface Now { tape: Tape; camera: PerspectiveCamera; eye: number; /** in a mirror */ there: boolean; context: object | null; open: boolean; lens: (() => void) | null; look: Look[] | null; /** something else was drawn on the way */ busy: boolean; /** passes of three.js's own within this one */ inner: number; /** numbers that hang on the eye, as the second one has them */ seen: Map<object, number[]> }
 
 const blank = (target: object | null, mrt: object | null): Tape => ({ target, mrt, items: [], leaders: [], led: new Set(), common: [], eyed: [], told: new Map(), broken: false });
 const SURE = 2, GIVE_UP = 4; // looks that found the same for both eyes, or not
@@ -241,7 +242,7 @@ export class SecondEye {
 
   /** `lens`: the camera's own; it has a wider one until three.js has looked for what is in the picture. */
   private record(tape: Tape, camera: PerspectiveCamera, lens: Matrix4, there: boolean, draw: () => void): void {
-    const r = this.renderer, now: Now = this.now = { tape, eye: this.eye, there, context: null, open: false, lens: null, look: null, busy: false, inner: 0, seen: new Map() };
+    const r = this.renderer, now: Now = this.now = { tape, camera, eye: this.eye, there, context: null, open: false, lens: null, look: null, busy: false, inner: 0, seen: new Map() };
     now.lens = () => { camera.projectionMatrix.copy(lens); now.lens = null; };
     this.ours = now.eye ? () => {} : (...args) => { this.first(now, args); };
     r.setRenderObjectFunction!(this.ours);
@@ -265,18 +266,24 @@ export class SecondEye {
     this.muted = false;
     if (own === ours) r.setRenderObjectFunction!(null); // else it is three.js's own, for shadows
     try {
-      if (own !== ours || now.there || !scene || !camera?.isPerspectiveCamera || scene.overrideMaterial || !this.mirror(scene, camera, draw)) draw();
+      if (own !== ours || now.there || !scene || !camera?.isPerspectiveCamera || scene.overrideMaterial || !this.behind(now.camera, scene, camera, draw)) draw();
     } finally {
       Object.assign(this, { now, ours, muted, leader });
       r.setRenderObjectFunction!(own);
     }
   }
 
+  /** Older mirrors of three.js have their lens turned round only when they are drawn: here it has to be known before. */
+  private behind(player: PerspectiveCamera, scene: Scene, camera: PerspectiveCamera, draw: () => void): boolean {
+    if (camera.parent === null) camera.updateMatrixWorld();
+    const back = turnLens(player, camera);
+    try { return this.mirror(scene, camera, draw); } finally { back?.(); }
+  }
+
   /** The same world in a mirror: where the second eye stands behind it is known from the first one. False: nothing has been drawn. */
   private mirror(scene: Scene, camera: PerspectiveCamera, draw: () => void): boolean {
     const r = this.renderer, target = r.getRenderTarget(), mrt = r.getMRT?.() ?? null, eye = this.eyes[this.eye];
     if (!target || !eye) return false;
-    if (camera.parent === null) camera.updateMatrixWorld();
     const mirror = mirrorOf(camera, eye), known = this.mirrors.get(target);
     if (!mirror) { if (known) known.tape.broken = true; return false; }
     let tape = known?.tape;

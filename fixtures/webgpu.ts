@@ -124,7 +124,7 @@ if (params.has('mirror')) { // a wall of it, with a large yellow box in it that 
     const { getVirtualCamera } = base, done = new Set<THREE.Camera>();
     base.getVirtualCamera = function (camera) {
       const own = getVirtualCamera.call(this, camera), p = own.projectionMatrix, { copy } = p;
-      if (!done.has(own)) { done.add(own); p.copy = (from) => { copy.call(p, from); p.elements[8]! *= -1; return p; }; } // three.js changes it back
+      if (!done.has(own)) { done.add(own); p.copy = (from) => { copy.call(p, from); if (from === camera.projectionMatrix) p.elements[8]! *= -1; return p; }; } // three.js changes it back
       return own;
     };
   }

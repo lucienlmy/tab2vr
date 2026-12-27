@@ -35,6 +35,21 @@ function reach(lens: number[], whole: readonly number[]): void {
   }
 }
 
+/** Is this the camera of a mirror whose lens is that of `outer` as it is, not turned round? */
+function isUnturned(outer: Seer, camera: Seer): boolean {
+  const a = outer.projectionMatrix.elements, b = camera.projectionMatrix.elements;
+  return Math.abs(b[8]!) > NEAR && b[11] === -1 && [0, 5, 8].every((i) => Math.abs(a[i]! - b[i]!) < 1e-6) && isMirrored(outer.matrixWorld, camera.matrixWorld);
+}
+
+/** Turns the lens of a mirror round, if three.js has not: `outer` looks into it. Returns what puts it back; null: nothing was to be done. */
+export function turnLens(outer: Seer, camera: Seer): (() => void) | null {
+  if (outer === camera || !isUnturned(outer, camera)) return null;
+  const lens = camera.projectionMatrix.elements, before = [...lens];
+  lens[8] = -lens[8]!;
+  reach(lens, outer.projectionMatrix.elements);
+  return () => { camera.projectionMatrix.fromArray(before); };
+}
+
 /**
  * Up to r186, the mirrors of three.js for WebGPU take the lens of the camera as it is, and read their picture from right to left. With a lens that
  * looks as far to the left as to the right that is the same. Those of a headset don't: what is seen in the water stood aside, and to the other side for
@@ -45,20 +60,12 @@ export class GpuMirrors {
 
   draw(camera: Seer | undefined, draw: () => void): void {
     if (!camera?.projectionMatrix) return draw();
-    const lens = camera.projectionMatrix.elements, outer = this.within.at(-1), side = lens[8]!;
-    const turn = !!outer && outer !== camera && this.isUnturned(outer, camera);
-    const before = turn ? [...lens] : null;
-    if (turn) { lens[8] = -side; reach(lens, outer.projectionMatrix.elements); }
+    const outer = this.within.at(-1), back = outer ? turnLens(outer, camera) : null;
     this.within.push(camera);
     try { draw(); } finally {
       this.within.pop();
-      if (before) camera.projectionMatrix.fromArray(before);
+      back?.();
     }
-  }
-
-  private isUnturned(outer: Seer, camera: Seer): boolean {
-    const a = outer.projectionMatrix.elements, b = camera.projectionMatrix.elements;
-    return Math.abs(b[8]!) > NEAR && b[11] === -1 && [0, 5, 8].every((i) => Math.abs(a[i]! - b[i]!) < 1e-6) && isMirrored(outer.matrixWorld, camera.matrixWorld);
   }
 }
 

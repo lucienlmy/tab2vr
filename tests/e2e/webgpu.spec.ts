@@ -445,8 +445,9 @@ test('a pipeline for each eye: the world is gone through once, and the second ey
   expect(errors).toEqual([]);
 });
 
-test('a pipeline for each eye: a mirror in the world has the same in it for the second eye, whether that is gone through again or not', async ({ page }, info) => {
-  const errors = await open(page, 'mode=pipeline&pixels&mirror');
+for (const three of ['r187', 'now']) test(`a pipeline for each eye, three.js ${three}: a mirror in the world has the same in it for the second eye, whether that is gone through again or not`, async ({ page }, info) => {
+  const errors = await open(page, 'mode=pipeline&pixels&mirror=' + three);
+  await headsetLenses(page);
   await page.evaluate(() => { (window.__tab2vr as { profile: unknown }).profile = { id: 'test', match: [], eyePipeline: true }; });
   await enterVr(page);
   await keepSize(page);
@@ -459,7 +460,7 @@ test('a pipeline for each eye: a mirror in the world has the same in it for the 
   await expect.poll(async () => {
     const [twice, once] = [await look(false), await look(true)];
     info.annotations.push({ type: 'numbers', description: JSON.stringify({ once, twice }) });
-    return (['left', 'right'] as const).every((side) => twice[side].count > 300 && Math.abs(once[side].count - twice[side].count) <= twice[side].count * 0.05);
+    return (['left', 'right'] as const).every((side) => twice[side].count > 300 && Math.abs(once[side].count - twice[side].count) <= twice[side].count * 0.05 && Math.abs(once[side].x - twice[side].x) < 0.005);
   }, { timeout: 15_000 }).toBe(true);
   await info.attach('once', { body: await page.screenshot(), contentType: 'image/png' });
   const there = await page.evaluate(() => {
