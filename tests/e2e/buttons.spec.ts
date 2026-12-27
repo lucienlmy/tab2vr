@@ -243,6 +243,23 @@ test('a slanted button whose colour the page lays under the words with ::after h
   await expect.poll(yellow, { timeout: 15000 }).toEqual([['button', 'rgba(255, 237, 100, 1)'], ['plate', 'rgba(255, 237, 100, 1)']]);
 });
 
+test('a button that lights up with a layer over its own colour is lit in VR, too, or its dark words are not seen', async ({ page }) => {
+  await page.route(/\/\?/, async (route) => {
+    const r = await route.fetch();
+    await route.fulfill({ response: r, body: await r.text() + `<style>.lamp{display:block;position:relative;width:260px;height:68px;margin:12px 0;border:0;background:#13233b;color:#fff6e6;font-size:24px}.lamp::before{content:'';position:absolute;inset:0;background:linear-gradient(#ffca7d,#ffca7d);opacity:0}
+      .lamp span{position:relative}.lit{color:#2a1605}.lit::before{opacity:1}.sheen::before{opacity:.3}.under{z-index:auto}.under::before{opacity:1;z-index:-1}.own{background:linear-gradient(#001122,#223344)}</style><div style="position:fixed;left:200px;top:150px"><button class="lamp lit"><span>Play</span></button><button class="lamp"><span>Settings</span></button><button class="lamp sheen"><span>Controls</span></button><button class="lamp under"><span>Credits</span></button><button class="lamp lit own"><span>Quit</span></button></div>` });
+  });
+  await page.addInitScript({ path: 'dist/test/emulator.js' });
+  await page.addInitScript({ path: 'dist/tab2vr.user.js' });
+  await page.goto('/?mode=raf');
+  await expect.poll(() => frames(page)).toBeGreaterThan(5);
+  await enterVr(page);
+  const colours = () => page.evaluate(() => ((window.__tab2vr as unknown as { ui: { last: { boxes: Array<Record<string, unknown>> } | null } }).ui.last?.boxes ?? []).filter((b) => b['kind'] === 'button' && b['w'] === 260 && b['h'] === 68).sort((a, b) => +(a['y'] as number) - +(b['y'] as number)).map((b) => (b['fade'] ? 'its own fade' : b['color'])));
+  await expect.poll(colours, { timeout: 15000 }).toEqual(['rgba(255, 202, 125, 1)', 'rgb(19, 35, 59)', 'rgb(19, 35, 59)', 'rgb(19, 35, 59)', 'rgba(255, 202, 125, 1)']);
+  await page.evaluate(() => document.querySelectorAll('.lamp')[1]!.classList.add('lit'));
+  await expect.poll(async () => (await colours())[1], { timeout: 15000 }).toBe('rgba(255, 202, 125, 1)');
+});
+
 test('a menu with slanted and cut out buttons has them so in VR, and its words lean only where they do on the page', async ({ page }) => {
   await page.route(/\/\?/, async (route) => {
     const r = await route.fetch();

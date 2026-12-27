@@ -324,7 +324,7 @@ export function* readingPageUi(win: Window & typeof globalThis, cover?: string, 
   const readPlate = (el: HTMLElement) => {
     const cs = win.getComputedStyle(el), filling = fillingOf(el, cs, win), plain = filling ?? colorOf(cs), back = !plain && cs.position !== 'static' && el.firstChild && el.offsetWidth * el.offsetHeight <= width * height * 0.35 ? backOf(el, win) : null, color = plain ?? (back && backColor(back));
     const edge = filling ? colorOf(cs) ?? undefined : parseFloat(cs.borderTopWidth) && parseFloat(cs.borderBottomWidth) && cs.borderTopStyle !== 'none' && alphaOf(cs.borderTopColor) > 0.1 ? cs.borderTopColor : undefined;
-    const smears = blurOf(cs) >= UNREADABLE;
+    const smears = blurOf(cs) >= UNREADABLE || (el.offsetWidth * el.offsetHeight > width * height * 0.35 && isFrosted(el, win));
     if (!edge && !smears && !filling && underMenu(el, cs)) return;
     if ((!color && !edge && !smears) || cs.visibility !== 'visible' || cs.display === 'contents' || (!edge && !smears && isShade(el, cs) && !(el.offsetWidth * el.offsetHeight <= width * height * 0.35 && gaugeIn(cs, el.offsetWidth, el.offsetHeight)))) return;
     const b = el.getBoundingClientRect(), { opacity, clip, linear } = inherited(el);
@@ -407,9 +407,9 @@ export function* readingPageUi(win: Window & typeof globalThis, cover?: string, 
     // A focused game container is not a selected menu item.
     if (selected && r.width * r.height < width * height * 0.5 && tag !== 'canvas') box('selected', !own && isMark(el, win) ? { mark: true } : {});
     if (button && !plate) {
-      const plain = coloured ? colorOf(cs) : cs.backgroundColor, back = plain ? null : backOf(el, win), color = plain ?? (back && backColor(back)); // of a gradient, its average
+      const plain = coloured ? colorOf(cs) : cs.backgroundColor, back = plain && !coloured ? null : backOf(el, win, !!plain), color = back ? backColor(back) : plain; // of a gradient, its average
       const filled = !!color && alphaOf(color) > 0.1, line = coloured && !own && parseFloat(cs.borderTopWidth) && parseFloat(cs.borderBottomWidth) && cs.borderTopStyle !== 'none' && alphaOf(cs.borderTopColor) > 0.1 && r.width * r.height <= width * height * 0.35;
-      if ((filled || line) && cutOf(cs.clipPath, r.width, r.height) >= MOST && !(art && hasCut(cs))) box('button', { ...(filled && { color }), ...(line && { edge: cs.borderTopColor }), round: roundOf(cs, el, r), ...(coloured && !own && el instanceof win.HTMLElement && shapeOf(el, cs, r, linear, back)), ...(filled && coloured && !own && (gaugeOf(cs, r, r.left, r.top, 1) ?? fadeOf(cs, r, r.left, r.top, 1))) });
+      if ((filled || line) && cutOf(cs.clipPath, r.width, r.height) >= MOST && !(art && hasCut(cs))) box('button', { ...(filled && { color }), ...(line && { edge: cs.borderTopColor }), round: roundOf(cs, el, r), ...(coloured && !own && el instanceof win.HTMLElement && shapeOf(el, cs, r, linear, plain ? null : back)), ...(filled && coloured && !own && (!plain || color === plain) && (gaugeOf(cs, r, r.left, r.top, 1) ?? fadeOf(cs, r, r.left, r.top, 1))) });
       if (shaped && coloured && !own && el.childElementCount && el instanceof win.HTMLElement && r.width * r.height <= width * height * 0.35) readOver(el, r, back, opacity);
     }
     if (input) {
@@ -524,6 +524,14 @@ export function alphaOf(color: string): number {
 
 /** How much an element blurs what is behind it, px. */
 export function blurOf(cs: Pick<CSSStyleDeclaration, 'backdropFilter'>): number { return parseFloat(/blur\(([\d.]+)px\)/.exec(cs.backdropFilter ?? '')?.[1] ?? '0'); }
+/** Its glass may hang on it as `::before` or `::after`, all over it: a menu fades that in alone, and its words stay sharp. */
+export function isFrosted(el: HTMLElement, win: Pick<Window, 'getComputedStyle'>): boolean {
+  return ['::before', '::after'].some((which) => {
+    const cs = win.getComputedStyle(el, which);
+    return blurOf(cs) >= UNREADABLE && cs.content !== 'none' && cs.content !== 'normal' && (cs.position === 'absolute' || cs.position === 'fixed') && cs.display !== 'none' && cs.visibility === 'visible' && +cs.opacity >= 0.95
+      && (!cs.maskImage || cs.maskImage === 'none') && parseFloat(cs.width) >= el.offsetWidth * 0.95 && parseFloat(cs.height) >= el.offsetHeight * 0.95;
+  });
+}
 /** Frosted glass: the game can't be blurred behind it, so this lets little of it through instead. Its own tint comes over it. */
 const GLASS = 'rgb(16,19,26)', FROST = 0.85;
 
@@ -647,11 +655,12 @@ export function hungOn(el: Element, win: Pick<Window, 'getComputedStyle'>): Hung
   return out;
 }
 
-/** The colour that an element without one gets from a `::before` or `::after` laid under its words, all over it: that is how pages make slanted buttons, or two colours that fade into each other. */
-export function backOf(el: Element, win: Pick<Window, 'getComputedStyle'>): Hung | null {
+/** The colour that an element without one gets from a `::before` or `::after` laid under its words, all over it: that is how pages make slanted buttons, or two colours that fade into each other.
+ * Over a colour of its own (`over`) it is what the page shows as well: a button that lights up, with dark words on it then. */
+export function backOf(el: Element, win: Pick<Window, 'getComputedStyle'>, over = false): Hung | null {
   const w = (el as HTMLElement).offsetWidth, h = (el as HTMLElement).offsetHeight;
-  const all = hungOn(el, win).filter(({ fill, a, turn: [kx, b, , ky], ...of }) => fill && alphaOf(fill) * a > 0.5 && Math.abs(b!) < 0.01 && of.w * kx! >= w * 0.8 && of.h * ky! >= h * 0.8);
-  return all.reduce<Hung | null>((over, one) => (over && over.z > one.z ? over : one), null);
+  const all = hungOn(el, win).filter(({ fill, a, turn: [kx, b, , ky], ...of }) => fill && alphaOf(fill) * a > (over ? 0.8 : 0.5) && (!over || of.z >= 0) && Math.abs(b!) < 0.01 && of.w * kx! >= w * 0.8 && of.h * ky! >= h * 0.8);
+  return all.reduce<Hung | null>((top, one) => (top && top.z > one.z ? top : one), null);
 }
 const backColor = ({ a, fill }: Hung): string => (a < 0.95 ? withAlpha(fill!, Math.round(a * 10) / 10) : fill!);
 /** Of a slanted one, px of the element it hangs on. */
