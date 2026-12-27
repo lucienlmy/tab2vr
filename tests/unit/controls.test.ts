@@ -210,15 +210,18 @@ describe('what a page is played with', () => {
   it('what gets faster for seconds and goes on without gas is steered by halves, also when the view never turns; who walks is not', () => {
     const goes = (pace: (v: number, gas: boolean) => number) => {
       const { c, run } = game();
-      let v = 0, z = 0;
-      const step = (gas: boolean) => () => { v = pace(v, gas); return { pos: [0, 1.6, (z -= v)] as [number, number, number] }; };
+      let v = 0, z = 0, goer = pace;
+      const step = (gas: boolean) => () => { v = goer(v, gas); return { pos: [0, 1.6, (z -= v)] as [number, number, number] }; };
       run(100);
-      for (let k = 0; k < 2; k++) { run(350, { walks: true, forward: true, ahead: 1 }, step(true)); run(200, { walks: false, forward: false, ahead: 0 }, step(false)); }
-      return c;
+      const tries = () => { for (let k = 0; k < 2; k++) { run(350, { walks: true, forward: true, ahead: 1 }, step(true)); run(200, { walks: false, forward: false, ahead: 0 }, step(false)); } };
+      tries();
+      return Object.assign(c, { gets: (other: typeof pace) => { goer = other; tries(); return c.smooth; } });
     };
-    const car = goes((v, gas) => (gas ? v + 0.002 : v * 0.998)), feet = goes((v, gas) => v + ((gas ? 0.08 : 0) - v) * 0.15);
-    expect([car.smooth, feet.smooth]).toEqual(['sides', 'none']);
+    const walks = (v: number, gas: boolean) => v + ((gas ? 0.08 : 0) - v) * 0.15;
+    const car = goes((v, gas) => (gas ? v + 0.002 : v * 0.998)), feet = goes(walks), late = goes((v, gas) => v + ((gas ? 0.08 : 0) - v) * 0.016);
+    expect([car.smooth, feet.smooth, late.smooth], 'a car, feet, feet with a camera that follows a second late').toEqual(['sides', 'none', 'none']);
     expect(car.wheel, 'the buttons stay where they are').toBe(false);
+    expect(car.gets(walks), 'out of the car').toBe('none');
   });
   it('a click in a menu, the gas in play', () => {
     expect(layoutOf('keys', { menu: true })['right-trigger']).toBe('Button0');

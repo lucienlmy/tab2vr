@@ -424,7 +424,7 @@ export class RollWatch {
   private last: { pos: Vec; at: number } | null = null;
   private still = 0;
   private stood = false;
-  private start: { at: number; marks: { pos: Vec; at: number }[] } | null = null;
+  private start: { at: number; last: { pos: Vec; at: number }; marks: { pos: Vec; at: number }[] } | null = null;
   private push: { pos: Vec; at: number }[] = [];
   private coast: { at: number; speed: number; from: { pos: Vec; at: number } | null } | null = null;
 
@@ -432,12 +432,13 @@ export class RollWatch {
   poll(ahead: boolean, asks: boolean, pos: Vec, now: number): void {
     const { last } = this, here = { pos, at: now };
     this.last = here;
-    if (this.rolls || !last) return;
+    if (!last) return;
     const speed = (a: { pos: Vec; at: number }, b: { pos: Vec; at: number }): number => distance(a.pos, b.pos) / Math.max(1, b.at - a.at);
+    const rested = this.still > REST;
     this.still = !asks && speed(last, here) <= 0.0005 ? this.still + now - last.at : 0;
-    if (this.still > REST) this.stood = true;
+    this.stood ||= rested;
     if (ahead) {
-      if (!this.push.length && this.stood && !this.coast) this.start = { at: now, marks: [] };
+      if (!this.push.length && rested) this.start = { at: now, last: here, marks: [] };
       this.push = [...this.push.filter((p) => now - p.at <= 300), here];
       this.coast = null;
       this.starts(here, speed);
@@ -451,23 +452,33 @@ export class RollWatch {
     if (!coast || now - coast.at < COASTS) return;
     if (!coast.from) { coast.from = here; return; }
     if (now - coast.from.at < 300) return;
-    if (coast.speed > 0.002 && speed(coast.from, here) > coast.speed * 0.4) this.vote();
+    const left = speed(coast.from, here) / coast.speed;
+    if (coast.speed > 0.002 && (left > 0.4 || left < 0.05)) this.vote(left < 0.05 ? -1 : left > 0.6 && left < 1.3 ? 2 : 1); // hardly slower after all that time: no feet do that
     this.coast = null;
   }
 
   private starts(here: { pos: Vec; at: number }, speed: (a: { pos: Vec; at: number }, b: { pos: Vec; at: number }) => number): void {
     const { start } = this;
     if (!start) return;
+    // An engine takes a moment, and so does a page that stops to load: it counts from the first move, and only while the frames come.
+    if (here.at - start.last.at > 300) { this.start = null; return; }
+    const slow = !start.marks.length && speed(start.last, here) <= 0.0005;
+    start.last = here;
+    if (slow) { start.at = here.at; return; }
     const { marks } = start, next = PACE[marks.length >> 1]! + (marks.length % 2 ? 500 : 0);
     if (here.at - start.at < next) return;
     marks.push(here);
     if (marks.length < PACE.length * 2) return;
     const [a, b, c] = [0, 2, 4].map((i) => speed(marks[i]!, marks[i + 1]!)) as [number, number, number];
     this.start = null;
-    if (a > 0.0005 && b > a * 1.4 && c > b * 1.15) this.vote();
+    if (a > 0.0005 && b > a * 1.4 && c > b * 1.15) this.vote(c > a * 2.4 ? 2 : 1); // a camera that follows late gets faster, too, but not for that long
   }
 
-  private vote(): void { this.rolls = ++this.votes >= 2; }
+  /** Who has got out of the car stands at once when the stick is let go: twice, and it is feet again. */
+  private vote(way: number): void {
+    this.votes = Math.max(0, Math.min(2, this.votes + way));
+    if (this.votes !== 1) this.rolls = this.votes > 1;
+  }
 }
 
 /** From a stand and with the stick only to the side it goes straight to that side, and the view does not turn; then the same the other way.
