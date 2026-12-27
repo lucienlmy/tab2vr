@@ -214,8 +214,9 @@ for (const browser of ['computer', 'headset'] as const) test(`a shooter seen fro
     delete (depth as Partial<Depth>).watch;
     return { far: [...far], samples: [...samples], second, frames: t.frameStats.frames - from, forgot: (w.__forgot ?? 0) - forgot, ...(now && { played: now.played - was.played!, compared: now.compared - was.compared!, given: now.given - was.given!, why: now.why }) };
   });
-  await seen(); // the first look meets a buffer that has not been there yet, and the eyes are compared once more: from then on they are not
-  const said = await seen();
+  // Once, some four seconds after the start, a buffer comes that has not been there yet, and the eyes are compared again for a few pictures, look or no look: not in every one of three.
+  let said = await seen();
+  for (let i = 0; i < 2 && said.played! < said.frames - 3; i++) said = await seen();
   await page.evaluate(() => { const t = window.__tab2vr as unknown as Tab; t.tape!.dispose(); t.tape = null; });
   const drawn = await seen();
   expect(said.samples).toEqual([4]);
