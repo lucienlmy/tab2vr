@@ -601,3 +601,17 @@ it('a list that lies over the game, and the way back to the street, are keys of 
   expect(Object.fromEntries(w.words.filter((k) => /Tab|KeyR/.test(k.code)).map((k) => [k.code, [k.act, w.labelOf(k.code)]]))).toEqual({ Tab: ['other', 'Hide or show list'], KeyR: ['respawn', 'Back to the street'] });
   expect(list('<dl><dt><kbd>W</kbd></dt><dd>Forward</dd><dt><kbd>E</kbd></dt><dd>Use</dd><dt><kbd>F</kbd></dt><dd>Fire</dd><dt><kbd>H</kbd></dt><dd>Hide interface</dd><dt><kbd>B</kbd></dt><dd>Back</dd></dl>')).toMatchObject({ H: 'none', B: 'none' });
 });
+
+it('when to press a key is not what it does: a slide does not take the jump off its button', () => {
+  const w = read('<div><h3>The Raiment remembers</h3><p>Shift to run, C to slide, Space during a slide to lunge, hold Space to glide</p></div><div><span>Tincture</span><kbd>H</kbd><b>0</b></div><div><span>Quietus</span><kbd>J</kbd><b>0</b></div>');
+  expect(w.words.find((k) => k.code === 'Space')?.act).not.toBe('crouch');
+  expect(layoutOf('mouse', { words: w, arrows: false }).x).toBe('Space');
+});
+
+it('the key on a picture of what the hero can do has its name from the tooltip', () => {
+  const rite = (name: string, key: string) => `<div class="rite" title="${name}"><i></i><span><svg></svg></span><kbd>${key}</kbd></div>`;
+  const w = read(`<div>${rite('Kindle', 'Q')}${rite('Wickstep', 'E')}${rite('Vigil', 'X')}</div>`);
+  expect(w.words.map((k) => [k.code, w.labelOf(k.code)])).toEqual([['KeyQ', 'Kindle'], ['KeyE', 'Wickstep'], ['KeyX', 'Vigil']]);
+  // a tooltip on something that has words of its own is about those
+  expect(read('<div title="Kindle"><span>Fire</span><kbd>Q</kbd></div>').labelOf('KeyQ')).toBe('Fire');
+});

@@ -42,8 +42,8 @@ const EACH_ONE = new RegExp(flags(ONE), 'u');
 const KEYS_MORE = new RegExp(flags(`^\\s*(?:or|или)\\s+(?:(?:the|a)\\s+)?(${KEYS})(?:\\s+(?:key|button))?(?![\\p{L}\\d])\\s*(.*)$`), 'su');
 /** "X could not open the link": that is somebody of this name. No key does anything of the kind. */
 const TELLS = /^(?:could|couldn['’]?t|cannot|can['’]t|did|didn['’]t|was|wasn['’]t)(?![\p{L}\w])/iu;
-/** "Tap [Space] when the circle is green": that is when to press it, not what it does. */
-const WHEN = /^\W*(?:when|whenever|while|until|once|if|as soon|then|когда|пока|если)(?!\p{L})/iu;
+/** "Tap [Space] when the circle is green", "Space during a slide to lunge": that is when to press it, not what it does. */
+const WHEN = /^\W*(?:when|whenever|while|during|until|once|if|as soon|then|когда|пока|во время|если)(?!\p{L})/iu;
 /** "111 ms early", "+1": what has just happened, not what a key is called. */
 const COUNTS = /^\W*\d+(?:[.,]\d+)?(?:\s|$)/;
 /** "K" in a circle and "K.R.A" beside it: somebody in a list of the best, and the letter stands for his picture. */
@@ -483,6 +483,8 @@ export class KeyWords {
     if (oneWord(el) || nameOfGame(el)) return [null];
     const hung = el.localName === 'button' ? hungOn(el) : null;
     if (hung) { out.push(hung); return [null]; }
+    const slot = slotOf(el);
+    if (slot) { out.push(slot); return [null]; }
     const code = el.localName === 'button' ? codeOn(el) : null;
     if (code) {
       const does = (el.getAttribute('aria-label') || el.textContent || '').trim();
@@ -672,6 +674,13 @@ function tipOf(el: Element): Pair | null {
   if (/^(?:radio|tab|option|menuitem\w*)$/.test(el.getAttribute?.('role') ?? '')) return null; // a choice in a menu
   const m = TIP.exec(el.getAttribute?.('title') || el.getAttribute?.('aria-label') || '');
   return m && onlyKeys(m[2]!) ? { keys: codesOf(m[2]!), does: m[1]!, el, told: true, named: true } : null;
+}
+
+/** `<div title="Kindle"><svg/><kbd>Q</kbd></div>`: a picture of what the hero can do, its key on it, and its name only in the tooltip. */
+function slotOf(el: Element): Pair | null {
+  const does = (el.getAttribute?.('title') ?? '').trim(), text = does && el.localName !== 'kbd' ? (el.textContent ?? '').trim() : '';
+  if (!/^[A-Z]$/.test(text) || !/^\p{L}[\p{L}\p{N} '’-]{2,30}$/u.test(does) || ![...el.childNodes].some((c) => (c as Element).localName === 'kbd')) return null;
+  return { keys: codesOf(text), does, el, told: true, named: true };
 }
 
 const CODE = /^(?:Key[A-Z]|Digit\d|Space|Enter|Tab|Escape|(?:Shift|Control|Alt)(?:Left|Right)|Arrow(?:Up|Down|Left|Right))$/;
