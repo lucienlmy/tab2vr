@@ -827,6 +827,29 @@ test('a table made in centimeters stays as large when the page looks along the c
   expect(await unitsInMeter(page), 'aims').toBe(100);
 });
 
+test('a cue on a table made in centimeters: the cursor is where the ray of the hand meets the table, from wherever the hand is held', async ({ page }) => {
+  await page.addInitScript(() => addEventListener('DOMContentLoaded', () => {
+    document.body.insertAdjacentHTML('beforeend', '<p style="position:fixed;top:0">← / → Aim</p><p style="position:fixed;top:30px">Pull / release to shoot</p>');
+    addEventListener('pointermove', (e) => { (window as unknown as { at: number[] }).at = [e.clientX, e.clientY]; });
+  }));
+  await open(page, 'mode=game&pad=off&drive=above&unit=12');
+  await expect.poll(() => unitsInMeter(page), { timeout: 15000 }).toBe(100);
+  await expect.poll(() => page.evaluate(() => (window.__tab2vr as unknown as { controls: { points: boolean } }).controls.points)).toBe(true);
+  await page.waitForTimeout(2500); // he comes down to the table
+  for (const hand of [[0.1, -0.1, -0.1], [-0.35, -0.3, -0.3], [0.4, -0.2, -0.2]]) {
+    const wanted = await page.evaluate((by) => {
+      const { quaternion: q, position: p } = window.__xrDevice.controllers.right!, head = window.__xrDevice.position, t = window.__tab2vr as unknown as { active: { camera: Eye; renderer: { domElement: HTMLElement; xr: { getCamera(): { cameras: Eye[] } } } } };
+      type V = { x: number; y: number; z: number; clone(): V; set(x: number, y: number, z: number): V; project(c: Eye): V }; type Eye = { position: V; matrixWorld: { elements: number[] } };
+      p.set(head.x + by[0]!, head.y + by[1]!, head.z + by[2]!);
+      q.set(Math.sin(-0.4), 0, 0, Math.cos(-0.4));
+      const [a, b] = t.active.renderer.xr.getCamera().cameras.map((c) => c.matrixWorld.elements), from = [0, 1, 2].map((i) => (a![12 + i]! + b![12 + i]!) / 2 + by[i]! * 100), far = from[1]! / Math.sin(0.8);
+      const at = t.active.camera.position.clone().set(from[0]!, 0, from[2]! - Math.cos(0.8) * far).project(t.active.camera), r = t.active.renderer.domElement.getBoundingClientRect();
+      return [r.left + ((at.x + 1) / 2) * r.width, r.top + ((1 - at.y) / 2) * r.height];
+    }, hand);
+    await expect.poll(() => page.evaluate((to) => { const at = (window as unknown as { at?: number[] }).at; return at ? Math.hypot(at[0]! - to[0]!, at[1]! - to[1]!) : Infinity; }, wanted), hand.join()).toBeLessThan(8);
+  }
+});
+
 test('a table that both eyes see in depth stays as it is', async ({ page }) => {
   await open(page, 'mode=game&pad=off&drive=above');
   await expect.poll(() => channel(page), { timeout: 15000 }).toBe('keys');

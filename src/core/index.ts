@@ -1489,7 +1489,7 @@ export class Tab2VR {
   /** The way from the page's camera to what the right hand points at. Where the player sees the world from elsewhere than the page, the hand's own way leads past it. */
   private pointedFrom(camera: NonNullable<View['camera']>, ray: Ray): Vec {
     const m = this.rig!.pointing(ray, camera.matrixWorld.clone()).elements, dir: Vec = [-m[8]!, -m[9]!, -m[10]!], at = camera.matrixWorld.elements;
-    const { x, y, z } = camera.position.clone().set(...ray.origin).applyMatrix4(this.rig!.world);
+    const { x, y, z } = camera.position.clone().set(...ray.origin).multiplyScalar(this.rig!.meter).applyMatrix4(this.rig!.world);
     return this.above?.wayTo([x, y, z], dir, [at[12]!, at[13]!, at[14]!]) ?? dir;
   }
   /** Pages that go where the cursor is: the right controller moves it, and the right stick adds to that, while the game has the controllers. */
