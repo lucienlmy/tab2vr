@@ -124,6 +124,7 @@ test('a page whose renderer we have found late goes on in VR and after it', asyn
 for (const mode of ['animloop', 'pipeline']) test(`${mode}: a page that has put its own draw over that of three.js for a while, and deleted it: its world is there in VR`, async ({ page }) => {
   const errors = await open(page, `mode=${mode}&listed`);
   await enterVr(page);
+  await keepSize(page); // in a smaller picture its glow is wider, and tints the red
   await page.waitForTimeout(800);
   const red = await eyes(page, 'red');
   expect(red.left.count).toBeGreaterThan(100);
@@ -483,6 +484,8 @@ test('a pipeline that keeps its last picture has one for each eye', async ({ pag
   const before = await xrFrames(page); // what the page showed before VR fades frame by frame, however slow the computer is
   await expect.poll(() => xrFrames(page), { timeout: 40_000 }).toBeGreaterThan(before + 200);
   await info.attach('vr', { body: await page.screenshot(), contentType: 'image/png' });
+  await page.evaluate(() => (window.__tab2vr as unknown as { say(text: string, ms: number): void }).say('', 0)); // on a fast computer the tip about the menu still lies over the red
+  await page.waitForTimeout(500);
   const kept = await eyes(page, 'red');
   await page.evaluate(() => { window.__fixture!.trail!(0); });
   await page.waitForTimeout(700);
@@ -961,6 +964,7 @@ test('a page that draws what a wet street shows, and stands still for a moment: 
   const n = await frames(page);
   await expect.poll(() => frames(page)).toBeGreaterThan(n + 5);
   await enterVr(page);
+  await keepSize(page); // in a smaller picture its glow is wider, and tints the red
   const apart = async () => { const e = await eyes(page, 'red'); return Math.min(e.left.count, e.right.count) > 100 ? e.left.x - e.right.x : 0; };
   await expect.poll(apart, 'both eyes have a view of their own').toBeGreaterThan(0.01);
   expect((await page.evaluate(() => window.__tab2vr.report()) as { picture?: object }).picture).toMatchObject({ mode: 'full', why: 'the page has a pipeline' });
