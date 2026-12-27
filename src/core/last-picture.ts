@@ -1,6 +1,7 @@
 // Pages that draw less often than the headset: some keep to 60 frames a second or fewer, some draw a menu now and then. Asked for the
 // second eye right after the first one, they do nothing, and that eye would stay black. So what the page has drawn last is noted, call
 // by call, and drawn again for an eye that got nothing: the same moment of the game, seen from where that eye is now.
+import { BufferLocks, type Locks } from './buffer-locks';
 import { ownDepth, turnDepth, type OwnDepth } from './reversed-depth';
 import type { Matrix4, Texture, Vector2, Vector3, Vector4 } from 'three';
 import type { HeadBlur, Ways } from './head-blur';
@@ -42,6 +43,8 @@ interface Call {
   state: Record<string, unknown>;
   /** Which part of the depth it may fill: many pages keep the nearest one for the hands and the weapon, so that these are never inside a wall. */
   range: Range;
+  /** A mask that it draws, or draws inside of. */
+  locks: Locks | null;
   target: WebGLRenderTarget | null;
   /** Null: the headset's own buffer, where each eye has its place. */
   part: Part | null;
@@ -409,6 +412,7 @@ export class LastPicture {
   private setRange: ((...range: Range) => void) | null = null;
   private readonly mirrors = new Mirrors();
   private readonly shift: MirrorShift;
+  private readonly locks: BufferLocks;
   /** Where the page has its camera, when that is somewhere else than what it draws for. */
   pagePlace: (() => Matrix4 | null) | null = null;
   /** Buffers with what the water shows, and those of them that something in the world shows in a way that is understood: the second eye gets its own. */
@@ -420,6 +424,7 @@ export class LastPicture {
   /** `drawing`: the renderer is in the middle of a draw, and clears for itself. */
   constructor(private readonly renderer: WebGLRenderer, private readonly camera: PerspectiveCamera, private readonly drawing: () => boolean) {
     this.shift = new MirrorShift(renderer);
+    this.locks = new BufferLocks(renderer);
     const own = Object.getOwnPropertyDescriptor(renderer, 'clear'), { clear } = renderer, self = this;
     const mine: WebGLRenderer['clear'] = function (this: WebGLRenderer, ...args) {
       if (self.noted && !self.playing && !drawing() && renderer.getRenderTarget()) self.noted.push(self.call(null, args, false));
@@ -431,6 +436,7 @@ export class LastPicture {
       unblit();
       unrange();
       uncopy();
+      this.locks.dispose();
       if (renderer.clear !== mine) return;
       if (own) Object.defineProperty(renderer, 'clear', own); else delete (renderer as Partial<WebGLRenderer>).clear;
     };
@@ -922,7 +928,7 @@ export class LastPicture {
       side, mirror: null, apart: !!camera?.isPerspectiveCamera && !follows && !side && camera !== this.camera && !!scene?.isScene,
       shift: camera === this.camera && this.middle ? shiftFrom(this.middle(), camera!) : null,
       args, clear, blit: null, copy: null, into: null, depth: ownDepth(r, camera), follows, target, part: target && isFlat(target) && target !== this.screen?.() ? this.partOf(target) : null, face: r.getActiveCubeFace(), level: r.getActiveMipmapLevel(), color,
-      state: some(own, 'outputColorSpace' in own ? NEW_STATE : STATE), range: this.range,
+      state: some(own, 'outputColorSpace' in own ? NEW_STATE : STATE), range: this.range, locks: this.locks.now,
       scene: scene?.isScene ? some(scene, WORLD) : null, air: scene?.isScene ? airOf(scene.fog as Fog | null) : null,
       hidden: often ? hiddenIn(scene) : null, worn: object && (often || step) ? wornIn(object) : [], layers: camera?.layers.mask ?? 0,
       uniforms: step ? this.uniformsOf(object!) : [],
@@ -986,9 +992,10 @@ export class LastPicture {
     return { width, height, view: four(view), cut: four(cut), test: r.getScissorTest(), own };
   }
 
-  private set({ state, range, target, part, face, level, color: { alpha, ...color } }: Call): void {
+  private set({ state, range, locks, target, part, face, level, color: { alpha, ...color } }: Call): void {
     Object.assign(this.renderer, state);
     if (range[0] !== this.range[0] || range[1] !== this.range[1]) this.setRange?.(...range);
+    this.locks.set(locks);
     this.renderer.setClearColor({ isColor: true, ...color } as never, alpha);
     const to = this.twinOf(target);
     // The page may have given it another size since.

@@ -46,6 +46,7 @@
 //   ?blur=on                            composer: smears its picture by how far each point has moved since the last frame
 //   ?spot=on                            composer: its last step draws a spot in the middle of the picture
 //   ?shine=live                        raf: a metal ball shows what is around it now, and is drawn before all else
+//   ?mask=on                            composer: paints what is inside of a ball in front of the player magenta, by way of the stencil
 //   ?trail=on                           composer: what has been seen fades out over the next frames
 //   ?drive=walk | steps | car | plane | board | above | range     game: W, A, S and D walk, drive a car, or steer what flies by itself
 //   ?cull=own                           looks up, and leaves out the red box itself when that is not in view
@@ -64,6 +65,7 @@
 import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { AfterimagePass } from 'three/examples/jsm/postprocessing/AfterimagePass.js';
+import { ClearMaskPass, MaskPass } from 'three/examples/jsm/postprocessing/MaskPass.js';
 import { Pass } from 'three/examples/jsm/postprocessing/Pass.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
@@ -180,7 +182,7 @@ if (layer) handScene.onBeforeRender = (_r, _s, _c, target) => { (window as unkno
 if (layer) layer.pane.material = new THREE.MeshBasicMaterial({ map: layer.buffer.texture, transparent: true, depthTest: false, depthWrite: false });
 if (over || layer) held.position.set(0.1, -0.08, -0.6);
 if (mode === 'composer' || mode === 'normals' || mode === 'game' || shooter) {
-  composer = new EffectComposer(renderer);
+  composer = params.has('mask') ? new EffectComposer(renderer, new THREE.WebGLRenderTarget(innerWidth, innerHeight, { stencilBuffer: true, type: THREE.HalfFloatType })) : new EffectComposer(renderer);
   const world = new RenderPass(scene, camera);
   if (turns) { const { render } = world; world.render = function (...a) { turned(() => render.apply(this, a)); }; }
   composer.addPass(world);
@@ -312,6 +314,14 @@ if (mode === 'composer' || mode === 'normals' || mode === 'game' || shooter) {
     composer.addPass(pass);
   }
   if (params.get('trail') === 'on') composer.addPass(new AfterimagePass(0.85));
+  if (params.has('mask')) {
+    const shape = new THREE.Scene(), ball = new THREE.Mesh(new THREE.SphereGeometry(0.25, 32, 16), new THREE.MeshBasicMaterial());
+    ball.position.set(0, 1.6, 0);
+    shape.add(ball);
+    composer.addPass(new MaskPass(shape, camera));
+    composer.addPass(new ShaderPass({ uniforms: {}, vertexShader: 'void main() { gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }', fragmentShader: 'void main() { gl_FragColor = vec4(1.0, 0.0, 1.0, 1.0); }' }));
+    composer.addPass(new ClearMaskPass());
+  }
   composer.addPass(new ShaderPass(CopyShader));
   if (params.get('spot') === 'on') composer.addPass(new ShaderPass({ uniforms: { tDiffuse: { value: null } }, vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
     fragmentShader: 'uniform sampler2D tDiffuse; varying vec2 vUv; void main() { vec2 r = vUv - 0.5; gl_FragColor = dot(r, r) < 0.004 ? vec4(1.0, 0.0, 1.0, 1.0) : texture2D(tDiffuse, vUv); }' }));

@@ -76,6 +76,18 @@ for (const three of ['three', 'three-r150', 'three-r128']) test(`${three}: what 
   expect(errors).toEqual([]);
 });
 
+for (const three of ['three', 'three-r150']) test(`${three}: what the page paints inside of a mask has the shape of that mask for both eyes`, async ({ page }) => {
+  const errors = await open(page, `/?three=${three}&mode=composer&mask=on`), flat = await eyes(page, 'magenta');
+  expect(flat.left.count, 'the page itself has it').toBeGreaterThan(100);
+  await enterVr(page);
+  // As far apart as a ball three meters away: the middle of the lenses, and a little more.
+  await expect.poll(async () => { const { left, right } = await eyes(page, 'magenta'); return Math.min(left.count, right.count) < 100 ? 0 : +(left.x - right.x).toFixed(2); }, { timeout: 20_000 }).toBeCloseTo(0.25, 1);
+  const { left, right } = await eyes(page, 'magenta');
+  expect(right.count / left.count).toBeGreaterThan(0.9);
+  expect(right.count / left.count).toBeLessThan(1.1);
+  expect(errors).toEqual([]);
+});
+
 for (const [name, address] of [['a cockpit', 'mode=cockpit&hands=move'], ['a cockpit, bent like a lens', 'mode=cockpit&bend=0.17&hands=move'], ['steps on the picture', 'mode=composer']] as const) {
   test(`seen right in every frame while the head moves: ${name}`, async ({ page }) => {
     const errors = await open(page, `/?${address}`);
