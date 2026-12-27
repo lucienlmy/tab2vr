@@ -192,11 +192,12 @@ describe('what a page is played with', () => {
   it('a car: the stick to the side turns it while it rolls; who walks steps aside', () => {
     const car = game(), feet = game();
     car.run(100);
-    car.run(200, { walks: true, side: 1 }, (i) => ({ yaw: -i * 0.01, pos: [i * 0.1, 1.6, 0] }));
+    const round = (i: number) => ({ yaw: -i * 0.01, pos: [10 - 10 * Math.cos(i * 0.01), 1.6, -10 * Math.sin(i * 0.01)] as [number, number, number] });
+    car.run(200, { walks: true, side: 1 }, round);
     expect(car.c.wheel).toBe(true);
     const half = game();
     half.run(100);
-    half.run(200, { walks: true, side: 0.5 }, (i) => ({ yaw: -i * 0.01, pos: [i * 0.1, 1.6, 0] }));
+    half.run(200, { walks: true, side: 0.5 }, round);
     expect(half.c.wheel, 'the key is down with half a stick, too').toBe(true);
     feet.run(100);
     feet.run(200, { walks: true, side: 1 }, (i) => ({ pos: [i * 0.05, 1.6, 0] }));
@@ -208,7 +209,7 @@ describe('what a page is played with', () => {
     let x = 0, z = 0, yaw = 0;
     const go = (frames: number, side: number, turn: number) => run(frames, { walks: true, side }, () => ({ pos: [(x += 0.05 * side), 1.6, (z -= 0.6)], yaw: (yaw -= turn * side) }));
     go(120, 1, 0); // it slides to the side a little on its way ahead
-    go(75, -1, 0.004);
+    go(200, -1, 0.004);
     expect(c.wheel).toBe(true);
   });
   it('who has stepped aside under a view that stood still is in no car when the page turns it after him for a while; when it goes with the stick to both sides, he is', () => {
@@ -224,6 +225,18 @@ describe('what a page is played with', () => {
     expect(c.wheel, 'he has got into a car').toBe(true);
     go(150, 1, 0);
     expect(c.wheel, 'and out').toBe(false);
+  });
+  it('who takes his first step aside in a gate that turns the view is in no car, and neither when it turns with the stick to both sides, with breaks', () => {
+    for (const side of [1, -1]) {
+      const { c, run } = game();
+      run(100);
+      let x = 0, z = 0, yaw = 0;
+      const go = (frames: number, to: number, turn: number) => run(frames, { walks: true, side: to * side }, () => ({ pos: [(x += Math.cos(yaw) * 0.03 * to * side - Math.sin(yaw) * 0.05), 1.6, (z -= Math.cos(yaw) * 0.05 + Math.sin(yaw) * 0.03 * to * side)], yaw: (yaw -= turn * to * side) }));
+      go(100, 0.5, 0.004);
+      expect(c.wheel, 'the first one').toBe(false);
+      for (let k = 0; k < 3; k++) { go(70, 1, 0.004); go(80, 1, 0); go(70, -1, 0.004); go(80, -1, 0); }
+      expect(c.wheel).toBe(false);
+    }
   });
   it('what gets faster for seconds and goes on without gas is steered by halves, also when the view never turns; who walks is not', () => {
     const goes = (pace: (v: number, gas: boolean) => number) => {

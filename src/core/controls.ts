@@ -392,6 +392,7 @@ const aside = (yaw: number, way: Vec): number => (Math.cos(yaw) * way[0] - Math.
 
 const STEP = 400; // ms
 const REST = 150; // ms
+const TURNS = 4, LONG = 5; // steps: to both sides, or to one
 
 /** Sideways: a car turns, and only while it rolls; who walks steps aside. One that goes ahead without turning is still no walker:
  *  the camera behind a car follows late, and may look along the road all the time. But a view that does not turn by a hair on a way
@@ -403,10 +404,11 @@ export class WheelWatch {
   private from: { pos: Vec; yaw: number; at: number; side: number } | null = null;
   /** he has stepped aside under a view that stood still */
   private feet = false;
-  /** since then: how long the view has gone with the stick, to the left and to the right */
+  /** since then: how long the view has gone with the stick without a break, to the left and to the right */
   private readonly turns: [number, number] = [0, 0];
 
-  poll(side: number, pos: Vec, yaw: number, now: number): void {
+  /** `rolls`: something else says so, too, like a page that names its pedals. Then the first turn is enough. */
+  poll(side: number, pos: Vec, yaw: number, now: number, rolls = false): void {
     const way = Math.abs(side) > PRESS ? Math.sign(side) : 0, { from } = this;
     if (!way || !from || from.side !== way) { this.from = way ? { pos, yaw, at: now, side: way } : null; return; }
     if (now - from.at < STEP) return;
@@ -418,9 +420,12 @@ export class WheelWatch {
     this.votes = Math.max(-3, Math.min(3, this.votes));
     if (stays && !this.feet) { this.feet = true; this.wheel = false; }
     const { turns } = this, to = way > 0 ? 1 : 0;
-    if (stays || turned < -0.03) turns[to] = Math.max(0, turns[to] - 1);
-    else if (goes && Math.abs(wrap(Math.atan2(from.pos[0] - pos[0], from.pos[2] - pos[2]) - from.yaw)) < 1) turns[to] = Math.min(3, turns[to] + 1);
-    if (this.votes >= 2 && (!this.feet || Math.min(...turns) > 2)) this.wheel = true;
+    // A car turns all the time that the stick is aside, and goes where it looks. One step without that, and it begins anew: a gate turns the view, too.
+    // Its tail may slide outwards, but it never goes far to the side that it turns to.
+    const ahead = -wrap(Math.atan2(from.pos[0] - pos[0], from.pos[2] - pos[2]) - from.yaw) * way < 1;
+    if (goes && ahead) turns[to] = Math.min(LONG, turns[to] + 1);
+    else if (moved > 0.2 || turned < -0.03) turns[to] = 0;
+    if (this.votes >= 2 && (Math.min(...turns) >= TURNS || (!this.feet && (rolls || turns[to] >= LONG)))) this.wheel = true;
     if (this.votes <= -2) this.wheel = false;
   }
 }
@@ -908,7 +913,7 @@ export class ControlChoice {
     } else { this.yaw = null; this.question.drop(); }
     // The mouse turns the view too: then nobody knows what else has.
     const drives = this.channel === 'keys' || (f.locked && this.person === 'third' && f.now - this.lookedAt > STILL);
-    if (this.channel !== 'gamepad' && !f.menu && !this.flies && !this.points) this.wheels.poll(drives ? f.side : 0, f.pos, f.yaw, f.now);
+    if (this.channel !== 'gamepad' && !f.menu && !this.flies && !this.points) this.wheels.poll(drives ? f.side : 0, f.pos, f.yaw, f.now, this.roll.rolls || this.carry.turns || this.known.pedals);
     if (this.channel === 'keys' && !f.menu && !this.flies && !this.points) this.side.poll(f.side, !f.fires && !f.drives && Math.abs(f.ahead) < 0.3, f.pos, f.dir, f.now);
     if (this.channel === 'keys' && !f.menu && !this.flies && !this.points) this.roll.poll(f.ahead > 0.6 || f.drives, f.walks || f.drives || f.fires, f.pos, f.now);
     if (this.channel === 'keys' && !f.menu && !this.flies && !this.points) this.carry.poll(f.side, f.walks || f.drives || f.fires, f.pos, f.yaw, f.now);
