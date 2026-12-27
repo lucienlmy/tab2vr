@@ -34,6 +34,7 @@ import { ButtonHelp } from './button-help';
 import { ControlChoice, type Vec } from './controls';
 import { AimDepth } from './aim-depth';
 import { FromAbove, liftedBy } from './from-above';
+import { WorldSize } from './world-size';
 import { Orbit } from './orbit';
 import { CullPlanes } from './cull-planes';
 import { HandPick } from './hand-pick';
@@ -271,6 +272,8 @@ export class Tab2VR {
   private laser: Laser | null = null;
   private rig: Rig | null = null;
   private above: FromAbove | null = null;
+  /** How many units of the page a meter is. */
+  private size: WorldSize | null = null;
   private readonly worldUp = new WorldUp();
   private headCamera: HeadCamera | null = null;
   private patches: ShaderPatches | null = null;
@@ -1166,7 +1169,8 @@ export class Tab2VR {
       return worldUp.z;
     };
     this.orbit.forget();
-    const above = this.above = new FromAbove(() => v.selector.main, () => !!this.controls?.channel && !this.controls.mouse && !this.controls.flies && !this.controls.rolls, () => !!this.controls?.table, (mesh) => !v.gpu && liftedBy(v.renderer, mesh));
+    const above = this.above = new FromAbove(() => v.selector.main, () => !!this.controls?.channel && !this.controls.mouse && !this.controls.flies && !this.controls.rolls, () => !!this.controls?.table || !!this.size?.table, (mesh) => !v.gpu && liftedBy(v.renderer, mesh));
+    this.size = new WorldSize(() => v.selector.main, v.camera!.position.constructor as never);
     this.rig.above = (pos, down, ahead, meter, view) => {
       const was = above.found;
       above.place(pos, down, ahead, meter, view, this.win.performance.now());
@@ -2085,7 +2089,7 @@ export class Tab2VR {
   /** Gives the renderer and the page back what was changed for VR. */
   private disconnect(v: View): void {
     const { film, headCamera, eyeFrames, maps, patches, glass, reads, timer, solid, eyePipeline, frameSteps, copies, canvasCopies, restoreXrLoop, restoreOldXr, threeEnd } = this;
-    this.headsetLayer = this.quiet = this.canvasCopies = this.active = this.xrTarget = this.rig = this.above = this.laser = this.film = this.pageTarget = this.solid = this.threeEnd = null;
+    this.headsetLayer = this.quiet = this.canvasCopies = this.active = this.xrTarget = this.rig = this.above = this.size = this.laser = this.film = this.pageTarget = this.solid = this.threeEnd = null;
     this.headCamera = this.detail = this.eyeFrames = this.maps = this.patches = this.glass = this.reads = this.timer = this.frameSteps = this.eyePipeline = this.copies = this.eyeSize = this.restoreXrLoop = this.restoreOldXr = this.headsetTarget = null;
     this.filmFailed = false;
     if (threeEnd && this.session) this.attempt('three.js', () => threeEnd.tell()); // the session goes on without this renderer
@@ -2378,8 +2382,21 @@ export class Tab2VR {
     if (!views || !this.rig) return;
     this.noteEyes(views);
     // The world jumping around while its slider is being dragged would be hard on the eyes: wait until it is let go.
-    if (!this.pointer.adjusting) this.rig.meter = 1 / this.settings.worldScale;
+    this.rig.own = this.sizeOf(v);
+    if (!this.pointer.adjusting) this.rig.meter = this.rig.own / this.settings.worldScale;
     this.rig.scaleEyes(v.renderer.xr.getCamera(), views);
+  }
+
+  /** Units of the page in a meter. */
+  private sizeOf(v: View): number {
+    const { size, controls, above, rig } = this, camera = v.camera;
+    if (!size || !camera) return 1;
+    const was = size.goal, legs = !!controls && controls.person === 'first' && !controls.flies && !controls.rolls && !controls.wheel;
+    try {
+      size.poll({ now: this.win.performance.now(), plays: this.playing, walker: legs, still: legs && controls!.channel === 'keys', pos: placeOf(camera).pos, down: rig!.zUp ? [0, 0, -1] : [0, -1, 0], camera, near: camera.near, layers: camera.layers.mask, middle: above?.middle ?? null, far: above?.far ?? 0 });
+    } catch (e) { this.size = null; this.log.error('the size of the world', e); return 1; }
+    if (size.goal !== was) this.log.note(`the size of the world: ${+size.goal.toPrecision(3)} units in a meter, ${size.why}`);
+    return size.meter;
   }
 
   /** What is straight ahead is asked again once the headset's word can be trusted, and whenever the headset moves its own zero. */
@@ -2563,6 +2580,7 @@ export class Tab2VR {
       webGpuSession: !!this.session?.enabledFeatures?.includes('webgpu'), gpu, renderers: this.views.length, direct: this.isDirect ? direct!.found : null, sceneFound: this.ready, inVr: this.presenting, frame: this.framed.report, start: { ...this.startState, says: this.trouble ?? this.framed.advice ?? this.advice ?? this.log.last() },
       profile: this.own?.id ?? null, picture: this.auto && { mode: this.auto.mode, why: this.auto.why }, buttons: this.help?.report, controls: this.controls && { channel: this.controls.channel, person: this.controls.person, arrows: this.controls.arrows, flies: this.controls.flies, strolls: this.controls.strolls, words: String(this.controls.words), keys: this.controls.keys, wheel: this.controls.wheel, turn: +this.controls.turn.toFixed(5), why: this.controls.why }, settings: this.settings, xr: this.xrInfo && { ...this.xrInfo, ...this.headsetLayer?.now, samples: this.headsetLayer?.now.smooth ? 'yes' : 'no' },
       sharpness: this.detail && { now: +this.detail.now.toFixed(2), own: +this.detail.own.toFixed(2), told: +this.detail.told.scale.toFixed(2), smooth: this.detail.smooth, canSmooth: this.detail.canSmooth, fixed: this.detail.fixed },
+      worldSize: this.size && { meter: +this.size.goal.toPrecision(3), why: this.size.why },
       eyeDistanceMm: this.eyeDistance && +this.eyeDistance.toFixed(1), lensMask: this.lensMask.report,
       frames: { count: f.frames, intervalMs: +f.interval.toFixed(2), jsMs: +f.js.toFixed(2), headsetHz: hz, ...f.summary(hz) },
       menuScreen: { state: this.ui.state, texts: this.ui.texts, updateMs: +this.ui.cost.toFixed(1) },

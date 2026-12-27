@@ -715,6 +715,7 @@ if (params.has('wet')) {
 }
 
 const drive = params.get('drive'), keys = new Set<string>(), car = { speed: 0, yaw: 0, turns: 0 };
+const unit = +(params.get('unit') ?? 1); // ?drive=above&unit=12: the same world with larger numbers
 if (drive) {
   Object.assign(state, { keys, car });
   addEventListener('keydown', (e) => { keys.add(e.code); if (e.code === 'KeyD') car.turns++; });
@@ -755,11 +756,12 @@ if (drive === 'board') {
   el.addEventListener('pointerup', (e) => { down.on = false; if (Math.hypot(e.clientX - down.x, e.clientY - down.y) <= 6) board.clicks++; });
 }
 // The world from above, on a large field.
-if (drive === 'above') scene.add(new THREE.Mesh(new THREE.PlaneGeometry(200, 200).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x305030 })));
+if (unit !== 1) { camera.far *= unit; camera.updateProjectionMatrix(); }
+if (drive === 'above') scene.add(new THREE.Mesh(new THREE.PlaneGeometry(200 * unit, 200 * unit).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x305030 })));
 function move(): void {
   if (!drive) return;
   if (drive === 'range') return;
-  if (drive === 'above') { camera.position.set(0, 20, 20 / Math.tan(Math.PI / 3)); camera.rotation.set(-Math.PI / 3, 0, 0); return; }
+  if (drive === 'above') { camera.position.set(0, 20 * unit, (20 * unit) / Math.tan(Math.PI / 3)); camera.rotation.set(-Math.PI / 3, 0, 0); return; }
   if (drive === 'board') { camera.rotation.set(0, look.yaw, 0); return; }
   const way = (a: string, b: string) => Number(keys.has(a)) - Number(keys.has(b));
   if (drive === 'steps') { camera.translateZ(-way('KeyW', 'KeyS') * 0.05); return; } // the player is nowhere but in the camera

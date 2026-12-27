@@ -10,12 +10,16 @@ const OVER = 0.98, NEAR = 0.9;
 const BACK = 1200, BACK_TURN = 0.9;
 const EASE_MS = 1500; // from a level horizon to one that goes along: over the top of a loop that is most of half a turn
 const EASE_STEP = 50; // so much of it at most in one frame: after a hitch the view goes on from where it was
+/** Meters: what a page of another size may cut off before the eyes. Its own camera has no second eye, and no head that leans. */
+const CUTS_OFF = 0.1;
 
 export class Rig {
   /** Camera to render with: three.js replaces it with the stereo pair, relative to its parent (the rig). */
   readonly eye: PerspectiveCamera;
   /** Scene units in a real meter: the headset's positions are multiplied by it. */
   meter = 1;
+  /** How many the page itself has in a meter: the rest of `meter` is the player's wish. */
+  own = 1;
   /** Where the body faces, radians, when the page's camera turns by itself (it follows the player's hand). */
   heading: number | null = null;
   /** Where the player stands instead of the page's camera, which goes round its hero as the hand aims. */
@@ -110,7 +114,8 @@ export class Rig {
     this.pos.copy(this.center).multiplyScalar(this.meter);
     this.mat.multiply(this.recenterInv.compose(this.pos, this.centerQuat, this.one).invert());
     this.put();
-    this.eye.near = cam.near * Math.min(1, this.meter); // in a bigger world the same things come closer to the eyes
+    this.eye.near = cam.near * Math.min(1, this.meter / this.own); // in a bigger world the same things come closer to the eyes
+    if (this.own !== 1) this.eye.near = Math.min(this.eye.near, CUTS_OFF * this.own);
     this.eye.far = s.drawDistance ? Math.min(cam.far, s.drawDistance) : cam.far;
     this.eye.layers.mask = cam.layers.mask;
   }

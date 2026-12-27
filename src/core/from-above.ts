@@ -110,7 +110,8 @@ export function liftsGround(shader: string): boolean {
 }
 
 export function* meets(scene: Object3D, from: V3, dir: V3, far: number, solid: boolean, layers: number, V: new (x: number, y: number, z: number) => Vector3, any = false,
-  /** what it was, whenever something nearer is found */ met?: (mesh: Mesh) => void): Generator<void, V3 | null> {
+  /** what it was, whenever something nearer is found */ met?: (mesh: Mesh) => void,
+  /** what it goes through */ not: (o: Object3D) => boolean = () => false): Generator<void, V3 | null> {
   const origin = new V(...from), direction = new V(...dir), todo: Object3D[] = [scene];
   // Only what three's own meshes ask of a Raycaster.
   const intersectsSphere = (s: { center: Vector3; radius: number }) => { const to = s.center.clone().sub(origin); return to.addScaledVector(direction, -Math.max(0, to.dot(direction))).length() <= s.radius; };
@@ -121,7 +122,7 @@ export function* meets(scene: Object3D, from: V3, dir: V3, far: number, solid: b
     if (!o.visible) continue;
     todo.push(...o.children);
     const mesh = o as Shape, count = (mesh as { count?: number }).count ?? 1;
-    if (!mesh.isMesh || mesh.isSkinnedMesh || !(o.layers.mask & layers) || !mesh.geometry?.attributes?.position) continue;
+    if (!mesh.isMesh || mesh.isSkinnedMesh || not(o) || !(o.layers.mask & layers) || !mesh.geometry?.attributes?.position) continue;
     if (count > MANY || count * (mesh.geometry.index ?? mesh.geometry.attributes.position).count > HEAVY && !mesh.isInstancedMesh) continue;
     const looks = ([] as Mesh['material'][]).concat(mesh.material).flat();
     if (!looks.some((m) => m?.visible && (!solid || (m.depthWrite && !(m.transparent && m.opacity < 0.9))))) continue;

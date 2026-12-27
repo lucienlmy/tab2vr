@@ -764,6 +764,20 @@ test('a page that shows its world from above: with a level horizon the middle of
   expect(Math.abs(far - 20 / Math.sin(Math.PI / 3))).toBeLessThan(2.5); // the headset's own height is not taken out of it
 });
 
+test('a table made in centimeters is seen as large as one: before, both eyes saw the same', async ({ page }) => {
+  const size = () => page.evaluate(() => (window.__tab2vr.report() as { worldSize: { meter: number } | null }).worldSize?.meter);
+  const eyes = () => page.evaluate(() => { const [a, b] = (window.__tab2vr as unknown as { active: { renderer: { xr: { getCamera(): { cameras: Array<{ matrixWorld: { elements: number[] } }> } } } } }).active.renderer.xr.getCamera().cameras.map((c) => c.matrixWorld.elements); return Math.hypot(a![12]! - b![12]!, a![13]! - b![13]!, a![14]! - b![14]!); });
+  await open(page, 'mode=game&pad=off&drive=above&unit=12');
+  await expect.poll(size, { timeout: 15000 }).toBe(100);
+  await expect.poll(eyes, 'units between the eyes').toBeGreaterThan(5);
+  expect(await eyes()).toBeLessThan(8);
+  await open(page, 'mode=game&pad=off&drive=above');
+  await expect.poll(() => channel(page)).toBe('keys');
+  await page.waitForTimeout(6000);
+  expect(await size(), 'a world of meters').toBe(1);
+  expect(await eyes()).toBeLessThan(0.08);
+});
+
 test('a page that knows no key for its menu gets a press of its own menu button from Y, and the next Y closes it', async ({ page }) => {
   await open(page, 'mode=game&pad=off&drive=above');
   await page.evaluate(() => {
