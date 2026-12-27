@@ -6,7 +6,7 @@
 
 ## Supported sites
 
-96 games and sites, by genre. Click a genre to open its list.
+97 games and sites, by genre. Click a genre to open its list.
 
 <details>
 <summary><b>Racing and rally (22)</b></summary>
@@ -47,7 +47,7 @@
 </details>
 
 <details>
-<summary><b>Bikes, boards, skis and snowmobiles (8)</b></summary>
+<summary><b>Bikes, boards, skis and snowmobiles (9)</b></summary>
 
 - [Ridgeline](https://ridgeline-mtb.vercel.app/): mountain bike runs down rocky trails, against the clock. Tricks, several trails and an online leaderboard<br><br><a href="https://ridgeline-mtb.vercel.app/"><img src="pictures/ridgeline.jpg" width="600" alt="Ridgeline"></a>
 - [Bike NYC](https://bikenyc.netlify.app/): ride a bike through a big New York: streets, parks, tricks and things to find. Pick a place on the map with the left stick and land with A. Then left stick: steer, right trigger: pedal, left trigger: brake, A: jump, B: use (dock or change the bike, go inside), X: wheelie, Y: view over the bars or from behind, right stick: look around, press it: bell, left grip: skid, right grip: stand on the pedals, press the left stick: pause. It draws with WebGPU and needs [a browser flag](#sites-that-draw-with-webgpu). The game is heavy and draws only about 30 new pictures of the street a second, on a flat screen too, so the street moves less smoothly than your head. A lower **Resolution** hardly helps<br><br><a href="https://bikenyc.netlify.app/"><img src="pictures/bike-nyc.jpg" width="600" alt="Bike NYC"></a>
@@ -57,6 +57,7 @@
 - [Snowline Rivals](https://snowline.freesoul.games/) \*: snowboard runs down a mountain against the clock. Choose **CLICK TO RIDE**<br><br><a href="https://snowline.freesoul.games/"><img src="pictures/snowline-rivals.jpg" width="600" alt="Snowline Rivals"></a>
 - [Whitefall](https://snowmobile.pplx.app/) \*: a snowmobile in deep snow among firs and high peaks. Choose **START RIDE**. Left stick: steer, triggers: gas and brake, A: jump off the snow, in the air B: front flip, X: backflip, press the left stick: a trick without feet, Y: pause and back<br><br><a href="https://snowmobile.pplx.app/"><img src="pictures/whitefall.jpg" width="600" alt="Whitefall"></a>
 - [DESCENT](https://bmx-racer.vercel.app/) \*: fast downhill on a BMX. The game takes its time: it may stand still for a minute or more while it loads, so press **Enter VR** when the ride is on the screen. Left stick: steer, right trigger: pedal, left trigger: brake, B: boost, A: crouch, X: trick, press the left stick: look back, press the right stick: next camera, Y: pause and back<br><br><a href="https://bmx-racer.vercel.app/"><img src="pictures/descent.jpg" width="600" alt="DESCENT"></a>
+- [Citadel Downhill](https://bike.daracloud.uk/) \*: ride a mountain bike down flowering hills towards a white citadel. Press **Enter VR**, then choose **Descent** or **Endless Alpine Flow** with the ray. Left stick: steer, right trigger: pedal, left trigger: brake, A: hop, X: trick, left grip: pump. Y opens the main menu and ends the ride: the game has no pause. It draws with WebGPU and needs [a browser flag](#sites-that-draw-with-webgpu)<br><br><a href="https://bike.daracloud.uk/"><img src="pictures/citadel-downhill.jpg" width="600" alt="Citadel Downhill"></a>
 
 </details>
 
@@ -176,7 +177,7 @@
 
 </details>
 
-24 of them have their own settings built in. The other 71 are marked with \*: tab2vr works out by itself how to show and control these. They were played through their first minutes with controllers only, with an emulated headset. Their buttons are in [Games that are not on the list](#games-that-are-not-on-the-list).
+24 of them have their own settings built in. The other 73 are marked with \*: tab2vr works out by itself how to show and control these. They were played through their first minutes with controllers only, with an emulated headset. Their buttons are in [Games that are not on the list](#games-that-are-not-on-the-list).
 
 The pictures were not taken in VR. They belong to the authors of the sites: some are their own promotional pictures, the others are screenshots. The pictures of [Tailfin](https://github.com/felixpy/tailfin) (© Felix Yang) and [The Golden Line](https://github.com/StarKnightt/golden-line) (© Prasenjit (StarKnightt)) come from their repositories, under the MIT license. If you are an author and want a picture changed or removed, open an [issue](https://github.com/neokrasav4ik/tab2vr/issues).
 
