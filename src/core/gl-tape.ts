@@ -383,7 +383,8 @@ export class GlTape {
       u.name = String(leaf.id ?? '');
       u.sampler = isSampler(leaf.type ?? 0);
       u.kind = kindOf(leaf.type ?? 0);
-      if (u.sampler && !u.value && leaf.cache?.length) u.value = Array.from(leaf.cache);
+      // Sent before anybody listened: three.js remembers it. Without it, a thing that is drawn before the number is told anew would get the new one.
+      if (!u.value && leaf.cache?.length) { u.value = Array.from(leaf.cache); if (!u.sampler) u.size = u.value.length; }
     };
     walk(p.getUniforms());
   }
@@ -640,6 +641,8 @@ export class GlTape {
     put('depthMask', get(gl.DEPTH_WRITEMASK)); put('depthFunc', get(gl.DEPTH_FUNC)); put('depthRange', ...all(gl.DEPTH_RANGE)); put('colorMask', ...all(gl.COLOR_WRITEMASK));
     put('clearColor', ...all(gl.COLOR_CLEAR_VALUE)); put('clearDepth', get(gl.DEPTH_CLEAR_VALUE)); put('clearStencil', get(gl.STENCIL_CLEAR_VALUE));
     put('cullFace', get(gl.CULL_FACE_MODE)); put('frontFace', get(gl.FRONT_FACE)); put('polygonOffset', get(gl.POLYGON_OFFSET_FACTOR), get(gl.POLYGON_OFFSET_UNITS)); put('lineWidth', get(gl.LINE_WIDTH));
+    put('blendFuncSeparate', get(gl.BLEND_SRC_RGB), get(gl.BLEND_DST_RGB), get(gl.BLEND_SRC_ALPHA), get(gl.BLEND_DST_ALPHA)); put('blendEquationSeparate', get(gl.BLEND_EQUATION_RGB), get(gl.BLEND_EQUATION_ALPHA)); put('blendColor', ...all(gl.BLEND_COLOR));
+    put('stencilFunc', get(gl.STENCIL_FUNC), get(gl.STENCIL_REF), get(gl.STENCIL_VALUE_MASK)); put('stencilMask', get(gl.STENCIL_WRITEMASK)); put('stencilOp', get(gl.STENCIL_FAIL), get(gl.STENCIL_PASS_DEPTH_FAIL), get(gl.STENCIL_PASS_DEPTH_PASS));
     this.switches.set(DRAW_TO, { key: DRAW_TO, op: BIND_FB, args: [DRAW_FB, get(gl.DRAW_FRAMEBUFFER_BINDING)], stamp: 0, was: null });
     this.switches.set(READ_FROM, { key: READ_FROM, op: BIND_FB, args: [READ_FB, get(gl.READ_FRAMEBUFFER_BINDING)], stamp: 0, was: null });
     const p = get(gl.CURRENT_PROGRAM) as object | null;

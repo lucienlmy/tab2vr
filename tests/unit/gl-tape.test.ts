@@ -16,7 +16,7 @@ class Card {
   copied: unknown[][] = [];
   now = { into: null as unknown, from: null as unknown, program: null as { numbers: Map<object, number[]>; names: Map<object, string> } | null, view: [0, 0, 1, 1] as unknown[], unit: 0, pictures: new Map<number, unknown>(), on: new Set<number>() };
   constructor() {
-    const all = 'deleteTexture uniform1i beginQuery endQuery texImage2D generateMipmap drawArrays drawArraysInstanced drawElementsInstanced drawRangeElements clear clearBufferfv blitFramebuffer disable enable depthMask depthFunc colorMask clearColor blendFunc blendFuncSeparate blendEquation cullFace frontFace bindVertexArray bindBuffer bindRenderbuffer bufferData bufferSubData texImage2D texSubImage2D texSubImage3D scissor uniform1i readPixels';
+    const all = 'deleteTexture uniform1i beginQuery endQuery texImage2D generateMipmap drawArrays drawArraysInstanced drawElementsInstanced drawRangeElements clear clearBufferfv blitFramebuffer disable enable depthMask depthFunc colorMask clearColor blendEquation blendEquationSeparate blendColor stencilFunc stencilMask stencilOp cullFace frontFace bindVertexArray bindBuffer bindRenderbuffer bufferData bufferSubData texImage2D texSubImage2D texSubImage3D scissor uniform1i readPixels';
     for (const n of all.split(' ')) this[n] = () => {};
     const { now } = this;
     this.enable = (n: number) => { now.on.add(n); };
@@ -28,13 +28,17 @@ class Card {
     this.viewport = (...v: number[]) => { now.view = v; };
     this.useProgram = (p: typeof now.program) => { now.program = p; };
     this.uniformMatrix4fv = this.uniform3fv = (loc: object, a: unknown, b?: ArrayLike<number>) => { now.program!.numbers.set(loc, Array.from(b ?? a as ArrayLike<number>)); };
+    this.blended = '770,771,1,771';
+    this.blendFunc = (a: number, b: number) => { this.blended = [a, b, a, b].join(); };
+    this.blendFuncSeparate = (...v: number[]) => { this.blended = v.join(); };
     this.uniform1f = (loc: object, x: number) => { now.program!.numbers.set(loc, [x]); };
     this.drawElements = () => {
       const p = now.program!;
+      (this.onDraw as (() => void) | undefined)?.();
       this.drawn.push({ into: now.into, program: p, view: [...now.view], numbers: Object.fromEntries([...p.numbers].map(([l, v]) => [p.names.get(l)!, v])), picture: now.pictures.get(0) ?? null });
     };
-    const asked: Record<number, unknown> = { 0x84e0: TEXTURE0, 0x8b4d: 2, 0xba2: [0, 0, 1, 1], 0xc10: [0, 0, 1, 1], 0xb70: [0, 1], 0xc23: [true, true, true, true], 0xc22: [0, 0, 0, 0] };
-    Object.assign(this, { ACTIVE_TEXTURE: 0x84e0, MAX_COMBINED_TEXTURE_IMAGE_UNITS: 0x8b4d, VIEWPORT: 0xba2, SCISSOR_BOX: 0xc10, DEPTH_RANGE: 0xb70, COLOR_WRITEMASK: 0xc23, COLOR_CLEAR_VALUE: 0xc22, TEXTURE_2D: TEX });
+    const asked: Record<number, unknown> = { 0x84e0: TEXTURE0, 0x8b4d: 2, 0xba2: [0, 0, 1, 1], 0xc10: [0, 0, 1, 1], 0xb70: [0, 1], 0xc23: [true, true, true, true], 0xc22: [0, 0, 0, 0], 0x8005: [0, 0, 0, 0], 0x80c9: 770, 0x80c8: 771, 0x80cb: 1, 0x80ca: 771 };
+    Object.assign(this, { ACTIVE_TEXTURE: 0x84e0, MAX_COMBINED_TEXTURE_IMAGE_UNITS: 0x8b4d, VIEWPORT: 0xba2, SCISSOR_BOX: 0xc10, DEPTH_RANGE: 0xb70, COLOR_WRITEMASK: 0xc23, COLOR_CLEAR_VALUE: 0xc22, BLEND_COLOR: 0x8005, BLEND_SRC_RGB: 0x80c9, BLEND_DST_RGB: 0x80c8, BLEND_SRC_ALPHA: 0x80cb, BLEND_DST_ALPHA: 0x80ca, TEXTURE_2D: TEX });
     this.getParameter = (n: number) => asked[n] ?? null;
     this.isEnabled = () => false;
     this.getExtension = (n: string) => (n === 'WEBGL_multi_draw' ? this.many : null);
@@ -42,7 +46,7 @@ class Card {
 }
 
 /** As three.js draws: it sends the numbers that hang on the camera, and leaves out what the card has already. `odd`: a number that each eye has its own of. */
-function world({ own = -1, things = 3, odd = () => 0, smooth = false, batch = false, live = false, wood, mirror, spot, forest, seen, looks, lenses }: { /** three.js looks what is in the picture */ looks?: (camera: PerspectiveCamera) => void; lenses?: Matrix4[]; /** where a point of the water is in that picture */ spot?: { value: Matrix4 }; /** what a mirror in the world shows the eye */ mirror?: (eye: number) => object; forest?: Object3D; seen?: { value: number }; /** a program that three.js knows nothing of, with so many numbers, draws last */ own?: number; wood?: (draw: number) => number; live?: boolean; batch?: boolean;  things?: number; odd?: (draw: number) => number; smooth?: boolean } = {}) {
+function world({ own = -1, things = 3, odd = () => 0, smooth = false, batch = false, live = false, wood, mirror, spot, forest, seen, looks, lenses, before }: { /** three.js has drawn this before the tape listens; what a thing glows with is told only when it is not what the card has */ before?: (thing: number) => number; /** three.js looks what is in the picture */ looks?: (camera: PerspectiveCamera) => void; lenses?: Matrix4[]; /** where a point of the water is in that picture */ spot?: { value: Matrix4 }; /** what a mirror in the world shows the eye */ mirror?: (eye: number) => object; forest?: Object3D; seen?: { value: number }; /** a program that three.js knows nothing of, with so many numbers, draws last */ own?: number; wood?: (draw: number) => number; live?: boolean; batch?: boolean;  things?: number; odd?: (draw: number) => number; smooth?: boolean } = {}) {
   const gl = new Card(), names = ['modelViewMatrix', 'projectionMatrix', 'cameraPosition', 'glow'], locs = names.map(() => ({}));
   const program = { numbers: new Map<object, number[]>(), names: new Map(locs.map((l, i) => [l, names[i]!])) };
   const call = (n: string, ...a: unknown[]): unknown => (gl[n] as (...a: unknown[]) => unknown)(...a);
@@ -50,7 +54,9 @@ function world({ own = -1, things = 3, odd = () => 0, smooth = false, batch = fa
   const alien = { numbers: new Map<object, number[]>(), names: new Map<object, string>() };
   gl.ACTIVE_UNIFORMS = 0x8b86; gl.getProgramParameter = (p: unknown, what: number) => (p === alien && what === 0x8b86 ? own : 1);
   const glass = { numbers: new Map<object, number[]>(), names: new Map<object, string>() }, shows = {}, where = {};
-  let first = true, home: unknown = null, hung = false;
+  const kept: number[] = [];
+  let first = true, home: unknown = null, hung = false, glows = before;
+  const glow = (x: number): void => { if (kept[0] !== x) { kept[0] = x; call('uniform1f', locs[3], x); } };
   const put = new Matrix4();
   glass.names.set(where, 'textureMatrix');
   const picture = {}, places = Array.from({ length: things }, (_, i) => new Matrix4().makeTranslation(i, 1, -5 - i));
@@ -59,7 +65,7 @@ function world({ own = -1, things = 3, odd = () => 0, smooth = false, batch = fa
   let on: unknown = null, turns = 0;
   const renderer = {
     getContext: () => gl, state: { useProgram: (p: unknown) => { if (on !== p) { call('useProgram', p); on = p; } } },
-    info: { autoReset: true, render: { calls: 0 }, programs: [{ program, getUniforms: () => ({ seq: locs.map((addr, i) => ({ id: names[i], addr, type: 0x8b5c })) }) }, { program: shade, getUniforms: () => ({ seq: [] }) }, { program: glass, getUniforms: () => ({ seq: [{ id: 'tReflect', addr: shows, type: 0x8b5e }, { id: 'textureMatrix', addr: where, type: 0x8b5c }] }) }] },
+    info: { autoReset: true, render: { calls: 0 }, programs: [{ program, getUniforms: () => ({ seq: locs.map((addr, i) => ({ id: names[i], addr, type: 0x8b5c, ...(i === 3 && { cache: kept }) })) }) }, { program: shade, getUniforms: () => ({ seq: [] }) }, { program: glass, getUniforms: () => ({ seq: [{ id: 'tReflect', addr: shows, type: 0x8b5e }, { id: 'textureMatrix', addr: where, type: 0x8b5c }] }) }] },
   };
   const camera = new PerspectiveCamera(70, 1, 0.1, 100), scene = new Scene(), done: string[] = [];
   // It takes along what its camera sees: by the eye's own lens and place each eye would find something else.
@@ -81,9 +87,9 @@ function world({ own = -1, things = 3, odd = () => 0, smooth = false, batch = fa
     renderer.state.useProgram(program);
     call('uniformMatrix4fv', locs[1], false, camera.projectionMatrix.elements);
     call('uniform3fv', locs[2], [camera.matrixWorld.elements[12], camera.matrixWorld.elements[13], camera.matrixWorld.elements[14]]);
-    call('uniform1f', locs[3], odd(turns));
+    if (!glows) call('uniform1f', locs[3], odd(turns));
     call('activeTexture', TEXTURE0); call('bindTexture', TEX, picture);
-    for (const p of places) { call('uniformMatrix4fv', locs[0], false, new Matrix4().multiplyMatrices(camera.matrixWorldInverse, p).elements); renderer.info.render.calls++; call('drawElements', 4, 3, 5123, 0); }
+    for (const [i, p] of places.entries()) { if (glows) glow(glows(i)); call('uniformMatrix4fv', locs[0], false, new Matrix4().multiplyMatrices(camera.matrixWorldInverse, p).elements); renderer.info.render.calls++; call('drawElements', 4, 3, 5123, 0); }
     if (forest) forest.onBeforeRender(renderer as never, scene, camera, null as never, { uniforms: { seen } } as never, null as never);
     if (wood) { call('beginQuery', 0x8d6a, {}); renderer.info.render.calls++; call('drawElementsInstanced', 4, 6, 5123, 0, wood(turns)); call('endQuery', 0x8d6a); }
     if (live && first) { call('bindTexture', TEX, page); call('texImage2D', TEX, 0, 0, 0, 0, 0); call('generateMipmap', TEX); }
@@ -99,6 +105,7 @@ function world({ own = -1, things = 3, odd = () => 0, smooth = false, batch = fa
       call('bindFramebuffer', READ_FB, null); call('bindFramebuffer', DRAW_FB, home);
     }
   };
+  if (before) draw();
   const tape = new GlTape(renderer as unknown as WebGLRenderer, (t) => done.push(t));
   const eyes = [-0.03, 0.03].map((x) => ({ matrixWorld: new Matrix4().makeTranslation(x, 0, 0), projectionMatrix: lenses?.[+(x > 0)] ?? new PerspectiveCamera(80, 1 + x, 0.1, 100).projectionMatrix.clone() }));
   /** One picture for the headset. What the card has drawn for the second eye, and how often three.js was asked. */
@@ -116,7 +123,7 @@ function world({ own = -1, things = 3, odd = () => 0, smooth = false, batch = fa
   };
   /** What three.js itself says for the second eye, at the same moment. */
   const truth = (): Drawn[] => { gl.drawn = []; draw(); return gl.drawn; };
-  return { believed: () => on, gl, tape, frame, truth, buffers, smoothed, done, picture, places, renderer };
+  return { glow: (f: (thing: number) => number) => { glows = f; }, believed: () => on, gl, tape, frame, truth, buffers, smoothed, done, picture, places, renderer };
 }
 
 /** The numbers go through 32 bits on the way, as on a real card. */
@@ -328,6 +335,26 @@ describe('the second eye on WebGL', () => {
       return order;
     });
     expect(new Set(orders[0])).toEqual(new Set(orders[1]));
+  });
+
+  it('a number that three.js has sent before anybody listened, and tells anew in the middle of a picture', () => {
+    const w = world({ before: () => 0.5 });
+    for (let t = 0; t < 4; t++) w.frame(t);
+    expect(w.tape.stats.played).toBe(1);
+    w.glow((i) => (i ? 0.2 : 0.5)); // something else comes into view
+    const { second, turns } = w.frame(4);
+    expect(turns).toBe(1);
+    expect(second.map((d) => d.numbers.glow![0])).toEqual([0.5, 0.2, 0.2]);
+    alike(second, w.truth());
+  });
+
+  it('a way of blending that was there before anybody listened, and changes in the middle of a picture', () => {
+    const w = world({ before: () => 0.5 }), blends: unknown[] = [];
+    for (let t = 0; t < 4; t++) w.frame(t);
+    w.glow((i) => { if (i === 1) (w.gl.blendFunc as (a: number, b: number) => void)(1, 1); return 0.5; });
+    w.gl.onDraw = () => blends.push(w.gl.blended);
+    w.frame(4);
+    expect(blends.slice(-3)).toEqual(['770,771,1,771', '1,1,1,1', '1,1,1,1']);
   });
 
   it('three.js finds the card as it believes it to be', () => {
