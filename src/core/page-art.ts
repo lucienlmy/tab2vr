@@ -139,10 +139,13 @@ export const inLetters = (cs: Pick<CSSStyleDeclaration, 'backgroundClip'>): bool
 /** Is its colour cut out with a picture? A gradient only fades it at an edge. */
 export function hasCut(cs: Pick<CSSStyleDeclaration, 'maskImage'>): boolean { return !!cs.maskImage && cs.maskImage.includes('url('); }
 
+/** A drawing of the page. `look`: as it was when its last picture was begun; `moves`: not for long like this; `shown`: the last picture that was loaded, it stays until the next one is. */
+interface Known { look?: string; moves?: boolean; shown?: Art; coming?: Art }
+
 /** Pictures made of what can't be drawn on a canvas as it is. They take a moment to load, and are there in one of the next updates. */
 export class PageArt {
   private readonly images = new Map<string, HTMLImageElement>();
-  private readonly drawings = new WeakMap<Element, { look: string; src: string; ink?: string; /** not for long like this */ moves?: boolean; /** the last one that was loaded: it stays until the next one is */ shown?: Art }>();
+  private readonly drawings = new WeakMap<Element, Known>();
 
   constructor(private readonly win: Window & typeof globalThis) {}
 
@@ -178,18 +181,33 @@ export class PageArt {
     return { canvas, src, from, layer, images };
   }
 
-  /** On its own, an icon knows nothing of the page's styles: it takes its colours along. */
+  /**
+   * On its own, an icon knows nothing of the page's styles: it takes its colours along. A picture of a gauge is out of date before it is loaded:
+   * it is shown all the same, and only then the next one is made, of what the page has by then. So the last one comes, too.
+   */
   private drawing(svg: SVGSVGElement, cs: CSSStyleDeclaration): Art | null {
     const { width, height } = svg.getBoundingClientRect();
     if (!width || !height) return null;
-    const style = `color:${cs.color};fill:${cs.fill};stroke:${cs.stroke};stroke-width:${cs.strokeWidth}`, look = [width, height, style, svg.innerHTML].join();
     let known = this.drawings.get(svg);
+    if (!known) this.drawings.set(svg, (known = {}));
+    this.arrived(known);
+    if (known.coming) return known.shown ?? null;
+    const style = `color:${cs.color};fill:${cs.fill};stroke:${cs.stroke};stroke-width:${cs.strokeWidth}`, look = [width, height, style, svg.innerHTML].join();
     // While it fades in or unfolds, it looks different every time without a word in the page.
     const moves = svg.getAnimations({ subtree: true }).some((a) => a.playState === 'running' && a.effect?.getComputedTiming().iterations !== Infinity);
-    if (known?.look !== look || known.moves) this.drawings.set(svg, (known = { look, moves, shown: known?.shown, src: this.sourceOf(svg, width, height, style), ...(/currentcolor/i.test(svg.outerHTML) && { ink: cs.color }) }));
-    const canvas = this.load(known.src);
-    if (canvas) known.shown = { canvas, src: known.src, ...(known.ink && { ink: known.ink }) };
+    if (known.look !== look || known.moves) {
+      const src = this.sourceOf(svg, width, height, style);
+      Object.assign(known, { look, moves, coming: { canvas: this.image(src), src, ...(/currentcolor/i.test(svg.outerHTML) && { ink: cs.color }) } });
+      this.arrived(known);
+    }
     return known.shown ?? null;
+  }
+
+  /** What was on its way is shown once it is loaded, and forgotten if it can't be. */
+  private arrived(known: Known): void {
+    if (!known.coming?.canvas.complete) return;
+    if (known.coming.canvas.naturalWidth) known.shown = known.coming;
+    known.coming = undefined;
   }
 
   private sourceOf(svg: SVGSVGElement, width: number, height: number, style: string): string {
@@ -242,6 +260,11 @@ export class PageArt {
   }
 
   private load(src: string): HTMLImageElement | null {
+    const image = this.image(src);
+    return image.complete && image.naturalWidth ? image : null;
+  }
+
+  private image(src: string): HTMLImageElement {
     let image = this.images.get(src);
     if (!image) {
       image = new this.win.Image();
@@ -249,6 +272,6 @@ export class PageArt {
       this.images.set(src, image);
       if (this.images.size > KEPT) this.images.delete(this.images.keys().next().value!);
     }
-    return image.complete && image.naturalWidth ? image : null;
+    return image;
   }
 }

@@ -258,6 +258,25 @@ test('a drawing whose colours are in the styles of the page has them in VR', asy
   expect(await errors(page)).toEqual([]);
 });
 
+test('a gauge cut into a shape is there in VR while it moves, and stands in the end where the page has it', async ({ page }) => {
+  await open(page, 'ui=menu');
+  await enterVrByKey(page);
+  await expect.poll(() => cyan(page), 'the menu').toBeGreaterThan(200);
+  await page.waitForTimeout(500);
+  const before = await cyan(page);
+  await page.evaluate(() => {
+    document.body.insertAdjacentHTML('beforeend', `<svg id="revs" style="position:fixed;z-index:1;left:40px;top:300px" width="200" height="200" viewBox="0 0 10 10">
+      <defs><clipPath id="teeth"><circle cx="5" cy="5" r="5"/></clipPath></defs><rect width="10" height="10" fill="#0ff" clip-path="url(#teeth)"/><path id="hand" d="M0 0V1" stroke="#fff"/></svg>`);
+    let n = 0;
+    const moving = setInterval(() => document.querySelector('#hand')!.setAttribute('d', `M${(++n % 1000) / 100} 0V1`), 16);
+    Object.assign(window, { stopRevs: () => { clearInterval(moving); document.querySelector('#revs rect')!.setAttribute('fill', '#000'); } });
+  });
+  await expect.poll(() => cyan(page), 'while it moves').toBeGreaterThan(before + 200);
+  await page.evaluate(() => (window as unknown as { stopRevs(): void }).stopRevs());
+  await expect.poll(() => cyan(page), 'what it says last').toBeLessThan(before + 50);
+  expect(await errors(page)).toEqual([]);
+});
+
 test('a map in a round button is not hidden by the colour of the button', async ({ page }) => {
   await open(page, 'ui=menu');
   await enterVrByKey(page);
