@@ -5,6 +5,8 @@
 // smoothly, too, so neither says much about it. What is sent to bring the camera back therefore goes with two frames of four only, and only
 // what the camera does from frame to frame counts. While it is pulled, the mouse goes a hair to and fro: so its end shows also with a still hand.
 // A camera that follows the mouse late answers a frame's move only in part, too, but does the rest in the next one: there nothing is told.
+// One that does nothing at once and all of it a whole frame or two later is no such camera: the page only shows its view that much later. Then
+// each move is held against what the camera does that many frames after it.
 // A page that only turns less while the player takes aim does not move its camera by itself.
 
 const FELT = 0.0015; // radians: a smaller move says nothing about how much the camera turns for it
@@ -26,6 +28,8 @@ const DOUBT = 60; // frames in which nothing shows that it is still pulled: a gu
 const LONGEST = 6000; // ms by the page's own clock:
 const STEP = 50; // it goes this much a frame at most, as pages do that would not jump after a slow one
 const SWAY = 0.0017; // radians, to and fro: a tenth of a degree
+const LATEST = 2, SHOWS = 0.15; // frames that a view may be behind; the camera does at least so much of a move in one of them
+const AHEAD = 6, MOST = 12; // frames that say it is another one than was thought, and how many of them count
 const TRAILS = 20, NEAR = 4; // frames that show a camera which follows late, and how many of its moves it is behind at most
 
 export class PagePull {
@@ -58,24 +62,38 @@ export class PagePull {
   private twice = 0;
   private count = 0;
   private trails = 0;
+  /** what was sent in the last frames, the newest first */
+  private line: number[] = [];
+  /** so many frames after a move the camera shows it */
+  private late = 0;
+  /** for each number of frames: how many have said lately that it is this one */
+  private votes = [0, 0, 0];
   /** The page has its camera pulled aside now. */
   held = false;
 
   /** The hand was away, or the player took aim. How much the camera turns usually is as it was. */
-  reset(): void { this.last = null; this.rows = []; this.calm(); }
+  reset(): void { this.last = null; this.rows = []; this.line = []; this.calm(); }
 
   /** Once a frame. `view`: where the page's camera looks; `sent`: how far the mouse was to turn it since the last time. Returns where the page aims. */
   poll(view: number, sent: number, now: number): number {
+    this.line = [sent, ...this.line.slice(0, LATEST + LOOKS)];
+    const aim = this.told(view, this.line[this.late] ?? 0, now);
+    return this.held ? aim + this.usual * this.line.slice(0, this.late).reduce((a, x) => a + x, 0) : aim; // with what is sent already, and not yet to be seen
+  }
+
+  private told(view: number, sent: number, now: number): number {
     const by = view - (this.last ?? view), first = this.last === null;
     this.last = view;
     this.time += Math.min(STEP, now - this.now);
     this.now = now;
     this.count++;
-    if (first || this.trails >= TRAILS) return this.meant = view;
+    if (first) return this.meant = view;
     const due = this.usual * sent;
     this.meant += due;
     this.seen = [...this.seen.slice(1 - LOOKS), [sent, by]];
     this.rows = [...this.rows.slice(1 - LOOKS), [sent, by]];
+    if (this.isLater()) return this.held ? this.meant : this.meant = view;
+    if (this.trails >= TRAILS) return this.meant = view;
     this.slip = this.slip * 0.8 + by - due;
     const strange = Math.abs(this.slip) >= ODD;
     if (!this.odd) {
@@ -130,6 +148,28 @@ export class PagePull {
   }
 
   private calm(): void { this.odd = this.held = false; this.quiet = this.slip = 0; this.seen = []; }
+
+  /** Whether the camera shows a move in another frame than was thought. What it did is then held against the right ones. */
+  private isLater(): boolean {
+    const { votes } = this;
+    for (let late = 0; late <= LATEST; late++) {
+      const { much, rest, off } = this.answer(this.shifted(late)), so = much - off > this.usual * SHOWS && Math.abs(rest) + off < much * SHARE;
+      if (!so) continue;
+      this.trails = Math.max(0, this.trails - 3);
+      for (let i = 0; i <= LATEST; i++) votes[i] = Math.max(0, Math.min(MOST, votes[i]! + (i === late ? 1 : -1)));
+    }
+    const to = votes.indexOf(Math.max(...votes));
+    if (votes[to]! < votes[this.late]! + AHEAD) return false;
+    this.rows = this.shifted(to);
+    this.late = to;
+    this.trails = this.twice = 0;
+    if (this.held) this.seen = this.rows; else this.calm();
+    return true;
+  }
+
+  private shifted(late: number): Array<[sent: number, by: number]> {
+    return this.rows.map(([, by], i) => [this.line[this.rows.length - 1 - i + late] ?? 0, by]);
+  }
 
   /** The view turns that much less the other way, too. */
   private alike(much: number): boolean {

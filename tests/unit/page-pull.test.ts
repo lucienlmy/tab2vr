@@ -81,6 +81,23 @@ describe('PagePull', () => {
       expect(worst, `${phase}, ${start}, ${shake}`).toBeLessThan(2);
     }
   });
+  it('nor when the page shows its view a whole frame or two later', () => {
+    for (const late of [1, 2]) for (const phase of [0, 1, 2, 3]) {
+      let look = 0, yaw = 0, now = 0, t = 0, w = 0, worst = 0;
+      const views: Array<{ yaw: number; pitch: number }> = [];
+      const aim = new MouseAim({ turn: 0.002 }, (x, y) => { yaw -= x * 0.002; look -= y * 0.002; });
+      while (t < 24) {
+        t += 1 / 72; now += 1000 / 72;
+        const pulled = (t > 9 && t < 13) || (t > 19 && t < 23);
+        w += ((pulled ? 0.78 : 0) - w) * (1 - Math.exp(-14 / 72));
+        views.push({ yaw, pitch: look + (-0.237 - look) * w });
+        const hand = (-5 + 14 * Math.sin(t * 2.9 + phase)) * DEG;
+        aim.poll(views[Math.max(0, views.length - 1 - late)]!, { yaw: 12 * DEG * Math.sin(t * 2.1 + phase), pitch: hand }, { x: 0, y: 0 }, true, now, 0);
+        if ((t > 9.9 && t < 13) || (t > 19.9 && t < 23)) worst = Math.max(worst, Math.abs(look - hand) / DEG);
+      }
+      expect(worst, `${late} frames, ${phase}`).toBeLessThan(3);
+    }
+  });
   it('a page that takes no notice of the mouse for a while has the hand again soon after, wherever that has gone', () => {
     // A blow in slow motion: the camera flies by itself, and the player looks where they looked before.
     let look = 0, now = 0;
