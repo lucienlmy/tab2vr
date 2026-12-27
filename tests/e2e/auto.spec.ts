@@ -151,6 +151,12 @@ test('while the graphics card is busy the words of a HUD do not wait for what th
     const g = WebGL2RenderingContext.prototype, ask = g.getSyncParameter;
     Object.assign(window, { __busy: true });
     g.getSyncParameter = function (sync, name) { return (window as unknown as { __busy: boolean }).__busy && this.canvas instanceof OffscreenCanvas ? this.UNSIGNALED : ask.call(this, sync, name); };
+    // The thread that fetches the canvas has a card of its own to ask: its work waits as long.
+    const w = Worker.prototype, send = w.postMessage as (...a: unknown[]) => void;
+    w.postMessage = function (this: Worker, ...a: unknown[]) {
+      const go = () => { if ((window as unknown as { __busy: boolean }).__busy) setTimeout(go, 20); else send.apply(this, a); };
+      go();
+    } as typeof w.postMessage;
   });
   const errors = await open(page, 'mode=composer&ui=canvas');
   await page.evaluate(() => document.body.insertAdjacentHTML('beforeend', '<div style="position:fixed;left:20px;bottom:20px;font:40px sans-serif;color:#fff">HEALTH 100</div>'));
