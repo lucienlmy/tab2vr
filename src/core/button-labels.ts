@@ -122,7 +122,16 @@ export function rowsOf(s: State): Row[] {
     if (!text && code === 'Button0' && words.walks) { rows.push({ hand, part: at[2], how: '', icon: '👆', text: 'Pick' }); continue; }
     if (text) rows.push({ hand, part: at[2], how: shot && words.swings && words.pulls ? 'hold + move' : way ? ARROW[way]! : /press/.test(control) ? 'press' : control.endsWith('-hold') ? 'hold' : '', icon, text, ...(now && { now }) });
   }
-  return rows;
+  return s.aims && !s.flies && !wheels && !words.swings ? pointed(rows) : rows;
+}
+
+/** Pages call it "Aim" to hold the weapon up. In the headset the right hand aims, all the time: who only reads "Aim" beside the left trigger looks for it there. */
+function pointed(rows: Row[]): Row[] {
+  const fires = rows.findIndex((r) => r.hand === 'right' && r.part === 'trigger' && r.icon === NAMES.fire![0]);
+  if (fires < 0) return rows;
+  const out = rows.map((r) => (r.hand === 'left' && /^aim$/i.test(r.text) ? { ...r, text: 'Steady aim' } : r));
+  out.splice(fires, 0, { hand: 'right', part: 'trigger', how: 'point', icon: NAMES.aim![0], text: 'Aim' });
+  return out;
 }
 
 /** A page that lists its keys, and none of them for a weapon, has nothing to shoot with: a walk, a dive. */

@@ -240,6 +240,19 @@ describe('flight and names of the buttons', () => {
     w.now.set('ShiftLeft', 'Fly'); w.now.set('Space', 'Drop');
     expect(airKeys(s)).toEqual({ fly: 10, jump: 0, hangs: true });
   });
+  it('where the hand aims the picture says so beside the trigger that fires, and the other trigger only holds the weapon steady', () => {
+    const pad = new PadNames(); pad.take(padIn(PAD));
+    const said = (s: Partial<State>, hand: string) => rowsOf(state({ words: new KeyWords(), pad, channel: 'gamepad', ...s })).filter((r) => r.hand === hand && r.part === 'trigger').map((r) => `${r.how} ${r.text}`.trim());
+    expect(said({}, 'right')).toEqual(['point Aim', 'Fire']);
+    expect(said({}, 'left')).toEqual(['Steady aim']);
+    expect(said({ aloft: true, leaves: true }, 'right')).toEqual(['point Aim', 'Fire']);
+    // the stick turns the camera, or it is a plane: the hand aims at nothing there
+    for (const s of [{ aims: false, looks: true }, { flies: true }]) { expect(said(s, 'right')).toEqual(['Fire']); expect(said(s, 'left')).toEqual(['Aim']); }
+    // with keys and the mouse it is the same
+    const keys = layoutOf('mouse'), texts = (aims: boolean) => rowsOf(state({ keys, aims, words: new KeyWords() })).filter((r) => r.part === 'trigger').map((r) => `${r.hand} ${r.how} ${r.text}`.replace(/ +/g, ' '));
+    expect(texts(true).filter((t) => /^right point Aim$/.test(t))).toHaveLength(1);
+    expect(texts(false).filter((t) => /point/.test(t))).toHaveLength(0);
+  });
   it('a plane on a gamepad: a table that has a name and a number for each button', () => {
     const w = new KeyWords(), pad = new PadNames();
     pad.take(padIn('a={flight:{name:"LS",x:0,y:1},autopilot:{name:`A`,button:0},flaps:{name:`B`,button:1},views:{name:`Y`,button:3},yawLeft:{name:`LB`,button:4},yawRight:{name:`RB`,button:5},decrease:{name:`LT`,button:6},increase:{name:`RT`,button:7},dpadLeft:{name:`←`,button:14}},b={x:{button:9}}'));
