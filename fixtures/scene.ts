@@ -738,7 +738,7 @@ if (params.get('hand') === 'hung') { scene.add(camera.add(held)); held.position.
 if (params.has('zup')) { // the same place in a world with z up
   for (const [world, eye] of [[scene, camera], [handScene, handCamera]] as const) { world.rotation.x = Math.PI / 2; world.up.set(0, 0, 1); world.add(eye); eye.up.set(0, 0, 1); }
 }
-const look = { clock: 0, yaw: 0, pitch: 0, shots: 0, skipped: 0 };
+const look = { clock: 0, yaw: 0, pitch: 0, shots: 0, skipped: 0, fire: 0 };
 if (shooter) {
   const canvas = renderer.domElement;
   Object.assign(state, { look });
@@ -906,6 +906,7 @@ function play(time: number): void {
   const eye = { position: camera.position.clone(), quaternion: camera.quaternion.clone() };
   if (own) camera.updateMatrix();
   camera.updateMatrixWorld();
+  look.fire = Math.atan2(camera.matrixWorld.elements[8]!, camera.matrixWorld.elements[10]!); // it shoots that way: the kick of the gun is added there
   if (!apart) {
     handCamera.position.copy(own ? eye.position : camera.position);
     handCamera.quaternion.copy(own ? eye.quaternion : camera.quaternion);

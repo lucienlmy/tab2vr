@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { aim, aimAt, button, enterVr, eyes, frames, tapY } from './helpers';
 
 // Pages without a profile: what plays them is found out from what they listen to and how their camera moves.
-interface Game { look: { yaw: number; pitch: number; shots: number }; keys: Set<string>; car: { speed: number; yaw: number; turns: number }; camera: { position: { toArray(): number[] } } }
+interface Game { look: { yaw: number; pitch: number; shots: number; fire: number }; keys: Set<string>; car: { speed: number; yaw: number; turns: number }; camera: { position: { toArray(): number[] } } }
 interface Report { picture: { mode: string } | null; controls: { channel: string | null; person: string; wheel: boolean; flies: boolean; turn: number; keys: Record<string, string> }; menuScreen: { state: string }; log: string[] }
 const report = (page: Page) => page.evaluate(() => window.__tab2vr.report() as unknown as Report);
 const channel = (page: Page) => report(page).then((r) => r.controls.channel);
@@ -44,6 +44,19 @@ test('a shooter: a click catches the mouse, the hand aims and shoots, Y lets go 
   await expect.poll(() => page.evaluate(() => !!document.pointerLockElement), 'and goes on').toBe(true);
   expect(await report(page)).toMatchObject({ controls: { person: 'first' } });
   expect((await report(page)).log.filter((l) => /error/i.test(l) && !/GL error: 0/.test(l))).toEqual([]);
+});
+
+test('a shooter with a hero that reads a gamepad and has caught the mouse, too: it shoots where the hand points, not where the head looks', async ({ page }) => {
+  await open(page, 'mode=shooter&behind=2');
+  await page.evaluate(() => { void document.querySelector('canvas')!.requestPointerLock(); });
+  await expect.poll(() => channel(page), 'it shows its hero').toBe('gamepad');
+  await point(page, 0);
+  await page.waitForTimeout(500);
+  await point(page, 0.4);
+  await expect.poll(async () => (await look(page)).yaw, 'the hand turns its view').toBeGreaterThan(0.15);
+  expect(await channel(page), 'it still has its gamepad').toBe('gamepad');
+  const { fire, yaw } = await look(page);
+  expect(fire, 'the line of fire').toBeCloseTo(yaw, 2);
 });
 
 test('a menu that comes as the page loses the mouse, and that only its own button closes: Y opens it and goes on with the game, each time', async ({ page }) => {

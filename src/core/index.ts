@@ -1480,7 +1480,7 @@ export class Tab2VR {
     // It was taken for the first person at first: the hand has turned the page's view, and nothing would bring it up again.
     if (aim && this.stickLook && aim.heading !== null && lock.element) this.stickLook.back({ yaw: aim.heading, pitch: aim.level ?? 0 }, at);
     if (this.rig && !this.stickLook?.goesBack) this.rig.heading = null;
-    if (this.eyeFrames) { this.eyeFrames.aiming = null; this.eyeFrames.poses = controls.channel === 'mouse' ? 'none' : 'matrices'; }
+    if (this.eyeFrames) { this.eyeFrames.aiming = null; this.eyeFrames.poses = controls.channel === 'mouse' || controls.mouse ? 'none' : 'matrices'; }
     this.log.note(`controls: ${controls.channel}${controls.channel === 'mouse' ? ', ' + controls.person + ' person' : ''}, ${controls.why}`);
   }
 
@@ -1695,7 +1695,7 @@ export class Tab2VR {
     this.eyeFrames.holding = !!p.handCamera;
     this.eyeFrames.detail = this.detail = this.newDetail(); // what is known is about another way to draw
     if (this.picksPicture && this.finish) this.eyeFrames.finish = new FinishPass(v.renderer, this.finish);
-    if (this.controls) this.eyeFrames.poses = this.controls.channel === 'mouse' ? 'none' : 'matrices';
+    if (this.controls) this.eyeFrames.poses = this.controls.channel === 'mouse' || this.controls.mouse ? 'none' : 'matrices';
     else if (this.picksPicture) this.eyeFrames.poses = 'matrices'; // a profile about the controls says nothing about when the page places its camera
     if (this.picksPicture) {
       this.aimDepth?.dispose();
