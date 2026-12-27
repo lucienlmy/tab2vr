@@ -21,8 +21,10 @@ for (const three of ['three', 'three-r150', 'three-r128']) {
       expect(red.left.count).toBeGreaterThan(100);
       expect(red.right.count).toBeGreaterThan(100);
       expect(red.left.x - red.right.x, 'a near object is further right for the left eye').toBeGreaterThan(0.01);
-      if (mode === 'composer' || mode === 'normals') await expect.poll(async () => { const { left, right } = await eyes(page, 'magenta'); return Math.min(left.count, right.count); }, 'flat overlay hangs before both eyes').toBeGreaterThan(40);
-      else expect((await eyes(page, 'magenta')).left.count, 'flat overlay is not drawn in VR').toBe(0);
+      await expect.poll(async () => { const { left, right } = await eyes(page, 'magenta'); return Math.min(left.count, right.count); }, 'the mark of the HUD hangs before both eyes').toBeGreaterThan(40);
+      const { left, right } = await eyes(page, 'magenta'), { width, height } = page.viewportSize()!;
+      expect(Math.abs(left.count - right.count), 'the mark is as big for both').toBeLessThan(left.count * 0.2);
+      expect(Math.max(left.count, right.count), 'it is as small as on the page, and there once').toBeLessThan(width / 2 * height * 0.01);
 
       const report = await page.evaluate(() => window.__tab2vr.report() as { passes: Record<string, number>; log: string[] });
       expect(report.passes.main).toBeGreaterThan(10);

@@ -7,7 +7,7 @@ for (const three of ['three', 'three-r150']) {
     await page.addInitScript({ path: 'dist/tab2vr.user.js' });
     const errors: string[] = [];
     page.on('pageerror', (e) => errors.push(e.message));
-    await page.goto(`/?three=${three}&mode=layers`);
+    await page.goto(`/?three=${three}&mode=layers&hud=off`);
     await expect.poll(() => frames(page)).toBeGreaterThan(5);
     await enterVr(page);
 
