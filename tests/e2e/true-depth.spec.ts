@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import type { Depth, LiveDepth } from './depth-probe';
-import { enterVr as enter, eyes, frames, putCardsAway, sameSharpness } from './helpers';
+import { enterVr as enter, eyes, frames, putCardsAway, sameSharpness, zeroSettled } from './helpers';
 
 /** The lenses of a real headset look outwards and down. With even ones, two equal pictures look like a faraway scene, not like two pictures. */
 const unevenLenses = (): void => {
@@ -184,6 +184,7 @@ for (const three of ['three', 'three-r150']) {
     const errors = await open(page, `/?three=${three}&mode=hdr&mirror=looks`);
     const way = () => page.evaluate(() => (window.__fixture as never as { mirror: number[] }).mirror);
     await enterVr(page);
+    await zeroSettled(page);
     await expect.poll(async () => (await way())[1]!, { message: 'the water is his by now' }).toBeCloseTo(0, 1);
     await page.evaluate(() => {
       const { rig } = window.__tab2vr as never as { rig: { follow(...a: unknown[]): void; world: { elements: number[] } } }, { follow } = rig, places: number[][] = [];
