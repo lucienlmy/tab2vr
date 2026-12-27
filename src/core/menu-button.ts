@@ -64,7 +64,7 @@ const press = (win: Win, el: HTMLElement): void => {
 export class MenuButton {
   /** It has brought a menu: Y presses it from now on. */
   known: HTMLElement | null = null;
-  private asked: { at: number; shown: Shown; stood: boolean; el: HTMLElement | null; /** it was called a pause as it was pressed */ pause?: boolean; /** the button for the pause was faded away as Y was pressed */ faded?: boolean } | null = null;
+  private asked: { at: number; shown: Shown; stood: boolean; el: HTMLElement | null; /** it was called a pause as it was pressed */ pause?: boolean; /** the button for the pause was faded away as Y was pressed */ faded?: boolean; /** it has faded away again while we waited, and was called back then */ back?: number } | null = null;
   /** Y was pressed while the button was faded away: it is pressed as soon as it is back. */
   private due: number | null = null;
   private readonly vain = new WeakSet<HTMLElement>();
@@ -117,10 +117,18 @@ export class MenuButton {
       return null;
     }
     if (came) { this.asked = null; return null; }
-    if (now - asked.at < WAIT || (shown.looks ?? LOOKS) - (asked.shown.looks ?? 0) < LOOKS) return null;
-    this.asked = null;
-    if (!asked.stood && now - this.movedAt > STILL) return null; // it has stopped without a word: that was the pause
+    if (asked.back === undefined) {
+      if (now - asked.at < WAIT || (shown.looks ?? LOOKS) - (asked.shown.looks ?? 0) < LOOKS) return null;
+      this.asked = null;
+      if (!asked.stood && now - this.movedAt > STILL) return null; // it has stopped without a word: that was the pause
+    }
     const el = this.find();
+    if (!el && asked.faded) { // where our looks are slow the strip is gone again by now
+      const away = asked.back === undefined ? this.hid() : null;
+      if (away && !this.vain.has(away)) { this.wake(away); this.asked = { ...asked, back: now }; } else if (asked.back !== undefined && now - asked.back > WAIT) this.asked = null;
+      return null;
+    }
+    this.asked = null;
     if (!el || this.vain.has(el)) return null;
     this.asked = { ...asked, at: now, shown, el, faded: false, pause: rank(nameOf(el)) === 2 };
     press(this.win, el);
