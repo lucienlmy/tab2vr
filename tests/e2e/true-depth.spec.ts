@@ -77,7 +77,7 @@ for (const three of ['three', 'three-r150', 'three-r128']) test(`${three}: what 
 });
 
 for (const three of ['three', 'three-r150']) test(`${three}: what the page paints inside of a mask has the shape of that mask for both eyes`, async ({ page }) => {
-  const errors = await open(page, `/?three=${three}&mode=composer&mask=on`), flat = await eyes(page, 'magenta');
+  const errors = await open(page, `/?three=${three}&mode=composer&mask=on&hud=off`), flat = await eyes(page, 'magenta');
   expect(flat.left.count, 'the page itself has it').toBeGreaterThan(100);
   await enterVr(page);
   // As far apart as a ball three meters away: the middle of the lenses, and a little more.

@@ -45,8 +45,9 @@
 //   ?sun=angle | project                composer: draws a glare around its sun, and works out where that is on the screen by the angle of its lens, or asks three.js
 //   ?blur=on                            composer: smears its picture by how far each point has moved since the last frame
 //   ?spot=on                            composer: its last step draws a spot in the middle of the picture
-//   ?shine=live                        raf: a metal ball shows what is around it now, and is drawn before all else
+//   ?shine=live                         raf: a metal ball shows what is around it now, and is drawn before all else
 //   ?mask=on                            composer: paints what is inside of a ball in front of the player magenta, by way of the stencil
+//   ?flat=on | corner                   raf: draws two marks over its world with a flat camera, sprites without a mesh; corner: only into a small part of its picture
 //   ?trail=on                           composer: what has been seen fades out over the next frames
 //   ?drive=walk | steps | car | plane | board | above | range     game: W, A, S and D walk, drive a car, or steer what flies by itself
 //   ?cull=own                           looks up, and leaves out the red box itself when that is not in view
@@ -162,13 +163,20 @@ function turned(draw: () => void): void {
   try { draw(); } finally { [2, 6, 10, 14].forEach((i, k) => { e[i] = own[k]!; }); mark(false); }
 }
 
-const shine = params.get('shine') === 'live' ? new THREE.CubeCamera(0.1, 100, new THREE.WebGLCubeRenderTarget(64)) : null;
+const shine = params.get('shine') === 'live' ? new THREE.CubeCamera(0.1, 100, new THREE.WebGLCubeRenderTarget(16)) : null;
 if (shine) {
   const ball = new THREE.Mesh(new THREE.SphereGeometry(0.1), new THREE.MeshStandardMaterial({ metalness: 1, roughness: 0.2, envMap: shine.renderTarget.texture }));
   ball.position.set(0, 1.2, 1);
   ball.renderOrder = -1;
   shine.position.copy(ball.position);
   scene.add(ball);
+}
+const gauges = params.has('flat') ? { scene: new THREE.Scene(), camera: new THREE.OrthographicCamera(-innerWidth / 2, innerWidth / 2, innerHeight / 2, -innerHeight / 2, 0, 10) } : null;
+for (const side of gauges ? [-1, 1] : []) {
+  const mark = new THREE.Sprite(new THREE.SpriteMaterial({ color: 0xff00ff }));
+  mark.position.set((side * innerWidth) / 4, 0, -1);
+  mark.scale.set(80, 80, 1);
+  gauges!.scene.add(mark);
 }
 
 let composer: EffectComposer | null = null;
@@ -319,7 +327,12 @@ if (mode === 'composer' || mode === 'normals' || mode === 'game' || shooter) {
     ball.position.set(0, 1.6, 0);
     shape.add(ball);
     composer.addPass(new MaskPass(shape, camera));
-    composer.addPass(new ShaderPass({ uniforms: {}, vertexShader: 'void main() { gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }', fragmentShader: 'void main() { gl_FragColor = vec4(1.0, 0.0, 1.0, 1.0); }' }));
+    const paint = new THREE.Scene(), wall = new THREE.Mesh(new THREE.PlaneGeometry(50, 50), new THREE.MeshBasicMaterial({ color: 0xff00ff, depthTest: false }));
+    wall.position.z = -1;
+    paint.add(wall);
+    const inside = new RenderPass(paint, camera);
+    inside.clear = false;
+    composer.addPass(inside);
     composer.addPass(new ClearMaskPass());
   }
   composer.addPass(new ShaderPass(CopyShader));
@@ -1050,6 +1063,15 @@ function frame(time = 0): void {
   else if (turns) turned(() => renderer.render(scene, camera));
   else { shine?.update(renderer, scene); renderer.render(scene, camera); }
   wetAfter?.();
+  if (gauges) {
+    const small = params.get('flat') === 'corner';
+    renderer.autoClear = false;
+    renderer.clearDepth();
+    if (small) renderer.setViewport(10, 10, 120, 120);
+    renderer.render(gauges.scene, gauges.camera);
+    if (small) renderer.setViewport(0, 0, innerWidth, innerHeight);
+    renderer.autoClear = true;
+  }
   if (over) { // straight to the screen, with no buffer
     renderer.autoClear = false;
     if (near) renderer.getContext().depthRange(0, 0.05); else renderer.clearDepth();

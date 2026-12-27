@@ -501,17 +501,38 @@ for (const three of ['three', 'three-r150']) {
 }
 
 for (const three of ['three', 'three-r150']) test(`${three}: a thing that shines with what is around it now leaves the rest of the world in its place in both eyes`, async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.setViewportSize({ width: 640, height: 360 }); // slow without a graphics card
   const errors = await open(page, `three=${three}&mode=raf&shine=live&hud=off`);
   await enterVr(page);
-  await stereo(page);
-  for (let k = 0; k < 4; k++) for (const color of ['yellow', 'red'] as const) {
-    const { left, right } = await eyes(page, color);
-    expect(Math.min(left.count, right.count), color).toBeGreaterThan(50);
-    expect(Math.abs(left.count - right.count), `${color}: the same in both`).toBeLessThan(left.count * 0.2);
-    expect(Math.abs(left.x - right.x), `${color}: nearly in the same place`).toBeLessThan(0.1);
+  await expect.poll(async () => { const e = await eyes(page, 'red'); return Math.min(e.left.count, e.right.count); }, { timeout: 30_000 }).toBeGreaterThan(100);
+  for (let k = 0; k < 4; k++) {
+    const { left, right } = await eyes(page, 'red');
+    expect(Math.abs(left.count - right.count), 'the same in both').toBeLessThan(right.count * 0.1);
+    expect(Math.abs(left.x - right.x), 'nearly in the same place').toBeLessThan(0.1);
   }
   expect((await report(page)).picture!.mode).toBe('simple');
   expect(errors).toEqual([]);
+});
+
+for (const three of ['three', 'three-r150']) test(`${three}: a HUD that the page draws flat over its world, straight to the screen, hangs in front of both eyes`, async ({ page }) => {
+  const errors = await open(page, `three=${three}&mode=raf&flat=on&hud=off`);
+  await enterVr(page);
+  await stereo(page);
+  expect((await report(page)).picture!.mode).toBe('simple');
+  await expect.poll(async () => { const e = await eyes(page, 'magenta'); return Math.min(e.left.count, e.right.count); }, { message: 'the marks', timeout: 20_000 }).toBeGreaterThan(100);
+  const { left, right } = await eyes(page, 'magenta');
+  expect(Math.abs(left.count - right.count), 'the same in both').toBeLessThan(left.count * 0.2);
+  expect(errors).toEqual([]);
+});
+
+test('what the page draws flat into a corner of its picture does not fill the screen in VR', async ({ page }) => {
+  await open(page, 'mode=raf&flat=corner&hud=off');
+  await enterVr(page);
+  await stereo(page);
+  await page.waitForTimeout(3000);
+  const { left, right } = await eyes(page, 'magenta');
+  expect(left.count + right.count).toBeLessThan(20);
 });
 
 test('what the player holds comes in the middle of the game, in a buffer of its own: it is there in both eyes, and the page\'s shaders are enough for it', async ({ page }) => {

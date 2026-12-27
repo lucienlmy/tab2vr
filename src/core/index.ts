@@ -809,6 +809,12 @@ export class Tab2VR {
       info.isMainScene = false;
       if (camera === v.camera) this.between?.shape(camera, target!, v.shape);
     }
+    // The page draws its world straight to the screen, and then flat things over that. There is nothing to be finished here: it can only be a HUD.
+    if (this.picksPicture && !v.gpu && !this.eyePipeline && !this.frameSteps && this.inXrFrame && this.mainDrawn && v.depth === 1 && info.toScreen && !info.isPerspective && scene !== v.selector.main && !coversPicture(scene, camera) && this.isWhole(r)) {
+      this.stats.aux++;
+      this.drawHud(v, args);
+      return;
+    }
     const kind: PassKind = classifyPass(info);
     this.stats[kind]++;
     if (kind === 'main') {
@@ -842,14 +848,28 @@ export class Tab2VR {
     this.pipelineLayers |= this.seePipeline(v, quad);
   }
 
+  /** What size the page believes its picture to have: without a picture of its own for each eye that is still its window's. */
+  private hudShape({ shape }: View): { w: number; h: number } {
+    const { innerHeight: h } = this.win;
+    return this.eyeFrames?.pictureSize ?? { w: h * shape, h };
+  }
+
+  /** Does the page draw to all of its picture now? Not into a corner of it, as for a small map: that would fill the whole screen in VR. */
+  private isWhole(r: WebGLRenderer): boolean {
+    let w = Infinity, h = Infinity;
+    r.getViewport?.({ copy: (v: { z: number; w: number }) => { w = v.z; h = v.w; } } as never);
+    const { innerWidth, innerHeight } = this.win, { width, height } = this.xrInfo ?? { width: innerWidth, height: innerHeight };
+    return w >= 0.95 * Math.min(innerWidth, width) && h >= 0.95 * Math.min(innerHeight, height);
+  }
+
   /** The page's HUD, drawn with three.js: to the screen in VR, not into the eyes. */
   private drawHud(v: View, args: Parameters<RenderFn>): void {
     const { eyeFrames } = this, r = v.renderer;
-    if (v.gpu || this.hudFailed || !eyeFrames || !this.xrTarget || !this.settings.hud) return;
+    if (v.gpu || this.hudFailed || !this.xrTarget || !this.settings.hud) return;
     try {
       this.hud ??= new DrawnHud(r);
       if (!this.hud.works) { this.hudFailed = true; return; }
-      this.hud.draw(this.frameStats.frames, eyeFrames.eyeNow, eyeFrames.pictureSize, this.xrTarget, () => { v.render.apply(r, args); });
+      this.hud.draw(this.frameStats.frames, eyeFrames?.eyeNow ?? 0, this.hudShape(v), this.xrTarget, () => { v.render.apply(r, args); });
     } catch (e) { this.hudFailed = true; this.log.error('the page\'s drawn HUD', e); }
   }
 
@@ -2574,12 +2594,13 @@ export class Tab2VR {
 
   /** What the page has drawn flat with three.js hangs where our screen is, under what is on that. */
   private showHud(r: WebGLRenderer, host: ScreenHost<VrScreen>, rig: Rig): void {
-    const { hud, settings, xrTarget, win } = this, { frames } = this.frameStats, size = this.eyeFrames?.pictureSize;
-    if (!hud || this.hudFailed || !xrTarget || !size) return;
+    const { hud, settings, xrTarget, win } = this, { frames } = this.frameStats;
+    if (!hud || this.hudFailed || !xrTarget || !this.active) return;
     try {
       hud.look(frames);
       const screen = settings.hud && hud.has(frames) ? this.ui.screenFor(host) : null;
       if (!screen) return;
+      const size = this.hudShape(this.active);
       const { menuWidth: width, menuDistance: far } = settings, height = (width * win.innerHeight) / win.innerWidth, place = hudPlace(size.w / size.h, { width, height });
       hud.show(xrTarget, r.xr.getCamera().cameras as unknown as HudEye[], screen.under(rig, width * place.w, height * place.h, far));
     } catch (e) { this.hudFailed = true; this.log.error('the page\'s drawn HUD', e); }
