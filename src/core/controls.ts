@@ -1,6 +1,7 @@
 // Pages without a profile: what plays them, from facts about their input and their camera. Nothing is pressed here to find out:
 // all of it is learnt from what the player does.
 import type { Control, KeyMap, Smooth } from './keys';
+import { PRESS } from './keys';
 import { KeyWords, type Act, type Word } from './key-words';
 import type { MouseLook } from './mouse-look';
 import { CursorStick } from './cursor-stick';
@@ -400,7 +401,7 @@ export class WheelWatch {
   private from: { pos: Vec; yaw: number; at: number; side: number } | null = null;
 
   poll(side: number, pos: Vec, yaw: number, now: number): void {
-    const way = Math.abs(side) > 0.5 ? Math.sign(side) : 0, { from } = this;
+    const way = Math.abs(side) > PRESS ? Math.sign(side) : 0, { from } = this;
     if (!way || !from || from.side !== way) { this.from = way ? { pos, yaw, at: now, side: way } : null; return; }
     if (now - from.at < STEP) return;
     this.from = { pos, yaw, at: now, side: way };
@@ -453,7 +454,7 @@ export class RollWatch {
     if (!coast.from) { coast.from = here; return; }
     if (now - coast.from.at < 300) return;
     const left = speed(coast.from, here) / coast.speed;
-    if (coast.speed > 0.002 && (left > 0.4 || left < 0.05)) this.vote(left < 0.05 ? -1 : left > 0.6 && left < 1.3 ? 2 : 1); // hardly slower after all that time: no feet do that
+    if (coast.speed > 0.002 && ((left > 0.4 && left < 3) || left < 0.05)) this.vote(left < 0.05 ? -1 : left > 0.6 && left < 1.3 ? 2 : 1); // hardly slower after all that time: no feet do that; much faster is a jump to another place
     this.coast = null;
   }
 

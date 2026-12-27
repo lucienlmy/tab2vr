@@ -25,7 +25,7 @@ const AXES: Record<Direction, [axis: number, sign: number]> = { up: [3, -1], dow
 const HOLD_MS = 500; // shorter than what tab2vr itself does with a held button
 const TAP_MS = 80; // how long a page sees the key of a tap
 const STEER = { least: 0.15, most: 0.9, period: 110 }; // ms: short enough for the wheels, long enough for a page that draws seldom to see each press
-const PRESS = 0.45, RELEASE = 0.3; // apart, so that a stick held near the edge doesn't chatter
+export const PRESS = 0.45, RELEASE = 0.3; // apart, so that a stick held near the edge doesn't chatter
 
 const NAMED: Record<string, [key: string, keyCode: number]> = {
   Space: [' ', 32], Escape: ['Escape', 27], Enter: ['Enter', 13], Tab: ['Tab', 9],

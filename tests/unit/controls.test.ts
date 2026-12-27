@@ -194,6 +194,10 @@ describe('what a page is played with', () => {
     car.run(100);
     car.run(200, { walks: true, side: 1 }, (i) => ({ yaw: -i * 0.01, pos: [i * 0.1, 1.6, 0] }));
     expect(car.c.wheel).toBe(true);
+    const half = game();
+    half.run(100);
+    half.run(200, { walks: true, side: 0.5 }, (i) => ({ yaw: -i * 0.01, pos: [i * 0.1, 1.6, 0] }));
+    expect(half.c.wheel, 'the key is down with half a stick, too').toBe(true);
     feet.run(100);
     feet.run(200, { walks: true, side: 1 }, (i) => ({ pos: [i * 0.05, 1.6, 0] }));
     expect(feet.c.wheel).toBe(false);
