@@ -12,7 +12,7 @@
 //                                               the picture small, smears it widely, and adds it to the buffer of the world,
 //                                               where the red at the bottom gets below zero
 //   ?hands=move                        cockpit: every other second the driver's hands move, and the page draws how fast with the camera of the car
-//   ?samples=4                         composer, normals, game, shooter: its buffer has several samples to a pixel
+//   ?samples=4                         composer, normals, game, shooter: its buffer has several samples to a pixel; hdr: what the river shows has
 //   ?wall=6                            a grey wall across the world, so many units ahead of where it begins
 //   ?mirror=off                       without the small mirror that all worlds here have
 //   ?mirror=looks                      hdr: its player looks up, and the camera of the reflection down as steeply: it asks the player's where it looks
@@ -429,6 +429,7 @@ if (mode === 'hdr' || mode === 'water') {
   }));
   quad.frustumCulled = false;
   hdr = { world, reflection: buffer(0.7), below, quad };
+  if (params.has('samples')) Object.assign(hdr.reflection, { samples: Number(params.get('samples')), storeMultisampledDepthBuffer: false });
   if (params.get('steps') === 'camera') { // one mesh for all steps, drawn with the camera of the world; the world's materials have the same uniforms
     const last = quad.material as THREE.ShaderMaterial, small = buffer(0.5), stage = new THREE.Scene().add(quad);
     const first = new THREE.ShaderMaterial({ uniforms: { map: { value: null }, gain: { value: 1 } }, vertexShader: last.vertexShader, fragmentShader: last.fragmentShader, depthTest: false });

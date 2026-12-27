@@ -61,17 +61,19 @@ export class MirrorShift {
       draw();
       return this.try(() => this.copy(target));
     }
-    // Smoothed pictures are merged at the end, and their depth is thrown away then: that is the last moment to look at it.
+    // Smoothed pictures are merged at the end, and their depth may be thrown away then: that is the last moment to look at it.
     const own = Object.getOwnPropertyDescriptor(gl, 'invalidateFramebuffer'), native = gl.invalidateFramebuffer;
     gl.invalidateFramebuffer = (...args) => { if (this.renderer.getRenderTarget() === target) this.try(() => aside(gl, () => this.copy(target))); native.apply(gl, args); };
     try { draw(); } finally { if (own) Object.defineProperty(gl, 'invalidateFramebuffer', own); else delete (gl as Partial<WebGL2RenderingContext>).invalidateFramebuffer; }
+    if (!this.copies.get(target)?.fresh) this.try(() => this.copy(target, true)); // on a computer three.js mostly leaves it where it was
   }
 
   private try(what: () => void): void { try { what(); } catch { this.failed = true; } }
 
-  private copy(target: WebGLRenderTarget): void {
+  /** `after`: three.js is done, and has gone back to the buffer that it has drawn into. */
+  private copy(target: WebGLRenderTarget, after = false): void {
     const { gl } = this, { width, height } = target, many = (target.samples ?? 0) > 0;
-    const read = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING) as WebGLFramebuffer | null, draw = gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING) as WebGLFramebuffer | null, source = many ? read : draw;
+    const read = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING) as WebGLFramebuffer | null, draw = gl.getParameter(gl.DRAW_FRAMEBUFFER_BINDING) as WebGLFramebuffer | null, source = many && !after ? read : draw;
     if (!source) return;
     let to = this.copies.get(target);
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, source);
