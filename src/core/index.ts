@@ -46,6 +46,7 @@ import { keepOver } from './kept-hooks';
 import { LaserPointer, rayOf, type Laser, type LaserMode, pulse } from './laser';
 import { forBoth, type GlTape } from './gl-tape';
 import { LateReads } from './late-reads';
+import { LateThings, type LateBuilder, type LateRenderer } from './late-things';
 import { LayerParts, withEyeLayers } from './layers';
 import { LastPicture } from './last-picture';
 import { LeanWorld } from './lean-world';
@@ -321,6 +322,7 @@ export class Tab2VR {
   private lean: LeanWorld | null = null;
   private unseenShadows: UnseenShadows | null = null;
   private frameSteps: FrameSteps | null = null;
+  private late: LateThings | null = null;
   private readonly lensMiddle: LensMiddle;
   private readonly scenePasses = new ScenePasses();
   private readonly devices: GpuDevices;
@@ -1832,7 +1834,12 @@ export class Tab2VR {
     this.copies = new CameraCopies(v.camera!);
     fewerWrites(gpu); // before the others that listen to three.js
     this.eyePipeline = new EyePipeline(v.renderer, gpu, v.render, () => v.selector.main, this.copies, () => this.settings.framebufferScale * (this.detail?.told.scale ?? 1), (c) => this.ownLens(c));
+    this.lateThings(gpu);
     if (v.still) { this.eyePipeline.begin(v.still); v.still = null; }
+  }
+
+  private lateThings(gpu: GpuRenderer): void {
+    this.late ??= new LateThings(gpu.backend as unknown as LateBuilder, gpu as unknown as LateRenderer, () => this.inXrFrame, () => this.win.performance.now(), () => this.frameStats.frames);
   }
 
   private useFrameSteps(v: View, gpu: GpuRenderer): void {
@@ -2375,6 +2382,7 @@ export class Tab2VR {
     this.attempt('gpu timer', () => timer?.dispose());
     this.attempt('solid picture', () => solid?.dispose());
     if (!v.pageLoop) this.attempt('last picture', () => { const left = eyePipeline?.leave(); if (left) { this.dropStill(v); v.still = left; } });
+    this.attempt('late things', () => { if (this.late?.told.late) this.log.info(`${this.late.told.late} new materials were built aside, ${this.late.told.longest} ms at most`); this.late?.dispose(); this.late = null; });
     this.attempt('eye pipeline', () => eyePipeline?.dispose());
     this.attempt('frame steps', () => frameSteps?.dispose());
     this.attempt('camera copies', () => copies?.dispose());
