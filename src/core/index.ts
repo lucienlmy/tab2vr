@@ -51,6 +51,7 @@ import { LeanWorld } from './lean-world';
 import { Unseen } from './unseen';
 import { UnseenShadows } from './unseen-shadows';
 import { coversPicture } from './overlays';
+import { keepPlaces } from './eye-place';
 import { DrawnHud, hudPlace, type HudEye } from './drawn-hud';
 import { capturePageErrors, Log, readJson, safeLocalStorage } from './log';
 import { hookMath } from './math-hooks';
@@ -2477,7 +2478,7 @@ export class Tab2VR {
       const world = () => v.graphics.draw(this.frameStats.frames, settings, () => withEyeLayers(scene, layers, () => {
         const draw = () => { v.render.call(r, scene, rig.eye); };
         if (only) return only();
-        if (!v.gpu) return draw();
+        if (!v.gpu) return film ? draw() : keepPlaces(r, this.xrTarget, draw);
         this.solid ??= SolidPicture.for(scene);
         const all = () => this.cullPlanes.draw(scene, () => r.xr.getCamera(), layers, draw);
         withOnePicture(v.gpu, () => { if (this.solid) this.solid.draw(scene, rig.eye, layers, rig.meter, all); else all(); });

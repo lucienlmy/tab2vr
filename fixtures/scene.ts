@@ -45,6 +45,7 @@
 //   ?sun=angle | project                composer: draws a glare around its sun, and works out where that is on the screen by the angle of its lens, or asks three.js
 //   ?blur=on                            composer: smears its picture by how far each point has moved since the last frame
 //   ?spot=on                            composer: its last step draws a spot in the middle of the picture
+//   ?shine=live                        raf: a metal ball shows what is around it now, and is drawn before all else
 //   ?trail=on                           composer: what has been seen fades out over the next frames
 //   ?drive=walk | steps | car | plane | board | above | range     game: W, A, S and D walk, drive a car, or steer what flies by itself
 //   ?cull=own                           looks up, and leaves out the red box itself when that is not in view
@@ -157,6 +158,15 @@ function turned(draw: () => void): void {
   for (const i of [2, 6, 10, 14]) e[i] = (e[i + 1]! - e[i]!) / 2;
   mark(true);
   try { draw(); } finally { [2, 6, 10, 14].forEach((i, k) => { e[i] = own[k]!; }); mark(false); }
+}
+
+const shine = params.get('shine') === 'live' ? new THREE.CubeCamera(0.1, 100, new THREE.WebGLCubeRenderTarget(64)) : null;
+if (shine) {
+  const ball = new THREE.Mesh(new THREE.SphereGeometry(0.1), new THREE.MeshStandardMaterial({ metalness: 1, roughness: 0.2, envMap: shine.renderTarget.texture }));
+  ball.position.set(0, 1.2, 1);
+  ball.renderOrder = -1;
+  shine.position.copy(ball.position);
+  scene.add(ball);
 }
 
 let composer: EffectComposer | null = null;
@@ -1028,7 +1038,7 @@ function frame(time = 0): void {
     if (hdr.steps) hdr.steps(); else renderer.render(hdr.quad, hudCamera);
   }
   else if (turns) turned(() => renderer.render(scene, camera));
-  else renderer.render(scene, camera);
+  else { shine?.update(renderer, scene); renderer.render(scene, camera); }
   wetAfter?.();
   if (over) { // straight to the screen, with no buffer
     renderer.autoClear = false;

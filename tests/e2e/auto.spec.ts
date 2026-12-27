@@ -500,6 +500,20 @@ for (const three of ['three', 'three-r150']) {
   });
 }
 
+for (const three of ['three', 'three-r150']) test(`${three}: a thing that shines with what is around it now leaves the rest of the world in its place in both eyes`, async ({ page }) => {
+  const errors = await open(page, `three=${three}&mode=raf&shine=live&hud=off`);
+  await enterVr(page);
+  await stereo(page);
+  for (let k = 0; k < 4; k++) for (const color of ['yellow', 'red'] as const) {
+    const { left, right } = await eyes(page, color);
+    expect(Math.min(left.count, right.count), color).toBeGreaterThan(50);
+    expect(Math.abs(left.count - right.count), `${color}: the same in both`).toBeLessThan(left.count * 0.2);
+    expect(Math.abs(left.x - right.x), `${color}: nearly in the same place`).toBeLessThan(0.1);
+  }
+  expect((await report(page)).picture!.mode).toBe('simple');
+  expect(errors).toEqual([]);
+});
+
 test('what the player holds comes in the middle of the game, in a buffer of its own: it is there in both eyes, and the page\'s shaders are enough for it', async ({ page }) => {
   const errors = await open(page, 'mode=raf&hand=layer&hud=off');
   // The page has drawn it before, as while it loads.
