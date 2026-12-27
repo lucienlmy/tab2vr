@@ -40,4 +40,23 @@ describe('Orbit', () => {
     const [a, b] = [axesOf(hand)[2], axesOf(to)[2]], goal = [0, 1, 2].map((i) => stand[i]! - a[i]! * 8 - from[i]!), long = Math.hypot(...goal);
     expect(Math.acos(-(goal[0]! * b[0] + goal[1]! * b[1] + goal[2]! * b[2]) / long)).toBeLessThan(0.01);
   });
+  it('the player sees the crosshair where he points, also when he has turned to a wall beside him', () => {
+    // A corridor: the page's camera, off to the side and behind the hero, is not as far from the wall as the player's eyes are.
+    const o = new Orbit(), hero: V3 = [0, 1.6, 0], deg = Math.PI / 180, eye = camera(hero, { yaw: 0, pitch: 0 });
+    play(o, 4);
+    const along = (from: V3, view: Angles) => { const b = axesOf(view)[2]; return Math.min(...[[-b[0], from[0], 3.4], [-b[2], from[2], 6]].map(([d, p, half]) => (d! > 0 ? half! - p! : half! + p!) / Math.abs(d!))); };
+    for (const turn of [0, 30, -30, 60, -60, 90]) {
+      const hand = { yaw: turn * deg, pitch: 0 };
+      let view = hand, calm = 10;
+      for (let i = 0; i < 300; i++) {
+        const pos = camera(hero, view);
+        o.place(pos, view, 0, 0, true, 9000 + i * FRAME);
+        calm += (along(pos, view) - calm) * 0.03;
+        const to = o.through(hand, 0, 0, calm);
+        view = { yaw: view.yaw + (to.yaw - view.yaw) * 0.3, pitch: view.pitch + (to.pitch - view.pitch) * 0.3 };
+      }
+      const from = camera(hero, view), b = axesOf(view)[2], far = along(from, view), seen = [0, 1, 2].map((i) => from[i]! - b[i]! * far - eye[i]!);
+      expect(Math.abs(Math.atan2(-seen[0]!, -seen[2]!) / deg - turn), `turned by ${turn}`).toBeLessThan(0.7);
+    }
+  });
 });

@@ -12,6 +12,8 @@ const ODD = 0.1; // a step that far from what was expected counts for half
 const REAL = 0.45; // scene units: closer than that it is a head that turns on its neck
 const FOLLOW = 0.15, PACE = 0.1; // seconds
 const LEAP = 2.5; // scene units: the page has put the hero somewhere else
+const NEAREST = 1.5; // times as far as the camera is from the hero: whatever is closer to the player would make it swing about
+const ROUNDS = 8;
 const LOWEST = -0.21, HIGHEST = 0.1; // radians: how high the page's camera may stand over the hero while it looks ahead
 
 const add = (a: V3, b: V3, k = 1): V3 => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k];
@@ -124,15 +126,19 @@ export class Orbit {
     return this.out = add(next, add(to, next, -1), 1 - Math.exp(-dt / FOLLOW));
   }
 
-  /** Which way the page's camera has to look, for its middle to be where the hand points: both see that point from different places. */
+  /**
+   * Which way the page's camera has to look, for its middle to be where the hand points: both see that point from different places.
+   * `distance`: from that camera to what it aims at. From the player it is another one: the further he points to the side, the more so.
+   */
   through(hand: Angles, heading: number, level: number, distance: number): Angles {
     if (!this.radius) return hand;
     const { offset } = this.arm, u = axesOf(hand)[2], stand = turned(axesOf({ yaw: heading, pitch: Math.max(LOWEST, Math.min(HIGHEST, level)) }), offset);
-    const far = Math.max(distance, this.radius * 2), at = add(stand, u, -far); // from the hero
-    let to = hand;
-    for (let i = 0; i < 3; i++) {
-      const d = add(at, turned(axesOf(to), offset), -1);
+    const least = this.radius * NEAREST;
+    let to = hand, far = Math.max(distance, least);
+    for (let i = 0; i < ROUNDS; i++) {
+      const d = add(add(stand, u, -far), turned(axesOf(to), offset), -1); // from the camera to that point; both are counted from the hero
       to = { yaw: Math.atan2(-d[0], -d[2]), pitch: Math.atan2(d[1], Math.hypot(d[0], d[2])) };
+      far = Math.max(least, far + distance - long(d));
     }
     return to;
   }
