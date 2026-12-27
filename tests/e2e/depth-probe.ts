@@ -227,8 +227,10 @@ function find(a: Uint8Array, b: Uint8Array, again: Uint8Array, w: number, h: num
   return strong < whole * 0.8 || strong > whole * 2 ? null : { x: bx / w, y: by / h };
 }
 
+const SMEAR = 1.2; // a dot at the edge of the picture is longer than wide, too, but by less
+
 /** The bright dot in a part of the picture of an eye: the only one there is at that moment. */
-function near(px: Uint8Array, w: number, h: number, radius: number, least = 40): { x: number; y: number; bright: number } | null {
+function near(px: Uint8Array, w: number, h: number, radius: number, least = 40): { x: number; y: number; bright: number; /** how much longer it is than wide */ long: number } | null {
   const at = (x: number, y: number) => { const i = (y * w + x) * 4; return px[i + 1]! - Math.max(px[i]!, px[i + 2]!); };
   const step = Math.max(1, Math.floor(radius / 2));
   let most = 0, bx = 0, by = 0;
@@ -241,14 +243,22 @@ function near(px: Uint8Array, w: number, h: number, radius: number, least = 40):
     if (!sum) return null;
     bx = sx / sum; by = sy / sum;
   }
+  const longOf = (): number => {
+    let sum = 0, xx = 0, xy = 0, yy = 0, mx = 0, my = 0;
+    box(radius * 3, (x, y, v) => { if (v > most * 0.3) { sum++; mx += x; my += y; xx += x * x; xy += x * y; yy += y * y; } });
+    mx /= sum; my /= sum;
+    const [a, b, c] = [xx / sum - mx * mx, xy / sum - mx * my, yy / sum - my * my], middle = (a + c) / 2, half = Math.hypot((a - c) / 2, b);
+    return Math.sqrt((middle + half) / Math.max(middle - half, 0.05));
+  };
   let n = 0, whole = Math.PI * radius ** 2;
   box(radius * 1.5, (_x, _y, v) => { if (v > most * 0.4) n++; });
-  return n < whole * (radius > 8 ? 0.75 : 0.5) || n > whole * 2.2 ? null : { x: bx, y: by, bright: most }; // something covers a part of it, or this is something else
+  return n < whole * (radius > 8 ? 0.75 : 0.5) || n > whole * 2.2 ? null : { x: bx, y: by, bright: most, long: longOf() }; // something covers a part of it, or this is something else
 }
 
 /** What each eye has seen of one dot in one frame, degrees. */
 export interface Look { t: number; frame: number; across: number; up: number; off: number }
-export interface Strand { world: string; main: boolean; around: boolean; distance: number; yaw: number; pitch: number; looks: Look[]; hidden: number; /** only one eye has it: a pillar of a car may be in the way of the other one */ single: number }
+export interface Strand { world: string; main: boolean; around: boolean; distance: number; yaw: number; pitch: number; looks: Look[]; hidden: number; /** only one eye has it: a pillar of a car may be in the way of the other one */ single: number;
+  /** The page smears what moves, and the dot lies over somebody who does: in both eyes, only in the left one, only in the right one. Its middle tells nothing then. */ smeared: [number, number, number] }
 export interface LiveDepth { ok: boolean; frames: number; strands: Strand[]; notes: Array<[number, string]>; why: string[] }
 
 /** A player's head is never still. Degrees and meters, `t` in seconds. */
@@ -284,7 +294,7 @@ export async function live(seconds = 20, options: { still?: boolean; dots?: Arra
       // In a car that moves, the page's camera may stand elsewhere at the end of the frame. The other eye is measured from where the first one was.
       if (!main) mesh.onBeforeRender = (_r, _s, by) => { if (l.frame !== frames && (by as unknown) === camera) { l.frame = frames; l.first = by.matrixWorld.clone(); } };
       scene.add(mesh);
-      l.dots.push({ mesh, placed: false, tried: 0, bright: 0, strand: { world: (scene.name || (main ? 'world' : 'world ' + (layers.length - 1))) + ' ' + scene.uuid.slice(0, 4), main, around, distance, yaw, pitch, looks: [], hidden: 0, single: 0 } });
+      l.dots.push({ mesh, placed: false, tried: 0, bright: 0, strand: { world: (scene.name || (main ? 'world' : 'world ' + (layers.length - 1))) + ' ' + scene.uuid.slice(0, 4), main, around, distance, yaw, pitch, looks: [], hidden: 0, single: 0, smeared: [0, 0, 0] } });
     }
   };
   const had = Object.getOwnPropertyDescriptor(renderer, 'render'), { render } = renderer;
@@ -337,13 +347,13 @@ export async function live(seconds = 20, options: { still?: boolean; dots?: Arra
         const [x, y] = [Math.max(0, Math.round(cx - reach)), Math.max(0, Math.round(cy - reach))], w = Math.min(v.z, Math.round(cx + reach)) - x, h = Math.min(v.w, Math.round(cy + reach)) - y, px = new Uint8Array(w * h * 4);
         gl.readPixels(v.x + x, v.y + y, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px);
         const at = near(px, w, h, radius, least);
-        return at && { x: x + at.x, y: y + at.y, bright: at.bright };
+        return at && { x: x + at.x, y: y + at.y, bright: at.bright, long: at.long };
       };
       let at = within(radius * 6);
       if (!at && (at = within(radius * 40, Math.max(90, d.bright * 0.7)))) far = true;
       if (at && !far) d.bright = d.bright ? d.bright * 0.8 + at.bright * 0.2 : at.bright;
       if (at) pixels[i] = at;
-      return at && { x: (Math.atan(((at.x / v.z) * 2 - 1 + p[8]!) / p[0]!) - Math.atan(tx)) * DEG, y: (Math.atan(((at.y / v.w) * 2 - 1 + p[9]!) / p[5]!) - Math.atan(ty)) * DEG };
+      return at && { smeared: at.long > SMEAR * Math.hypot(1, tx, ty), x: (Math.atan(((at.x / v.z) * 2 - 1 + p[8]!) / p[0]!) - Math.atan(tx)) * DEG, y: (Math.atan(((at.y / v.w) * 2 - 1 + p[9]!) / p[5]!) - Math.atan(ty)) * DEG };
     });
     const [L, R] = spots, r2 = (n: number) => Math.round(n * 100) / 100;
     if (L === undefined || R === undefined) return; // out of the view
@@ -351,6 +361,7 @@ export async function live(seconds = 20, options: { still?: boolean; dots?: Arra
     const right = (at: { x: number; y: number } | null) => !!at && Math.hypot(at.x, at.y) < 8;
     if (!right(L) && !right(R)) { d.strand.hidden++; return; }
     if (!L || !R) { d.strand.single++; return; }
+    if (!far && (L.smeared || R.smeared)) { d.strand.smeared[L.smeared && R.smeared ? 0 : L.smeared ? 1 : 2]++; return; }
     const seen = { t: r2(now()), frame: frames, across: r2(L.x - R.x), up: r2(L.y - R.y), off: r2(Math.hypot(L.x + R.x, L.y + R.y) / 2) };
     if (far) doubt = { spots: pixels, look: () => { d.strand.looks.push(seen); }, none: () => { d.strand.hidden++; } }; else d.strand.looks.push(seen);
   };
@@ -395,6 +406,8 @@ export async function live(seconds = 20, options: { still?: boolean; dots?: Arra
     for (const l of layers) for (const { mesh } of l.dots) { l.scene.remove(mesh); mesh.geometry.dispose(); (mesh.material as { dispose(): void }).dispose(); }
     const strands = layers.flatMap((l) => l.dots.map((d) => d.strand)), why = [...errors];
     for (const s of strands) { const w = wrong(s); if (w) why.push(`${s.world} ${s.distance} m: ${w}`); }
+    const [, left, right] = [0, 1, 2].map((k) => strands.reduce((n, s) => n + (s.main ? s.smeared[k]! : 0), 0)) as [number, number, number];
+    if (left + right >= 8 && Math.min(left, right) < (left + right) * 0.1) why.push(`only the ${left > right ? 'left' : 'right'} eye smears what moves, ${Math.max(left, right)} times`);
     if (!strands.some((s) => s.main && s.looks.length > 4)) why.push('the world was not seen');
     return { ok: !why.length, frames, strands, notes, why };
   };
