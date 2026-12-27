@@ -67,12 +67,15 @@ const HAN_ANY = /\p{Script=Han}/u;
 const spaced = (text: string) => text.replace(/空格键?/gu, ' Space ').replace(/回车键?/gu, ' Enter ').replace(/方向键/gu, ' arrow keys ').replace(/鼠标左键/gu, ' LMB ').replace(/鼠标右键/gu, ' RMB ')
   .replace(/[，、；。]/gu, ' · ').replace(/：/gu, ' : ').replace(/(?<=\p{Script=Han})(?=[\w[])|(?<=[\w\]])(?=\p{Script=Han})/gu, ' ').replace(/(?:^|(?<=[·•|;]))[^·•|;]*?(?:使用|用|按住|按下|按)\s+(?=[\w[])/gu, ' ').replace(/\s+/g, ' ').trim();
 
+/** What he has to do, on the screen for as long as he plays. */
+const LIST = '(?:(?:hide|show|toggle|open|close)(?: ?(?:/|or|and) ?)?){1,2} (?:the |your )?(?:(?:task|quest|to-?do) ?)?(?:lists?|tasks?|quests?|goals?|objectives?)', LISTS = new RegExp(LIST, 'i');
 /** The first of these words in what a key is said to do. The order decides only between those that begin at the same place. */
 const ACTS: Array<[Act, RegExp]> = ([
   ['other', 'record(?:ing)?|export|(?:(?:switch|change|cycle|toggle|select|next) (?:the )?)?(?:fir(?:e|ing) ?(?:modes?|selector)|select[- ]fire)'], // how the weapon fires is no shot
   ['other', '(?:lower|put away|stow) (?:the |your )?(?:weapons?|guns?)|(?:un)?holster|sheathe?|put away'], // empty hands: no other weapon comes
+  ['other', LIST], // it lies over the game until it is put away
   ['again', 're-?start|try again|new (?:run|game|race|route)|start (?:race|over|again|the race)|retry|заново|рестарт'],
-  ['respawn', 'respawn|reset|recover|unstuck|back (?:on|to)(?: the)? (?:road|track|trail|course|run|slope|piste)|flip (?:the )?(?:car|vehicle)|вернуть'],
+  ['respawn', 'respawn|reset|recover|unstuck|back (?:on|to)(?: the)? (?:road|street|track|trail|path|course|run|slope|piste)|flip (?:the )?(?:car|vehicle)|вернуть'],
   ['none', 'mute|volume|music|sound|audio|chat|talk|score ?board|leaderboard|full ?screen|hide|debug|photo|screenshot|save|quit|exit(?: game| to)|fps|language|skip|close|back|cancel|confirm|demo|watch|weather|colou?r|settings|options|звук'],
   ['handbrake', 'hand ?brake|e-?brake|drift|ручник'],
   ['missile', 'missiles?|torpedo(?:es)?|rockets?|bombs?|secondary|special|ракет'],
@@ -452,6 +455,9 @@ export class KeyWords {
       const code = key === 'Mouse' && what === 'fire' && keys.length === 1 ? 'Button0' : key; // "mouse look and shoot": with its button
       if (code === 'Mouse' || code === 'Escape' || /^Key[WASD]$/.test(code) || (what === 'other' && /^Button|^Wheel/.test(code))) continue;
       const old = this.words.find((w) => w.code === code), was = this.labels.get(code)?.toLowerCase();
+      // "Tab  hide" under the list itself says less than "Hide or show the list" among the keys.
+      if (old && was && what === 'none' && LISTS.test(was)) continue;
+      if (old?.act === 'none' && LISTS.test(does)) { old.act = what; this.labels.set(code, labelFrom(does)); continue; }
       // "Focus" in the list, "Hold Shift to focus and zoom" while he plays: the same, and its button stays the same.
       if (old && was && (labelFrom(does).toLowerCase() + ' ').startsWith(was + ' ')) { this.unseen.delete(code); if (held) old.held = true; if (told) old.told = true; if (old.act === what && !unsure) delete old.unsure; if (what !== 'other') break; continue; }
       if (old && !pressed && this.unseen.delete(code)) { old.act = what; this.labels.delete(code); }

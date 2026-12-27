@@ -593,3 +593,11 @@ it('a letter in the middle of a name is no key', () => {
   real.read(dom(keys + '<div>Open<b>O</b></div>'));
   expect(real.labelOf('KeyO')).toBe('Open');
 });
+
+it('a list that lies over the game, and the way back to the street, are keys of the game, not of a menu', () => {
+  const page = `<section id="tasks"><h2>Tonight</h2><ul><li>Draw on the snow</li></ul><p><kbd>Tab</kbd> hide</p></section><section id="controls"><h2>Controls</h2><dl><dt><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></dt><dd>Walk, or use the arrow keys</dd>
+    <dt><kbd>Shift</kbd></dt><dd>Walk faster</dd><dt><kbd>E</kbd></dt><dd>Take the shovel, or put it down</dd><dt><kbd>X</kbd></dt><dd>Make a snow angel</dd><dt><kbd>Tab</kbd></dt><dd>Hide or show the list</dd><dt><kbd>R</kbd></dt><dd>Back to the street</dd><dt><kbd>Esc</kbd></dt><dd>Pause</dd></dl></section>`, w = read(page);
+  w.read(dom(page)); // it is read again and again
+  expect(Object.fromEntries(w.words.filter((k) => /Tab|KeyR/.test(k.code)).map((k) => [k.code, [k.act, w.labelOf(k.code)]]))).toEqual({ Tab: ['other', 'Hide or show list'], KeyR: ['respawn', 'Back to the street'] });
+  expect(list('<dl><dt><kbd>W</kbd></dt><dd>Forward</dd><dt><kbd>E</kbd></dt><dd>Use</dd><dt><kbd>F</kbd></dt><dd>Fire</dd><dt><kbd>H</kbd></dt><dd>Hide interface</dd><dt><kbd>B</kbd></dt><dd>Back</dd></dl>')).toMatchObject({ H: 'none', B: 'none' });
+});
