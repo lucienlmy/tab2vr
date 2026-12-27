@@ -439,7 +439,8 @@ export class UiMirror {
     yield;
     const world = this.game && this.worldSeen ? this.drawings.overWorld() : [], apart = this.state !== 'menu' && !!this.unreached?.();
     let names = this.game && this.labels ? yield* this.labels.finding(!this.hole, apart) : [];
-    const read = () => readingPageUi(this.win, this.page.menusCover ? this.page.menus : undefined, this.hints, this.page.pinned, this.page.bars, this.page.plates, !!this.game, names.length ? [...world, ...names] : world, this.art, this.gameCanvas?.());
+    let shaped = was === 'menu' || this.first || this.overGame; // what comes over the game is likely a menu
+    const read = () => readingPageUi(this.win, this.page.menusCover ? this.page.menus : undefined, this.hints, this.page.pinned, this.page.bars, this.page.plates, !!this.game, names.length ? [...world, ...names] : world, this.art, this.gameCanvas?.(), shaped);
     let layout = yield* read();
     yield;
     // While the card still has to hand over what is on them, they are the ones we have found before: without them nobody would need it, and it would be asked for again and again.
@@ -450,6 +451,7 @@ export class UiMirror {
     const menu = this.page.menus ? anyVisible(this.win.document, this.page.menus) : !!sheet || this.guess?.(layout);
     if (menu && apart && names.some((el) => this.labels!.isPressed(el))) { // now the laser comes, and they have to be there for it
       names = names.filter((el) => !this.labels!.isPressed(el));
+      shaped = true;
       layout = yield* read();
     }
     // A picture over a screen in a cockpit is out there with the rest of it, see `fitOf`.
@@ -460,7 +462,13 @@ export class UiMirror {
     const settingsOpen = !!settingsRect;
     if (!this.size.width || !this.adjusting()) this.size = { width: settingsOpen ? settings.settingsWidth : settings.menuWidth, distance: settings.menuDistance };
     const large = ({ canvas }: Picture) => { const { width, height } = canvas.getBoundingClientRect(); return this.canvases.isLarge(width, height); }; // as it is on the page: here it may be narrower
-    let content = chooseContent(layout, { hud: settings.hud, settingsOpen, mouseActive: this.mouseActive() || this.pointing, menu, pictures });
+    const choose = () => chooseContent(layout, { hud: settings.hud, settingsOpen, mouseActive: this.mouseActive() || this.pointing, menu, pictures });
+    let content = choose();
+    if (content.state === 'menu' && !shaped && !settingsOpen) { // or it would stand there upright first
+      shaped = true;
+      layout = yield* read();
+      content = choose();
+    }
     if (content.state === 'menu' && this.state !== 'menu') screen.snap = true;
     if (pictures && content.state !== 'empty' && !settingsOpen) {
       content.pictures = yield* readingPictures(this.win.document, this.page.pictures ?? found, content.state === 'menu' && this.page.menusCover ? this.page.menus : undefined, this.page.picturesHole, this.art, this.page.pictures || sheet ? undefined : layout.panels);

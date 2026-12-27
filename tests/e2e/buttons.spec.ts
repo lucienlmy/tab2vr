@@ -279,6 +279,32 @@ test('a menu with slanted and cut out buttons has them so in VR, and its words l
   await expect.poll(look, { timeout: 15000 }).toEqual({ race: '0101', garage: '1101', leaning: '0101', plain: '1111', Race: 0, Garage: 0, Leaning: -0.364, Plain: 0 });
 });
 
+for (const seen of [true, false]) test(`shapes are read for a menu only, and it has them from its first picture on${seen ? '' : ', also when nobody saw it coming'}`, async ({ page }) => {
+  await page.route(/\/\?/, async (route) => {
+    const r = await route.fetch();
+    await route.fulfill({ response: r, body: await r.text() + '<style>#result button{transform:skewX(-20deg)}</style><div style="position:fixed;left:20px;top:200px;width:120px;height:40px;background:rgb(200,0,10);color:#fff;transform:skewX(-20deg)">Ammo 30</div>' });
+  });
+  await page.addInitScript({ path: 'dist/test/emulator.js' });
+  await page.addInitScript({ path: 'dist/tab2vr.user.js' });
+  await page.goto('/?mode=composer&ui=result');
+  await expect.poll(() => frames(page)).toBeGreaterThan(5);
+  await enterVr(page);
+  await page.waitForTimeout(4000); // the mouse has just been used
+  // What each reading came to: its state, and whether anything leans in it.
+  await page.evaluate((seen) => {
+    type Read = { state: string; items: Array<{ slant?: number }>; boxes: Array<{ outline?: number[] }> } | null;
+    const { ui } = window.__tab2vr as unknown as { ui: { last: Read; covers: () => boolean } }, w = window as unknown as { reads: string[] };
+    let last = ui.last;
+    w.reads = [];
+    if (!seen) ui.covers = () => false;
+    Object.defineProperty(ui, 'last', { get: () => last, set: (v: Read) => { last = v; if (v) w.reads.push(`${v.state} ${v.items.some((i) => i.slant) || v.boxes.some((b) => b.outline) ? 'leans' : 'straight'}`); } });
+  }, seen);
+  const reads = () => page.evaluate(() => [...new Set((window as unknown as { reads: string[] }).reads)]);
+  await expect.poll(reads).toEqual(['hud straight']);
+  await page.evaluate(() => { document.getElementById('result')!.hidden = false; });
+  await expect.poll(reads).toEqual(['hud straight', 'menu leans']);
+});
+
 test('a stripe that a page lays over the picture of the chosen card, under its name, is there in VR', async ({ page }) => {
   await page.route(/\/\?/, async (route) => {
     const r = await route.fetch();

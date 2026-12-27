@@ -96,8 +96,9 @@ export function readPageUi(win: Window & typeof globalThis, cover?: string, hint
 }
 
 // `coloured`: every element with a colour behind it is shown with that: a bar, the panel under a number.
+// `shaped`: what is slanted or cut out keeps its shape, and a button what lies over its picture. Only a menu needs that, and during the game each piece of it would take time from the frames.
 /** The same in small steps: big pages take longer than there is between two frames of the headset. */
-export function* readingPageUi(win: Window & typeof globalThis, cover?: string, hints?: Hints, pinned?: string, bars?: string, plates?: string, coloured = false, without: readonly Element[] = [], art?: PageArt, game?: Element | null): Generator<void, Layout> {
+export function* readingPageUi(win: Window & typeof globalThis, cover?: string, hints?: Hints, pinned?: string, bars?: string, plates?: string, coloured = false, without: readonly Element[] = [], art?: PageArt, game?: Element | null, shaped = true): Generator<void, Layout> {
   const doc = win.document;
   const width = win.innerWidth, height = win.innerHeight;
   const out: Layout = { width, height, items: [], boxes: [], dialog: false };
@@ -121,7 +122,7 @@ export function* readingPageUi(win: Window & typeof globalThis, cover?: string, 
       };
     }
     const container = cs.position !== 'static' || cs.transform !== 'none';
-    v = { opacity: pinned && el.matches(pinned) ? 0 : p.opacity * (parseFloat(cs.opacity) || 0), clip, absClip: container ? clip : p.absClip, linear: linearOf(p.linear, cs.transform) };
+    v = { opacity: pinned && el.matches(pinned) ? 0 : p.opacity * (parseFloat(cs.opacity) || 0), clip, absClip: container ? clip : p.absClip, linear: shaped ? linearOf(p.linear, cs.transform) : p.linear };
     memo.set(el, v);
     return v;
   };
@@ -313,6 +314,7 @@ export function* readingPageUi(win: Window & typeof globalThis, cover?: string, 
 
   /** Its shape when that is not its box; `box`: the part of it that shows. A colour that lies under it in a `::before` brings its own. */
   const shapeOf = (el: HTMLElement, cs: CSSStyleDeclaration, r: DOMRect, linear: Linear, back: Hung | null, box?: Pick<DOMRect, 'left' | 'top' | 'width' | 'height'>): Pick<Box, 'outline' | 'trimmed'> | null => {
+    if (!shaped) return null;
     const size = { w: el.offsetWidth, h: el.offsetHeight }, cut = cs.clipPath && cs.clipPath !== 'none' ? polygonOf(cs.clipPath, size.w, size.h) : null;
     const outline = outlineOf(size, r, slantOf(linear), cut ?? (back && cornersOf(back)), box);
     return outline && { outline, ...(cut && !slantOf(linear) && { trimmed: true as const }) };
@@ -408,7 +410,7 @@ export function* readingPageUi(win: Window & typeof globalThis, cover?: string, 
       const plain = coloured ? colorOf(cs) : cs.backgroundColor, back = plain ? null : backOf(el, win), color = plain ?? (back && backColor(back)); // of a gradient, its average
       const filled = !!color && alphaOf(color) > 0.1, line = coloured && !own && parseFloat(cs.borderTopWidth) && parseFloat(cs.borderBottomWidth) && cs.borderTopStyle !== 'none' && alphaOf(cs.borderTopColor) > 0.1 && r.width * r.height <= width * height * 0.35;
       if ((filled || line) && cutOf(cs.clipPath, r.width, r.height) >= MOST && !(art && hasCut(cs))) box('button', { ...(filled && { color }), ...(line && { edge: cs.borderTopColor }), round: roundOf(cs, el, r), ...(coloured && !own && el instanceof win.HTMLElement && shapeOf(el, cs, r, linear, back)), ...(filled && coloured && !own && (gaugeOf(cs, r, r.left, r.top, 1) ?? fadeOf(cs, r, r.left, r.top, 1))) });
-      if (coloured && !own && el.childElementCount && el instanceof win.HTMLElement && r.width * r.height <= width * height * 0.35) readOver(el, r, back, opacity);
+      if (shaped && coloured && !own && el.childElementCount && el instanceof win.HTMLElement && r.width * r.height <= width * height * 0.35) readOver(el, r, back, opacity);
     }
     if (input) {
       if (input.type === 'checkbox' || input.type === 'radio') box('check', { value: +input.checked });
