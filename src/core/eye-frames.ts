@@ -482,7 +482,7 @@ export class EyeFrames {
               try { if (this.canvasSize?.on) { n = 0; this.canvasSize.during(this.told, () => { n = page(runs); }); } else n = page(runs); } finally { for (const s of this.sides) s.rest(); }
               if (!i && this.applied) this.look(this.camera);
               if (!runs++) ran = n;
-              this.last?.end(this.drawn);
+              this.last?.end(this.drawn, this.applied && !i ? eye.matrixWorld : null);
               if (this.drawn) this.fresh = true;
               if (!i && this.drawn) this.edges.endEye();
             }
@@ -550,9 +550,9 @@ export class EyeFrames {
     if (!this.applied) c.updateMatrixWorld();
     this.updateEye(); // and what hangs on it: the rest of the world stays where it was
     shadowMap.autoUpdate = false;
-    this.withNumbers(null, () => { last.steps = (scene, camera, target, draw) => { this.fromMiddle(scene, camera, target, draw); }; try { last.play((camera, draw) => {
-      const world = camera.matrixWorld.clone();
-      this.from(camera, world, c.matrixWorld.clone(), () => { this.left = { camera, world }; try { draw(); } finally { this.left = null; } });
+    this.withNumbers(null, () => { last.steps = (scene, camera, target, draw) => { this.fromMiddle(scene, camera, target, draw); }; try { last.play((camera, draw, away) => {
+      const world = camera.matrixWorld.clone(), place = c.matrixWorld.clone();
+      this.from(camera, world, away ? place.premultiply(away) : place, () => { this.left = { camera, world }; try { draw(); } finally { this.left = null; } });
     }, this.index, this.once && this.index > 0); } finally { last.steps = null; } });
   }
 

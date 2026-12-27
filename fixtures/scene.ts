@@ -7,6 +7,10 @@
 //                                               game: composer, moves by the time of the frame, follows the window's size, HTML mark on the red box)
 //                                               cockpit: the view from a car: the world, and the car around the driver in a scene of its own with a second camera
 //                                               near its zero point; a lamp's view of a heavier world goes into a larger buffer; it follows the window only after a while)
+//                                               two: two worlds in one picture, drawn one after the other: a yellow box at the right first, then a red one at the left, with depth of its own)
+//   ?how=hide | take | move | camera | count | number | clip | scenes | cameras | turns   two: by what the page tells them apart: it hides one of them, takes it out of the scene,
+//                                               moves it away, looks from another place, counts its copies, tells the shader, cuts it off, has a scene or a camera for each,
+//                                               or draws the yellow one in every other frame only, into a buffer that it keeps
 //   ?later=on                          cockpit: draws a magenta box into the buffer of the world afterwards, behind a pane that shows a copy of what is there so far
 //   ?glow=on                            cockpit: things whose shader takes the root of what is zero at their edges, and a glow of the page's own: it makes
 //                                               the picture small, smears it widely, and adds it to the buffer of the world,
@@ -1033,6 +1037,66 @@ if (params.has('loads')) {
   if (!mountTitle(params, () => { scene.add(...all); })) addEventListener('fixture:loaded', () => { scene.add(...all); }, { once: true });
 }
 // Like a game that draws only when something changes: its race stands still until the gas is pressed.
+const two = mode === 'two' ? (() => {
+  const how = params.get('how') ?? 'hide', apart = how === 'camera' ? 50 : 0;
+  const box = (color: number, x: number, y = 0) => {
+    const material = how === 'number' ? new THREE.ShaderMaterial({
+      uniforms: { which: shown, mine: { value: x < 0 ? 1 : 0 }, color: { value: new THREE.Color(color) } },
+      vertexShader: 'void main() { gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      fragmentShader: 'uniform float which, mine; uniform vec3 color; void main() { if (which != mine) discard; gl_FragColor = vec4(color, 1.0); }',
+    }) : new THREE.MeshBasicMaterial({ color });
+    const mesh = how === 'count' ? new THREE.InstancedMesh(new THREE.BoxGeometry(0.8, 0.8, 0.8), material, 1) : new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.8, 0.8), material);
+    if (how === 'count') { (mesh as InstanceType<typeof THREE.InstancedMesh>).setMatrixAt(0, new THREE.Matrix4()); mesh.frustumCulled = false; }
+    const world = new THREE.Group().add(mesh);
+    mesh.position.set(x, 1.6 + y, 0);
+    return world;
+  };
+  const shown = { value: 0 };
+  const near = box(0xff0000, -0.8), far = box(0xffff00, 0.8, apart), own = new THREE.Scene(), second = camera.clone();
+  const buffer = () => new THREE.WebGLRenderTarget(innerWidth, innerHeight, { type: THREE.HalfFloatType });
+  const world = buffer(), kept = buffer(), planes = [1, -1].map((x) => [new THREE.Plane(new THREE.Vector3(x, 0, 0), 0)]);
+  scene.background = null;
+  for (const o of [...scene.children]) if ((o as { isMesh?: boolean }).isMesh) o.visible = false;
+  const first = how === 'scenes' || how === 'cameras' ? own : scene;
+  scene.add(near); first.add(far);
+  const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
+    uniforms: { map: { value: world.texture }, more: { value: how === 'turns' ? kept.texture : null } },
+    vertexShader: 'varying vec2 st; void main() { st = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+    fragmentShader: 'uniform sampler2D map, more; varying vec2 st; void main() { gl_FragColor = vec4(max(texture2D(map, st).rgb, texture2D(more, st).rgb), 1.0); }',
+    depthTest: false,
+  }));
+  quad.frustumCulled = false;
+  const flat = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1), lift = camera.position.y;
+  const turn = (n: number) => {
+    const [show, hide] = n ? [near, far] : [far, near];
+    if (how === 'hide' || how === 'turns') { show.visible = true; hide.visible = false; }
+    if (how === 'take') { scene.remove(hide); scene.add(show); }
+    if (how === 'move') { show.position.y = 0; hide.position.y = 1000; }
+    if (how === 'camera') camera.position.y = lift + (n ? 0 : apart);
+    if (how === 'count') { (show.children[0] as InstanceType<typeof THREE.InstancedMesh>).count = 1; (hide.children[0] as InstanceType<typeof THREE.InstancedMesh>).count = 0; }
+    if (how === 'clip') renderer.clippingPlanes = planes[1 - n]!;
+    shown.value = n;
+  };
+  return () => {
+    renderer.setClearColor(0x203040, 1);
+    renderer.autoClear = false;
+    renderer.setRenderTarget(world);
+    renderer.clear();
+    if (how !== 'turns' || state.frames % 2) {
+      if (how === 'turns') { renderer.setRenderTarget(kept); renderer.clear(); }
+      turn(0);
+      renderer.render(first, how === 'cameras' ? second : camera);
+      renderer.setRenderTarget(world);
+    }
+    renderer.clearDepth();
+    turn(1);
+    renderer.render(scene, camera);
+    renderer.clippingPlanes = [];
+    renderer.setRenderTarget(null);
+    renderer.autoClear = true;
+    renderer.render(quad, flat);
+  };
+})() : null;
 const quiet = params.has('quiet');
 let since = 0, changes = 0;
 if (quiet) addEventListener('resize', () => { changes = 2; });
@@ -1091,7 +1155,8 @@ function frame(time = 0): void {
     return;
   }
   lookThrough?.();
-  if (wetRoom) wetRoom();
+  if (two) two();
+  else if (wetRoom) wetRoom();
   else if (cabin) cabin.render();
   else if (engine) engine.render();
   else if (composer && (state as { race?: boolean }).race) renderer.render(scene, chase);
