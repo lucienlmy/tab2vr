@@ -44,7 +44,7 @@ import { DragSender } from './drag-turn';
 import { isWheel, KeySender } from './keys';
 import { keepOver } from './kept-hooks';
 import { LaserPointer, rayOf, type Laser, type LaserMode, pulse } from './laser';
-import { forBoth, GlTape } from './gl-tape';
+import { forBoth, type GlTape } from './gl-tape';
 import { LateReads } from './late-reads';
 import { LayerParts, withEyeLayers } from './layers';
 import { LastPicture } from './last-picture';
@@ -1325,7 +1325,7 @@ export class Tab2VR {
       this.screenReads = new ScreenReads(v.renderer.getContext() as WebGL2RenderingContext, () => this.shownNow(v), () => this.between?.draw(), (args) => this.smallDraws?.copy(args, this.frameStats.frames) ?? null);
       this.smallDraws = new SmallDraws(v.renderer, v.render, canvas, () => this.xrTarget, (x) => this.log.error('a small picture of the page', x));
     }
-    if (GlTape.fits(v.renderer)) this.attempt('the tape for the second eye', () => { this.tape = new GlTape(v.renderer, (t) => this.log.note(t)); });
+    // The tape (gl-tape.ts) rests: it is not made until it wins more time than it takes.
     if (this.profile?.lateReads && !v.gpu) this.reads = new LateReads(v.renderer.getContext() as WebGL2RenderingContext);
     if (this.profile?.solidGlass && !v.gpu) this.glass = new SolidGlass(this.profile.solidGlass);
     this.patchShaders(v.selector.main!);
