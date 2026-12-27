@@ -49,6 +49,19 @@ describe('a page that looks from above', () => {
     expect(most).toBeGreaterThan(0); expect(most).toBeLessThan(0.3);
   });
 
+  it('a hand that points at a place on the board is told to the page as its own camera sees that place', () => {
+    const s = stage(60, 23); s.run();
+    const eye = s.cam.position, hand = [1, 4, 12] as const;
+    for (const [x, z] of [[0, 0], [6, -5], [-8, 3]] as const) {
+      const to = new Vector3(x - hand[0], -hand[1], z - hand[2]).normalize(), way = new Vector3(...s.above.wayTo(hand, [to.x, to.y, to.z], [eye.x, eye.y, eye.z])!).normalize();
+      expect(way.angleTo(new Vector3(x, 0, z).sub(eye)), `${x} ${z}`).toBeLessThan(0.01);
+      expect(way.angleTo(to), 'and not the way of the hand').toBeGreaterThan(0.1);
+    }
+    expect(s.above.wayTo(hand, [0, 0.1, -1], [0, 0, 0]), 'over the board').toBeNull();
+    const low = stage(20, 23); low.run();
+    expect(low.above.wayTo(hand, [0, -1, 0], [0, 0, 0]), 'he sees it from where the page does').toBeNull();
+  });
+
   it('goes back as smoothly when the page brings its camera down to the board', () => {
     const s = lensed(32, 60, 23); let was = s.run().at.clone(), most = 0;
     for (let d = 60; d > 20; d -= 0.25) {

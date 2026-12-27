@@ -1486,6 +1486,12 @@ export class Tab2VR {
 
   /** The game is on, no menu and nothing of ours is in front of it. */
   private get playing(): boolean { return !!this.controls?.channel && !this.gamepad.gate.all && (!!this.lock?.element || !this.ui.menu); }
+  /** The way from the page's camera to what the right hand points at. Where the player sees the world from elsewhere than the page, the hand's own way leads past it. */
+  private pointedFrom(camera: NonNullable<View['camera']>, ray: Ray): Vec {
+    const m = this.rig!.pointing(ray, camera.matrixWorld.clone()).elements, dir: Vec = [-m[8]!, -m[9]!, -m[10]!], at = camera.matrixWorld.elements;
+    const { x, y, z } = camera.position.clone().set(...ray.origin).applyMatrix4(this.rig!.world);
+    return this.above?.wayTo([x, y, z], dir, [at[12]!, at[13]!, at[14]!]) ?? dir;
+  }
   /** Pages that go where the cursor is: the right controller moves it, and the right stick adds to that, while the game has the controllers. */
   private pollCursor(v: View, dir: Vec, pads: ReturnType<typeof readHands>): void {
     const { controls, cursor: sender, gamepad: { gate } } = this, pad = pads.right;
@@ -1510,10 +1516,10 @@ export class Tab2VR {
       }
     } else this.pick.stop();
     if (controls.points && v.camera && this.rig && this.aimRay) {
-      const now = this.win.performance.now(), { cursor } = controls, m = this.rig.pointing(this.aimRay, v.camera.matrixWorld.clone()).elements;
+      const now = this.win.performance.now(), { cursor } = controls, way = this.pointedFrom(v.camera, this.aimRay);
       if (!this.cursorArea || now > this.cursorArea.until) this.cursorArea = { area: this.areaOf(v), until: now + 1000 };
       this.endDrag();
-      const at = cursor.put(this.cursorRay.poll([-m[8]!, -m[9]!, -m[10]!], v.camera.matrixWorld.clone().invert().elements, v.camera.projectionMatrix.elements, this.cursorArea.area, this.settings.steadyAim, now));
+      const at = cursor.put(this.cursorRay.poll(way, v.camera.matrixWorld.clone().invert().elements, v.camera.projectionMatrix.elements, this.cursorArea.area, this.settings.steadyAim, now));
       this.ui.pointed = !!cursor.point && sender.seen;
       if (at) sender.move(at, +this.keys.holds('Button0') + 2 * +this.keys.holds('Button2'), now, cursor.asks ? () => cursor.read() : null);
       return;

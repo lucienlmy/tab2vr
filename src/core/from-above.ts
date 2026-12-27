@@ -212,6 +212,12 @@ export class FromAbove {
     return far > 0 && far < this.found.reach * 3 ? far : null;
   }
 
+  /** The way from the page's camera to where a ray meets the board, scene units. Null: the player sees the world from where the page does, or the ray does not go down to it. */
+  wayTo(hand: Readonly<V3>, dir: Readonly<V3>, camera: Readonly<V3>): V3 | null {
+    const far = this.along([0, 0, 0, 0, 0, 0, 0, 0, -dir[0], -dir[1], -dir[2], 0, ...hand, 1]);
+    return far === null ? null : hand.map((v, i) => v + dir[i]! * far - camera[i]!) as V3;
+  }
+
   /** How far in front of the page's camera the ground is that it shows at a place of its picture, -1..1. Null: the player sees the world from where the page does. */
   depth(x: number, y: number, lens: ArrayLike<number>, world: ArrayLike<number>): number | null {
     if (!this.found || this.found.angle >= this.pitch) return null;
