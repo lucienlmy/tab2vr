@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { aboutMiddle, MIDDLE } from '../../src/core/eye-middle';
+import { aboutAhead, aboutMiddle, MIDDLE, ownCorners } from '../../src/core/eye-middle';
 
 const step = (body: string, more = '') => `uniform sampler2D map; varying vec2 vUv;\n${more}\nvoid main() { ${body} }`;
 const declared = (s: string) => s.replace('varying vec2 vUv;', `varying vec2 vUv; uniform highp vec2 ${MIDDLE};`);
@@ -60,5 +60,30 @@ describe('steps that count from the middle of the picture', () => {
   });
   it('shaders without a place of the picture, and numbers that only look like the middle', () => {
     for (const s of ['void main() { gl_FragColor = vec4(1.); }', step('vec3 n = texture2D(map, vUv).xyz * 2. - 1.; gl_FragColor = vec4(n, 1.);'), step('gl_FragColor = texture2D(map, vUv) * (3. / vUv.x - .5);'), step('// vUv - .5\n gl_FragColor = texture2D(map, vUv);')]) expect(aboutMiddle(s)).toBe(s);
+  });
+  it('a helmet: directions out of the reach of the lens count from the middle, and places in the picture made of them again are where they were', () => {
+    const s = step('vec2 uv = vUv, q = (uv * 2. - 1.) * uTan; vec2 at = q / uTan * .5 + .5; float r = length(uv - .5); gl_FragColor = texture2D(map, uv) * r + texture2D(map, at) * step(q.y, .2);', 'uniform vec2 uOut, uTan;'), t = aboutMiddle(s);
+    expect(t).toContain(`(uv * 2.-2.0*${MIDDLE} - 1.) * uTan`);
+    expect(t).toContain(`q / uTan * .5 + .5+${MIDDLE};`);
+    expect(t).toContain(`length(uv-${MIDDLE} - .5)`);
+    const other = s.replace('/ uTan', '/ uOut'); // by another number: nobody knows what it is
+    expect(aboutMiddle(other)).toBe(other);
+  });
+  it('the slit of that helmet is a thing of its own, with its corners given as directions', () => {
+    const s = '#define A 1\nuniform vec2 uTan;\nvoid main() { vec2 p = position.xy + turn; gl_Position = vec4(p / uTan, -1., 1.); }';
+    expect(aboutAhead(s)).toBe(`#define A 1\n uniform highp vec2 ${MIDDLE};uniform vec2 uTan;\nvoid main() { vec2 p = position.xy + turn; gl_Position = vec4(p / uTan + 2.0*${MIDDLE}, -1., 1.); }`);
+    for (const as of ['uniform float uTan;', 'varying vec2 uTan;']) { const t = s.replace('uniform vec2 uTan;', as); expect(aboutAhead(t)).toBe(t); }
+    const world = 'void main() { gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }';
+    expect(aboutAhead(world)).toBe(world);
+  });
+
+  it('a step whose shader makes its corners out of their number, whatever the shape says', () => {
+    const scene = (vertexShader: string, count = 3, more: object = {}) => ({ traverseVisible: (f: (o: unknown) => void) => { f({}); f({ isMesh: true, geometry: { drawRange: { count: Infinity }, attributes: { position: { count } } }, material: { isShaderMaterial: true, vertexShader }, ...more }); } }) as never;
+    const whole = 'out vec2 vAt; void main() { vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2); vAt = p; gl_Position = vec4(p * 2. - 1., 0., 1.); }';
+    expect(ownCorners(scene(whole))).toBe(true);
+    expect(ownCorners(scene(whole, 300))).toBe(false); // a cloud of them
+    expect(ownCorners(scene(`uniform vec2 at; ${whole}`))).toBe(false); // it may stand anywhere
+    expect(ownCorners(scene('void main() { gl_Position = vec4(position, 1.); }'))).toBe(false);
+    expect(ownCorners(scene(whole, 3, { isMesh: false }))).toBe(false);
   });
 });

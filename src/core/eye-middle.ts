@@ -4,7 +4,7 @@
 // ahead. What it reads from the page's pictures stays where it is.
 import { onlyCovers } from './headset-layer';
 import type { FlatCamera } from './overlays';
-import type { Matrix4, Object3D, WebGLRenderTarget } from 'three';
+import type { Matrix4, Mesh, Object3D, Vector2, WebGLRenderTarget } from 'three';
 
 export const MIDDLE = 'tab2vrMiddle';
 const HALF = String.raw`(?:0?\.50*|vec2\s*\(\s*0?\.50*\s*(?:,\s*0?\.50*\s*)?\))(?![\w.]|\s*[*/])`, ONE = String.raw`(?:1\.0*|vec2\s*\(\s*1\.0*\s*(?:,\s*1\.0*\s*)?\))(?![\w.]|\s*[*/])`, TWO = String.raw`2\.0*(?![\w.])`;
@@ -68,6 +68,22 @@ function placesOnly(text: string): string {
   return text;
 }
 
+/** The uniforms with two numbers. */
+const pairs = (code: string): Set<string> => new Set([...code.matchAll(/\buniform\s+(?:(?:highp|mediump|lowp)\s+)?vec2\s+([^;]+);/g)].flatMap((m) => m[1]!.split(',').map((n) => n.trim())));
+
+/**
+ * A thing that sits on the player's head, such as the slit of a helmet: its corners are given as directions, and the page makes places in the picture of
+ * them with the reach of its lens alone, as if that looked straight ahead. The same `source`: it does something else.
+ */
+export function aboutAhead(source: string): string {
+  if (source.includes(MIDDLE)) return source;
+  const code = source.replace(/\/\*[^]*?\*\/|\/\/[^\n]*/g, (c) => c.replace(/[^\n]/g, ' ')), reach = pairs(code);
+  const all = [...code.matchAll(/\bgl_Position\s*=\s*vec4\s*\(\s*\w+\s*\/\s*(\w+)(?=\s*,)/g)], main = /\bvoid\s+main\s*\(/.exec(code), first = firstLine(code);
+  if (all.length !== 1 || !reach.has(all[0]![1]!) || [...code.matchAll(/\bgl_Position\b/g)].length !== 1 || !main || first === null || first > main.index) return source;
+  const at = all[0]!.index + all[0]![0].length;
+  return `${source.slice(0, first)} uniform highp vec2 ${MIDDLE};${source.slice(first, at)} + 2.0*${MIDDLE}${source.slice(at)}`;
+}
+
 /** The shader `source` of a step over the whole picture, counting from `MIDDLE`. The same `source`: it does not count from there, or uses that in a way that has to stay. */
 export function aboutMiddle(source: string): string {
   if (source.includes(MIDDLE) || !/\btexture/.test(source)) return source;
@@ -87,7 +103,7 @@ export function aboutMiddle(source: string): string {
     more = false;
     for (const f of fns) {
       const mine = names.get(f)!, body = code.slice(f.body, f.to);
-      for (const [, to, from] of body.matchAll(/\bvec2\s+(\w+)\s*=\s*(\w+)\s*;/g)) if (mine.has(from!) && !mine.has(to!)) { mine.add(to!); more = true; }
+      for (const [, to, from] of body.matchAll(/\bvec2\s+(\w+)\s*=\s*(\w+)\s*[;,]/g)) if (mine.has(from!) && !mine.has(to!)) { mine.add(to!); more = true; }
       f.params.forEach((p, i) => {
         if (!p || mine.has(p)) return;
         const calls = fns.flatMap((g) => [...code.slice(g.body, g.to).matchAll(new RegExp(`\\b${f.name}\\s*\\(`, 'g'))].map((m) => ({ g, arg: inside(code, g.body + m.index + m[0].length - 1)?.parts[i]?.trim() })));
@@ -97,8 +113,11 @@ export function aboutMiddle(source: string): string {
     }
   }
   if (!fns.some((f) => [...code.slice(f.body, f.to).matchAll(READ)].some((m) => names.get(f)!.has(m[1]!)))) return source; // no step of the picture
-  const found: Array<{ at: number; put: string }> = [];
+  const found: Array<{ at: number; put: string }> = [], given = pairs(code);
   let rays = false;
+  // Times the reach of the lens it is a direction, and by that very number the page makes a place of a direction again: there the middle is added.
+  const reach = [...given].filter((u) => fns.some((f) => names.get(f)!.size && new RegExp(String.raw`(?<![\w.])(?:${[...names.get(f)!].join('|')})\s*\*\s*${TWO}\s*-\s*${ONE}\s*\)\s*\*\s*${u}\b(?!\s*[.*/])`).test(code.slice(f.body, f.to))));
+  const again = new RegExp(String.raw`/\s*(?:${reach.join('|')})\s*\*\s*0?\.50*\s*\+\s*${HALF}`, 'g'), without = (t: string): string => (reach.length ? t.replace(again, ' ') : t);
   for (const f of fns) {
     const mine = [...names.get(f)!], body = code.slice(f.body, f.to);
     if (!mine.length) continue;
@@ -117,7 +136,7 @@ export function aboutMiddle(source: string): string {
     const places = new Set<string>(), holds = (t: string) => [...places].some((p) => new RegExp(`(?<![\\w.])${p}\\b`).test(t));
     let start = 0;
     for (const line of body.split(/[;{}]/)) {
-      const own = here.some((h) => h.at >= start && h.at <= start + line.length), text = placesOnly(line);
+      const own = here.some((h) => h.at >= start && h.at <= start + line.length), text = placesOnly(without(line));
       start += line.length + 1;
       if (!own && !holds(line)) continue;
       if (own && /\babs\s*\(/.test(line)) return source; // how far the edge is
@@ -125,9 +144,10 @@ export function aboutMiddle(source: string): string {
       const set = /\bvec2\s+(\w+)\s*=/.exec(line) ?? /^\s*(\w+)\s*[-+*/]?=(?!=)/.exec(line);
       if (set && !mine.includes(set[1]!) && (own || holds(text)) && (/\bvec2\s+\w+\s*=/.test(line) || new RegExp(`\\bvec2\\s+${set[1]}\\b`).test(body))) places.add(set[1]!);
     }
+    if (reach.length) for (const m of body.matchAll(again)) here.push({ at: m.index + m[0].length, put: `+${MIDDLE}` });
     found.push(...here.map(({ at, put }) => ({ at: f.body + at, put })));
   }
-  if (!found.length || (rays && new RegExp(String.raw`\*\s*0?\.50*\s*\+\s*${HALF}`).test(running(code, fns, main)))) return source; // it looks for places in the picture by itself
+  if (!found.length || (rays && new RegExp(String.raw`\*\s*0?\.50*\s*\+\s*${HALF}`).test(without(running(code, fns, main))))) return source; // it looks for places in the picture by itself
   // The page may have the first of its places only for some of its pictures, inside an `#ifdef`.
   if (!always(code, declare) || found.some((f) => f.at < declare!)) {
     const first = firstLine(code);
@@ -145,22 +165,28 @@ interface Counted { place: WebGLUniformLocation | null; x: number; y: number }
 /** The page's programs that count from the middle, and where that is now. */
 class Middles {
   private readonly shaders = new WeakSet<WebGLShader>();
+  /** Those of them that are no steps over the whole picture, but things on the player's head. */
+  private readonly worn = new WeakSet<WebGLShader | WebGLProgram>();
   private readonly programs = new WeakMap<WebGLProgram, Counted | null>();
   private readonly use: Gl['useProgram'];
   private now: WebGLProgram | null = null;
   private x = 0;
   private y = 0;
+  private steps = false;
+  /** The page has a shader for something on the player's head. */
+  wears = false;
 
   constructor(private readonly gl: Gl) {
     const { shaderSource, attachShader, useProgram } = gl;
     this.use = useProgram;
     gl.shaderSource = (shader, source) => {
-      const text = typeof source === 'string' ? aboutMiddle(source) : source;
-      if (text !== source) this.shaders.add(shader);
+      const worn = typeof source === 'string' && source.includes('gl_Position'), text = worn ? aboutAhead(source) : typeof source === 'string' ? aboutMiddle(source) : source;
+      if (text !== source) { this.shaders.add(shader); if (worn) { this.worn.add(shader); this.wears = true; } }
       shaderSource.call(gl, shader, text);
     };
     gl.attachShader = (program, shader) => {
       if (this.shaders.has(shader)) this.programs.set(program, null);
+      if (this.worn.has(shader)) this.worn.add(program);
       attachShader.call(gl, program, shader);
     };
     gl.useProgram = (program) => {
@@ -170,22 +196,24 @@ class Middles {
     };
   }
 
-  /** While `draw` runs, the eye looks straight ahead this far from the middle of the picture, in shares of it. */
-  during(x: number, y: number, draw: () => void): void {
-    const [a, b] = [this.x, this.y];
-    [this.x, this.y] = [x, y];
+  /** While `draw` runs, the eye looks straight ahead this far from the middle of the picture, in shares of it. `steps`: it draws steps over the whole picture. */
+  during(x: number, y: number, steps: boolean, draw: () => void): void {
+    const { x: a, y: b, steps: c } = this;
+    [this.x, this.y, this.steps] = [x, y, steps];
     this.tell();
     try { draw(); } finally {
-      [this.x, this.y] = [a, b];
+      [this.x, this.y, this.steps] = [a, b, c];
       this.tell();
     }
   }
 
   private tell(): void {
-    const { gl, now, x, y } = this;
+    const { gl, now, steps } = this;
     if (!now) return;
     let its = this.programs.get(now);
-    if (its === undefined || (!its && !x && !y)) return;
+    if (its === undefined) return;
+    const on = steps || this.worn.has(now), x = on ? this.x : 0, y = on ? this.y : 0;
+    if (!its && !x && !y) return;
     if (!its) this.programs.set(now, its = { place: gl.getUniformLocation(now, MIDDLE), x: 0, y: 0 });
     if (its.x === x && its.y === y) return;
     gl.uniform2f(its.place, x, y);
@@ -206,10 +234,37 @@ function ofPicture({ width, height }: { width: number; height: number }, [w, h]:
   return share > 0.12 && width <= w + 1 && Math.abs(height - h * share) <= 1 + h / w;
 }
 
+/** Three or six corners that the shader makes out of nothing but their number, though the shape has some of its own that it leaves alone. */
+export function ownCorners(scene: Object3D): boolean {
+  let some = false, all = true;
+  scene.traverseVisible((o) => {
+    const { geometry, material } = o as Partial<Mesh>;
+    if (!material) return;
+    some = true;
+    const own = [material].flat()[0] as { isShaderMaterial?: boolean; vertexShader?: string }, code = own.isShaderMaterial ? (own.vertexShader ?? '').replace(/\/\*[^]*?\*\/|\/\/[^\n]*/g, '') : '';
+    const corners = Math.min(geometry?.drawRange.count ?? Infinity, geometry?.index?.count ?? geometry?.attributes['position']?.count ?? Infinity);
+    all &&= !!(o as Mesh).isMesh && corners <= 6 && /\bgl_VertexID\b/.test(code) && !/\b(?:uniform|attribute|position|modelViewMatrix|projectionMatrix)\b/.test(code);
+  });
+  return some && all;
+}
+
+/** Something in there is given how far this lens reaches: half its height and width, one step ahead. */
+function knowsReach(scene: Object3D, e: ArrayLike<number>): boolean {
+  let some = false;
+  scene.traverseVisible((o) => {
+    const { uniforms } = ((o as Mesh).material ?? {}) as { uniforms?: Record<string, { value: unknown } | undefined> };
+    for (const k in uniforms) { const v = uniforms[k]?.value as Vector2 | null | undefined; if (v?.isVector2 && Math.abs(v.x * e[0]! - 1) < 1e-3 && Math.abs(v.y * e[5]! - 1) < 1e-3) some = true; }
+  });
+  return some;
+}
+
 /** `draw` is a step of the page for an eye with this lens. `size`: of the page's picture. */
 export function aheadOf(gl: object, lens: Matrix4, size: readonly [number, number], step: { scene: Object3D; camera: FlatCamera; target: WebGLRenderTarget | null; toScreen: boolean }, draw: () => void): void {
   const m = watched.get(gl), { scene, camera, target, toScreen } = step, e = lens.elements;
   const whole = toScreen || (!!target && ofPicture(target, size));
-  if (!m || !whole || (!e[8] && !e[9]) || (camera as { isPerspectiveCamera?: boolean }).isPerspectiveCamera || !onlyCovers(scene, camera)) return draw();
-  m.during(-e[8]! / 2, -e[9]! / 2, draw);
+  if (!m || !whole || (!e[8] && !e[9])) return draw();
+  // What is worn may be drawn with the camera of the world: its corners do not ask that. A step over the whole picture never is.
+  const steps = !(camera as { isPerspectiveCamera?: boolean }).isPerspectiveCamera && (onlyCovers(scene, camera) || ownCorners(scene));
+  if (!steps && !(m.wears && knowsReach(scene, e))) return draw();
+  m.during(-e[8]! / 2, -e[9]! / 2, steps, draw);
 }
