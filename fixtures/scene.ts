@@ -761,6 +761,7 @@ if (drive === 'above') scene.add(new THREE.Mesh(new THREE.PlaneGeometry(200 * un
 function move(): void {
   if (!drive) return;
   if (drive === 'range') return;
+  if (drive === 'above' && 'cue' in window) { camera.position.set(-9 * unit, 4 * unit, 0); camera.rotation.set(0, -Math.PI / 2, 0); camera.rotateX(-0.3); return; } // along the cue
   if (drive === 'above') { camera.position.set(0, 20 * unit, (20 * unit) / Math.tan(Math.PI / 3)); camera.rotation.set(-Math.PI / 3, 0, 0); return; }
   if (drive === 'board') { camera.rotation.set(0, look.yaw, 0); return; }
   const way = (a: string, b: string) => Number(keys.has(a)) - Number(keys.has(b));

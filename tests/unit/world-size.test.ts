@@ -178,6 +178,19 @@ describe('a table', () => {
     expect(w.go(60, 0, 3000, { middle: null, far: 0 }), 'also seen from close by').toBe(100);
   });
 
+  it('stays as large when the page looks along the cue, and from above again', () => {
+    const w = world(rack);
+    w.go(215, 0);
+    w.each((pos) => { pos[0] = -110; pos[2] = 0; });
+    // The look down along the cue: how far away the cloth was from the old place still counts at first.
+    expect(w.go(40, 0, 6000, { middle: [150, -20, 0] }), 'along the cue').toBe(100);
+    w.each((pos) => { pos[0] = 0; });
+    expect(w.go(345, 0, 6000, { middle: [0, 0, 0], far: 345 }), 'from above').toBe(100);
+    expect(w.go(330, 0, 700, { middle: [0, 0, 160], far: 345 }), 'on its way').toBe(100);
+    expect(w.go(215, 0, 6000, { middle: [0, 0, 0], far: 267 }), 'as at first').toBe(100);
+    expect(w.size.table).toBe(true);
+  });
+
   it('that both eyes see in depth stays as it is', () => {
     for (const far of [2, 17, 58, 99]) expect(world({ ...rack, far }).go(20, 0), String(far)).toBe(1);
   });
@@ -190,6 +203,15 @@ describe('a table', () => {
     const late = world(rack);
     late.go(215, 0);
     expect(late.go(215, 0, 3000, { middle: [900, 0, 0] }), 'a map after all').toBe(1);
+    const flown = world(rack);
+    flown.go(215, 0);
+    let x = 0;
+    flown.each((pos) => { pos[0] = x += 3; });
+    for (let i = 0; i < 300; i++) flown.go(215, 0, FRAME, { middle: [x, 0, 157] });
+    expect(flown.size.meter, 'who flies over it').toBe(1);
+    const landed = world(rack);
+    landed.go(215, 0);
+    expect(landed.go(1.7, 2, 3000, { middle: null, far: 0 }), 'who walks on it').toBe(1);
   });
 });
 

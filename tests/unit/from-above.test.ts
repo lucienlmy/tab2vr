@@ -168,6 +168,9 @@ describe('a page that looks from above', () => {
     const s = stage(60, 23);
     for (let i = 0; i < 100; i++) { s.cam.position.y += 1; s.cam.updateMatrixWorld(true); s.run(14); expect(s.above.found).toBeNull(); }
     s.run(); expect(s.above.found).not.toBeNull();
+    expect(s.above.sure).toBe(true);
+    s.cam.rotation.x += 0.4; s.cam.updateMatrixWorld(true); s.run(14);
+    expect(s.above.sure, 'what was found is of the view before').toBe(false);
   });
 
   it('knows how far away the ground is under the cursor of the page', () => {

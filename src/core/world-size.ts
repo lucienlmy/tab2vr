@@ -37,6 +37,10 @@ const PATIENCE = 60000; // ms of play
 /** Units: from there both eyes of a headset see the same, to less than one of its pixels. */
 export const FLAT = 100;
 const RESTS = 2500, AWAY = 0.5; // ms, and of the way to it
+/** Of that way, and ms: whose camera has come so much nearer looks at one end of the table, along a cue; and while it is on its way there nobody knows what it looks at. */
+const CLOSER = 0.8, LEFT = 1500;
+/** Of that way: so close above what was a table from afar are the eyes of somebody who walks on it. */
+const ON_IT = 0.02;
 const GLIDE = 900; // ms
 /** Of a frame at 72 pictures a second. */
 const BUDGET = 0.5;
@@ -71,6 +75,8 @@ export class WorldSize {
   table = false;
   why = '';
   private map = false;
+  /** Since when it looks at something else, ms. */
+  private leaves = -1;
   private from = 1;
   private since = 0;
   private job: Generator<void, V3 | null> | null = null;
@@ -122,15 +128,20 @@ export class WorldSize {
   }
 
   /** Is it a table? One that is left for good is none: that was a map. */
-  private stays({ now, still, middle, far }: Sight): void {
+  private stays({ now, still, pos, down, middle, far }: Sight): void {
     if (this.table) {
-      if (!still || (middle && this.rests && apart(middle, this.rests.at) > AWAY * this.rests.far)) { this.table = false; this.map = true; this.rests = null; this.set(1, 'the page goes about in its world after all', now); }
+      const { rests } = this;
+      const high = rests ? pos.reduce((sum, n, i) => sum + (rests.at[i]! - n) * down[i]!, 0) : 0;
+      const walks = !!rests && high > 0 && high < ON_IT * rests.far, gone = !!middle && !!rests && apart(middle, rests.at) > AWAY * rests.far && apart(pos, rests.at) >= CLOSER * rests.far;
+      if (!walks && !gone) this.leaves = -1;
+      else if (this.leaves < 0) this.leaves = now;
+      if (!still || (this.leaves >= 0 && now - this.leaves >= LEFT)) { this.table = false; this.map = true; this.rests = null; this.set(1, 'the page goes about in its world after all', now); }
       return;
     }
     if (this.map || this.goal !== 1 || !still || !middle || far < FLAT) { this.rests = null; return; }
     if (!this.rests || apart(middle, this.rests.at) > 0.01 * far) { this.rests = { at: middle, far, since: now }; return; }
     if (now - this.rests.since < RESTS) return;
-    this.table = true;
+    this.table = true; this.leaves = -1;
     // Whoever made it counted in centimeters or in millimeters: that leaves it a few meters away.
     this.set(10 ** Math.floor(Math.log10(far)), `what the page looks at is ${far.toFixed(0)} away and stays there`, now);
   }

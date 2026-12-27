@@ -164,6 +164,8 @@ export class FromAbove {
   private done = false;
   /** What the page looks at, scene units, while the player sees it from elsewhere than the page. */
   middle: V3 | null = null;
+  /** That is of this view, not of the one before it. */
+  get sure(): boolean { return this.done; }
   /** How far the page's camera is from that. */
   get far(): number { return this.found?.far ?? 0; }
   /** How far he stands from the page's camera; on his way to another place, where he has set out from and when. */

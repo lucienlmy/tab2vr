@@ -774,6 +774,19 @@ test('a table made in centimeters is seen as large as one: before, both eyes saw
   expect(await unitsBetweenEyes(page)).toBeLessThan(8);
 });
 
+test('a table made in centimeters stays as large when the page looks along the cue, and catches the mouse to aim it', async ({ page }) => {
+  await open(page, 'mode=game&pad=off&drive=above&unit=12');
+  await expect.poll(() => unitsInMeter(page), { timeout: 15000 }).toBe(100);
+  await page.evaluate(() => { (window as unknown as { cue: boolean }).cue = true; });
+  await page.waitForTimeout(4000);
+  expect(await unitsInMeter(page), 'along the cue').toBe(100);
+  await page.mouse.click(600, 400);
+  await page.evaluate(() => document.querySelector('canvas')!.requestPointerLock());
+  await expect.poll(() => channel(page)).toBe('mouse');
+  await page.waitForTimeout(3000);
+  expect(await unitsInMeter(page), 'aims').toBe(100);
+});
+
 test('a table that both eyes see in depth stays as it is', async ({ page }) => {
   await open(page, 'mode=game&pad=off&drive=above');
   await expect.poll(() => channel(page), { timeout: 15000 }).toBe('keys');

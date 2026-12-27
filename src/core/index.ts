@@ -2400,9 +2400,11 @@ export class Tab2VR {
   private sizeOf(v: View): number {
     const { size, controls, above, rig } = this, camera = v.camera;
     if (!size || !camera) return 1;
-    const was = size.goal, legs = !!controls && controls.person === 'first' && !controls.flies && !controls.rolls && !controls.wheel;
+    const was = size.goal, stays = !!controls && !controls.flies && !controls.rolls && !controls.wheel, legs = stays && controls.person === 'first';
+    // A page may catch the mouse to aim the cue with, and turn its camera around the ball: the table is the same one.
+    const still = stays && (size.table ? controls.channel === 'keys' || !controls.words.way : legs && controls.channel === 'keys');
     try {
-      size.poll({ now: this.win.performance.now(), plays: this.playing, walker: legs, still: legs && controls!.channel === 'keys', pos: placeOf(camera).pos, down: rig!.zUp ? [0, 0, -1] : [0, -1, 0], camera, near: camera.near, layers: camera.layers.mask, middle: above?.middle ?? null, far: above?.far ?? 0 });
+      size.poll({ now: this.win.performance.now(), plays: this.playing, walker: legs, still, pos: placeOf(camera).pos, down: rig!.zUp ? [0, 0, -1] : [0, -1, 0], camera, near: camera.near, layers: camera.layers.mask, middle: (above?.sure && above.middle) || null, far: above?.far ?? 0 });
     } catch (e) { this.size = null; this.log.error('the size of the world', e); return 1; }
     if (size.goal !== was) this.log.note(`the size of the world: ${+size.goal.toPrecision(3)} units in a meter, ${size.why}`);
     return size.meter;
