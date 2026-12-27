@@ -6,6 +6,7 @@ import type { Matrix4, Vector3 } from 'three';
 import { Between, firstWay, inverse, times, Way, waysFor } from './eye-numbers-of';
 import { wideLens } from './second-eye';
 import { keepSeen, sidesOf, type Sides } from './seen-by-one';
+import { ShapesKept } from './shape-kept';
 import type { Object3D, PerspectiveCamera, WebGLRenderer } from './three';
 
 type Gl = WebGL2RenderingContext;
@@ -33,7 +34,7 @@ const DEEDS = ['drawArrays', 'drawElements', 'drawArraysInstanced', 'drawElement
 const DRAWS = 5 + MANY.length; // of these
 /** They hold until told otherwise. */
 const SWITCHES = ['enable', 'disable', 'activeTexture', 'bindTexture', 'bindVertexArray', 'bindFramebuffer', 'viewport', 'scissor', 'depthMask', 'depthFunc', 'depthRange', 'colorMask', 'clearColor', 'clearDepth', 'clearStencil', 'blendColor', 'blendFunc', 'blendFuncSeparate', 'blendEquation', 'blendEquationSeparate', 'cullFace', 'frontFace', 'stencilFunc', 'stencilMask', 'stencilOp', 'polygonOffset', 'lineWidth', 'bindSampler', 'bindRenderbuffer', 'bindBuffer', 'useProgram'];
-/** The shape of a thing: it stays with the thing, so that saying it twice does no harm. */
+/** The shape of a thing: it stays with the thing. Where two things share one, `ShapesKept` sees to it. */
 const SHAPES = ['vertexAttribPointer', 'vertexAttribIPointer', 'vertexAttribDivisor', 'enableVertexAttribArray', 'disableVertexAttribArray', 'vertexAttrib1fv', 'vertexAttrib2fv', 'vertexAttrib3fv', 'vertexAttrib4fv', 'uniformBlockBinding', 'bindBufferBase', 'bindBufferRange'];
 /** Not for a tape. */
 const NEVER = ['beginTransformFeedback', 'endTransformFeedback', 'readPixels', 'fenceSync', 'stencilFuncSeparate', 'stencilMaskSeparate', 'stencilOpSeparate'];
@@ -73,6 +74,7 @@ const nameOf = (to: unknown, home: unknown, outs: readonly object[]): unknown =>
 
 export class GlTape {
   private readonly gl: Gl;
+  private readonly shapes: ShapesKept;
   private readonly own: Method[] = [];
   private readonly undo: Array<() => void> = [];
   private readonly switches = new Map<number, Switch>();
@@ -107,10 +109,12 @@ export class GlTape {
 
   constructor(private readonly renderer: WebGLRenderer, private readonly say: (text: string) => void = () => {}) {
     this.gl = renderer.getContext() as Gl;
+    this.shapes = new ShapesKept(this.gl, (name) => this.own[op(name)]!);
     NAMES.forEach((name, i) => this.wrap(name, i));
     for (const name of NEVER) this.forbid(this.gl, name);
     for (const name of ['bufferData', 'bufferSubData', 'texImage2D', 'texSubImage2D', 'texSubImage3D']) this.onUpload(name);
     this.onDelete();
+    this.onShape();
     const many = this.gl.getExtension('WEBGL_multi_draw');
     if (many) for (const name of MANY) this.wrapMany(many as unknown as Record<string, Method>, name);
     this.readSwitches();
@@ -183,7 +187,8 @@ export class GlTape {
     if (old.matrixWorldAutoUpdate ?? old.autoUpdate) scene.updateMatrixWorld();
     const { both } = this, back = both && keepSeen(scene, both.first, both.second);
     this.tape = tape;
-    try { draw(); } finally { back?.(); info.autoReset = autoReset; this.tape = null; this.atStart = null; this.lensBack(); }
+    this.shapes.start();
+    try { draw(); } finally { back?.(); info.autoReset = autoReset; this.tape = null; this.atStart = null; this.lensBack(); this.shapes.end(); }
     const pose = this.pose as Pose | null;
     if (!pose) return null; // nothing was drawn
     Object.assign(tape, pose);
@@ -204,9 +209,11 @@ export class GlTape {
       const size = NUMBERS[name]!, few = [0];
       mine = size === 1 ? (loc, x) => { few[0] = +(x as number); this.number(i, loc, few, 0, 0, 1, false); own(loc, x); } : (loc, ...v) => { this.number(i, loc, v as number[], 0, 0, size, false); own(loc, ...v); };
     } else if (i === PROGRAM) mine = (p) => { if (p && this.atStart) { const f = this.atStart; this.atStart = null; f(); } this.use(p as object | null); this.note(i, [p]); own(p); };
-    else if (i < DEED_END) mine = (...args) => { if (this.tape) this.deed(i, args); own(...args); };
+    else if (i < DEED_END) mine = (...args) => { if (this.tape) { this.deed(i, args); if (i < DRAWS) this.shapes.draw(); } own(...args); };
+    else if (i === VAO) mine = (id) => { this.shapes.bind((id ?? null) as object | null); this.flip(i, [id]); this.note(i, [id]); own(id); };
+    else if (i === BUFFER) mine = (...args) => { this.shapes.bindBuffer(args[0] as number, args[1] ?? null); this.flip(i, args); this.note(i, args); own(...args); };
     else if (i < DEED_END + SWITCHES.length) mine = (...args) => { this.flip(i, args); this.note(i, args); own(...args); };
-    else mine = (...args) => { this.note(i, args); if (this.tape && args[0] === UNIFORM_BUFFER && !this.tape.bad && name === 'bindBufferRange') this.tape.bad = name; own(...args); };
+    else mine = (...args) => { this.shapes.say(name, args); this.note(i, args); if (this.tape && args[0] === UNIFORM_BUFFER && !this.tape.bad && name === 'bindBufferRange') this.tape.bad = name; own(...args); };
     this.put(gl, name, mine);
   }
 
@@ -222,7 +229,7 @@ export class GlTape {
     if (typeof was !== 'function') return;
     const own = this.own[i] = was.bind(many) as Method;
     this.put(many, name, (...args) => {
-      if (this.tape) { this.batches ||= 1; const n = args[args.length - 1] as number; this.deed(i, args.map((v, k) => (typeof v === 'object' && v ? (v as Int32Array).slice(0, (args[k + 1] as number) + n) : v))); }
+      if (this.tape) { this.batches ||= 1; const n = args[args.length - 1] as number; this.deed(i, args.map((v, k) => (typeof v === 'object' && v ? (v as Int32Array).slice(0, (args[k + 1] as number) + n) : v))); this.shapes.draw(); }
       own(...args);
     });
   }
@@ -326,6 +333,13 @@ export class GlTape {
     const gl = this.gl as unknown as Record<string, Method>, was = gl.deleteTexture;
     if (typeof was !== 'function') return;
     this.put(gl, 'deleteTexture', (t) => { for (const [a, b] of this.mates) if (a === t || b === t) this.mates.delete(a); return was.call(gl, t); });
+  }
+
+  private onShape(): void {
+    const gl = this.gl as unknown as Record<string, Method>, { createVertexArray: make, deleteVertexArray: drop } = gl;
+    if (typeof make !== 'function' || typeof drop !== 'function') return;
+    this.put(gl, 'createVertexArray', () => { const id = make.call(gl); this.shapes.made(id as object | null); return id; });
+    this.put(gl, 'deleteVertexArray', (id) => { this.shapes.deleted((id ?? null) as object | null); return drop.call(gl, id); });
   }
 
   private note(i: number, args: unknown[]): void {
@@ -568,6 +582,7 @@ export class GlTape {
     const now = new Map<number, [number, ...unknown[]]>();
     for (const s of this.changed) now.set(s.key, [s.op, ...s.args]);
     const unit = this.unit, program = this.prog;
+    this.shapes.back();
     for (const s of this.changed) if (s.was && !isPlace(s.key) && s.op !== PROGRAM && s.op !== ACTIVE) this.put1(s.key, s.was, own);
     const told = new Set<Uniform>(this.touched), again: Uniform[] = [];
     const groups = new Map<Prog, Uniform[]>();
@@ -612,6 +627,7 @@ export class GlTape {
       }
     }
     // And back to what three.js believes.
+    this.shapes.again();
     let on: Prog | null = null;
     for (const u of again) if (u.value ?? u.was) { if (u.prog !== on) own[PROGRAM]!((on = u.prog).id); send(u, (u.value ?? u.was)!, false); }
     for (const [key, s] of now) if (s[0] !== PROGRAM && s[0] !== ACTIVE) this.put1(key, s, own);

@@ -1,6 +1,7 @@
 import { BoxGeometry, Frustum, Matrix4, Mesh, MeshBasicMaterial, Object3D, PerspectiveCamera, Scene, Sphere, Vector3, type WebGLRenderer } from 'three';
 import { describe, expect, it } from 'vitest';
 import { forBoth, GlTape } from '../../src/core/gl-tape';
+import { rowsOn } from './rows';
 
 const FB = 0x8d40, READ_FB = 0x8ca8, DRAW_FB = 0x8ca9, TEX = 0x0de1, TEXTURE0 = 0x84c0;
 interface Drawn { into: unknown; program: unknown; view: unknown; numbers: Record<string, number[]>; picture: unknown }
@@ -9,6 +10,8 @@ interface Drawn { into: unknown; program: unknown; view: unknown; numbers: Recor
 class Card {
   [name: string]: unknown;
   drawn: Drawn[] = [];
+  /** what a test wants to know of */
+  under: Record<string, (...a: unknown[]) => unknown> = {};
   /** the lists of each call that draws many things */
   listed: number[][] = [];
   many = { multiDrawElementsWEBGL: (_: number, counts: Int32Array, from: number, _t: number, _o: Int32Array, _f: number, n: number) => { this.listed.push(Array.from(counts.slice(from, from + n))); } };
@@ -16,8 +19,9 @@ class Card {
   copied: unknown[][] = [];
   now = { into: null as unknown, from: null as unknown, program: null as { numbers: Map<object, number[]>; names: Map<object, string> } | null, view: [0, 0, 1, 1] as unknown[], unit: 0, pictures: new Map<number, unknown>(), on: new Set<number>() };
   constructor() {
-    const all = 'deleteTexture uniform1i beginQuery endQuery texImage2D generateMipmap drawArrays drawArraysInstanced drawElementsInstanced drawRangeElements clear clearBufferfv blitFramebuffer disable enable depthMask depthFunc colorMask clearColor blendEquation blendEquationSeparate blendColor stencilFunc stencilMask stencilOp cullFace frontFace bindVertexArray bindBuffer bindRenderbuffer bufferData bufferSubData texImage2D texSubImage2D texSubImage3D scissor uniform1i readPixels';
-    for (const n of all.split(' ')) this[n] = () => {};
+    const all = 'vertexAttribPointer createVertexArray deleteVertexArray getVertexAttrib getVertexAttribOffset deleteTexture uniform1i beginQuery endQuery texImage2D generateMipmap drawArrays drawArraysInstanced drawElementsInstanced drawRangeElements clear clearBufferfv blitFramebuffer disable enable depthMask depthFunc colorMask clearColor blendEquation blendEquationSeparate blendColor stencilFunc stencilMask stencilOp cullFace frontFace bindVertexArray bindBuffer bindRenderbuffer bufferData bufferSubData texImage2D texSubImage2D texSubImage3D scissor uniform1i readPixels';
+    for (const n of all.split(' ')) this[n] = (...a: unknown[]) => this.under[n]?.(...a);
+    this.VERTEX_ATTRIB_ARRAY_BUFFER_BINDING = 0x889f;
     const { now } = this;
     this.enable = (n: number) => { now.on.add(n); };
     this.disable = (n: number) => { now.on.delete(n); };
@@ -46,7 +50,7 @@ class Card {
 }
 
 /** As three.js draws: it sends the numbers that hang on the camera, and leaves out what the card has already. `odd`: a number that each eye has its own of. */
-function world({ own = -1, things = 3, odd = () => 0, smooth = false, batch = false, live = false, wood, mirror, spot, forest, seen, looks, lenses, before }: { /** three.js has drawn this before the tape listens; what a thing glows with is told only when it is not what the card has */ before?: (thing: number) => number; /** three.js looks what is in the picture */ looks?: (camera: PerspectiveCamera) => void; lenses?: Matrix4[]; /** where a point of the water is in that picture */ spot?: { value: Matrix4 }; /** what a mirror in the world shows the eye */ mirror?: (eye: number) => object; forest?: Object3D; seen?: { value: number }; /** a program that three.js knows nothing of, with so many numbers, draws last */ own?: number; wood?: (draw: number) => number; live?: boolean; batch?: boolean;  things?: number; odd?: (draw: number) => number; smooth?: boolean } = {}) {
+function world({ own = -1, things = 3, odd = () => 0, smooth = false, batch = false, live = false, wood, mirror, spot, forest, seen, looks, lenses, before, rows }: { /** draws rows of things of its own */ rows?: (gl: Card) => void;  /** three.js has drawn this before the tape listens; what a thing glows with is told only when it is not what the card has */ before?: (thing: number) => number; /** three.js looks what is in the picture */ looks?: (camera: PerspectiveCamera) => void; lenses?: Matrix4[]; /** where a point of the water is in that picture */ spot?: { value: Matrix4 }; /** what a mirror in the world shows the eye */ mirror?: (eye: number) => object; forest?: Object3D; seen?: { value: number }; /** a program that three.js knows nothing of, with so many numbers, draws last */ own?: number; wood?: (draw: number) => number; live?: boolean; batch?: boolean;  things?: number; odd?: (draw: number) => number; smooth?: boolean } = {}) {
   const gl = new Card(), names = ['modelViewMatrix', 'projectionMatrix', 'cameraPosition', 'glow'], locs = names.map(() => ({}));
   const program = { numbers: new Map<object, number[]>(), names: new Map(locs.map((l, i) => [l, names[i]!])) };
   const call = (n: string, ...a: unknown[]): unknown => (gl[n] as (...a: unknown[]) => unknown)(...a);
@@ -93,6 +97,7 @@ function world({ own = -1, things = 3, odd = () => 0, smooth = false, batch = fa
     if (forest) forest.onBeforeRender(renderer as never, scene, camera, null as never, { uniforms: { seen } } as never, null as never);
     if (wood) { call('beginQuery', 0x8d6a, {}); renderer.info.render.calls++; call('drawElementsInstanced', 4, 6, 5123, 0, wood(turns)); call('endQuery', 0x8d6a); }
     if (live && first) { call('bindTexture', TEX, page); call('texImage2D', TEX, 0, 0, 0, 0, 0); call('generateMipmap', TEX); }
+    if (rows) { gl.count = () => { renderer.info.render.calls++; }; rows(gl); }
     if (batch) {
       batched.onBeforeRender(renderer as never, scene, camera, null as never, null as never, null as never);
       renderer.info.render.calls++; gl.many.multiDrawElementsWEBGL(4, counts, 0, 5123, new Int32Array(8), 0, 2);
@@ -355,6 +360,35 @@ describe('the second eye on WebGL', () => {
     w.gl.onDraw = () => blends.push(w.gl.blended);
     w.frame(4);
     expect(blends.slice(-3)).toEqual(['770,771,1,771', '1,1,1,1', '1,1,1,1']);
+  });
+
+  it('two rows of houses that share one shape: the first of them stands where it stood, also if three.js had nothing to say about it', () => {
+    for (const heard of [true, false]) {
+      let rows: ReturnType<typeof rowsOn> | null = null;
+      const w = world({ rows: (gl) => (rows ??= rowsOn(gl, heard)).draw() });
+      for (let t = 0; t < 4; t++) w.frame(t);
+      expect(w.tape.stats.played).toBe(1);
+      const r = rows!;
+      // As a rule the second row is the last one that was drawn. Now it is the first, as after a picture with the first one only.
+      r.order = [0]; r.draw(); r.order = [0, 1];
+      const from = r.stood.length;
+      expect(w.frame(4).turns).toBe(1);
+      expect(r.stood.slice(from), heard ? 'heard' : 'asked').toEqual(['row 0', 'row 1', 'row 0', 'row 1']);
+      r.order = [1, 0]; // and three.js finds the shape as it believes it to be
+      const next = r.stood.length;
+      w.truth();
+      expect(r.stood.slice(next)).toEqual(['row 1', 'row 0']);
+    }
+  });
+
+  it('what is said about a shape after the first eye stays said', () => {
+    let rows: ReturnType<typeof rowsOn> | null = null;
+    const w = world({ rows: (gl) => (rows ??= rowsOn(gl, true)).draw() });
+    for (let t = 0; t < 4; t++) w.frame(t);
+    const r = rows!, from = r.stood.length;
+    w.frame(4, (i) => { if (i) { r.order = [0]; r.draw(); r.order = [0, 1]; } }); // the page's own picture between the eyes
+    expect(r.stood.slice(from)).toEqual(['row 0', 'row 1', 'row 0', 'row 0', 'row 1']);
+    expect(r.now()).toBe('row 0');
   });
 
   it('three.js finds the card as it believes it to be', () => {
