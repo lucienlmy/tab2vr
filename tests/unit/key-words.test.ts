@@ -19,6 +19,22 @@ function dom(html: string): Element {
 const read = (html: string) => { const w = new KeyWords(); w.read(dom(html)); return w; };
 const list = (html: string) => Object.fromEntries(read(html).words.map((w) => [w.code.replace(/^Key/, ''), w.act]));
 
+it('the name of the game is no key with a name, though it ends with one', () => {
+  const list = '<div><div><span>Space</span><span>Jump</span></div><div><span>Ctrl</span><span>Slide</span></div><div><span>R</span><span>Reload</span></div></div>';
+  const under = (title: string, html: string) => {
+    const root = dom(html), all = (n: any): void => { n.ownerDocument = { title }; n.querySelector = (tag: string) => n.childNodes.find((c: any) => c.localName === tag || c.querySelector?.(tag)) ?? null; };
+    const walk = (n: any): void => { n.childNodes.forEach(walk); all(n); };
+    walk(root);
+    const w = new KeyWords(); w.read(root); return w.words.map((k) => [k.code, w.labelOf(k.code)]);
+  };
+  const logo = '<div>FOUNDRY<span>SHIFT</span></div>', keys = [['Space', 'Jump'], ['ControlLeft', 'Slide'], ['KeyR', 'Reload']];
+  expect(under('', logo + list)).toContainEqual(['ShiftLeft', 'FOUNDRY']); // what it was taken for
+  for (const title of ['FOUNDRY SHIFT', 'Foundry Shift — Lock 17', 'Play: Foundry Shift | Free']) expect(under(title, logo + list), title).toEqual(keys);
+  // … a title does not take a key from the list.
+  expect(under('Space Jump', '<div><kbd>Space</kbd><span>Jump</span></div>' + list)).toEqual(keys);
+  expect(under('Shift', '<div><span>Shift</span><span>Sprint</span></div>' + list)).toEqual([['ShiftLeft', 'Sprint'], ...keys]);
+});
+
 it('the points of a compass are no keys with a name, whatever else the page lists', () => {
   const points = ['S', 'SW', 'W', 'NW', 'N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW', 'N', 'NE', 'E', 'SE', 'S'];
   const row = (key: string, does: string) => `<div><div><span>${key}</span></div><span>${does}</span></div>`;

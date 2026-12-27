@@ -474,7 +474,7 @@ export class KeyWords {
   private last(el: Element, out: Array<Pair | Turns>, inside = false): Piece[] {
     if (padStrip(el)) return [null];
     if (el.localName !== 'body' && PAD_ONLY.test(piecesOf(el))) return []; // "Hold View / Create" beside the key that does the same: no name for that key
-    if (oneWord(el)) return [null];
+    if (oneWord(el) || nameOfGame(el)) return [null];
     const hung = el.localName === 'button' ? hungOn(el) : null;
     if (hung) { out.push(hung); return [null]; }
     const code = el.localName === 'button' ? codeOn(el) : null;
@@ -710,6 +710,13 @@ const cut = (w: string): string => w.slice(0, 19).replace(/\/[^/]*$/, '').slice(
 
 /** "Hold, then let go to jump": how it is pressed, and then what for. */
 const PRESSED_SO = /^(?:hold|tap|press)(?: (?:it )?down)?\s*[,;]\s*(?:(?:and|then)\s+)*(?:(?:let (?:it )?go|release)(?: it)?\s+(?=to\s))?/iu;
+/** "FOUNDRY<span>SHIFT</span>" on a page with the title "FOUNDRY SHIFT — Lock 17": the logo, and no key with a name. */
+function nameOfGame(el: Element): boolean {
+  const title = el.ownerDocument?.title;
+  if (!title || (el.textContent ?? '').length > title.length + 20 || el.querySelector('kbd')) return false;
+  const plain = (t: string) => t.toLowerCase().replace(/[^\p{L}\d]+/gu, ''), own = plain(el.textContent ?? '');
+  return own.length > 3 && title.split(/\s+[^\p{L}\d\s]+\s+|[:|·•—–]\s*/u).some((t) => /[\p{L}\d]\s+[\p{L}\d]/u.test(t.trim()) && plain(t) === own);
+}
 /** `GL<span>O</span>BE`, `F<i>o</i>rmula`: a name with a letter painted in its middle. No key stands inside a word. */
 function oneWord(el: Element): boolean {
   const all = el.childNodes, end = (n: ChildNode | undefined, at: RegExp) => n?.nodeType === 3 && at.test((n as Text).data);
