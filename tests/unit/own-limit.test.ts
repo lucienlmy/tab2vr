@@ -31,6 +31,13 @@ describe('a page with a limit of its own', () => {
       expect(r.limit.active).toBe(false);
     }
   });
+  test('one that draws 30 until the start and all frames from then on has no limit, whenever it starts', () => {
+    for (let start = 5500; start < 12_000; start += 250) {
+      const grid = early(30), r = play(72, (t) => t > start || grid(t), 20);
+      expect(r.pictures, `${start}`).toBeGreaterThanOrEqual(71);
+      expect(r.limit.active, `${start}`).toBe(false);
+    }
+  });
   test('one that keeps to 30 came to 24, and gets its 30', () => {
     const r = play(72, early(30));
     expect(r.notes).toEqual([true]);

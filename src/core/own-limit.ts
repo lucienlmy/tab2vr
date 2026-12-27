@@ -2,6 +2,8 @@
 // one frame comes too early, the next one is drawn. Such a page gets its frames as from a screen with 60: it draws in each of them,
 // and its clock goes no faster. So does one that does come to 60, but moves its world in short steps of its own (120 in a second): as many of them as fit
 // between two of its pictures, one, two, three or four on a headset with 72, and the same two each time on a screen with 60. What is left to the time of the headset's frame, the world is moved on (`even-steps`, `skipped-frame`).
+// More pictures during the try prove nothing yet: a race that draws 30 a second until the start and all frames from then on has no limit.
+// So the page gets the headset's frames once more, and only one that falls back with them has a limit. The same when it draws many more later on.
 
 import { jerks } from './even-steps';
 import { stepOf } from './skipped-frame';
@@ -21,12 +23,14 @@ const STEP_TRIES = 6; // the same for one that jerks: a flight that has just beg
 const REST = 10_000; // ms from such a try to the next one
 
 export class OwnLimit {
-  private state: 'watching' | 'settling' | 'trying' | 'on' = 'watching';
+  private state: 'watching' | 'settling' | 'trying' | 'leaving' | 'proving' | 'on' = 'watching';
   private frames = 0;
   private drew = 0;
   private asked = 0;
   private began = NaN;
   private rate = 0; // pictures in a second, before
+  private better = 0; // and in the try
+  private told = false; // what `onChange` was told last
   private tries = 0;
   private stepTries = 0;
   private rested = 0; // from when on it may be tried again
@@ -41,7 +45,7 @@ export class OwnLimit {
   constructor(private readonly onChange: (own: boolean, before: number, after: number) => void = () => { /* nobody asks */ }) {}
 
   /** The page gets frames as from a screen with 60. */
-  get active(): boolean { return this.state !== 'watching'; }
+  get active(): boolean { return this.state === 'settling' || this.state === 'trying' || this.state === 'on'; }
 
   /** The time that the page is told in the headset's frame at `time`. Null: it gets none in this one. */
   next(time: number): number | null {
@@ -57,13 +61,13 @@ export class OwnLimit {
 
   /** After the headset's frame at `time`: was the page `asked` for one, and did it draw its world? `at`: where it has its camera, if that is known. */
   done(time: number, asked: boolean, drew: boolean, at?: ArrayLike<number>): void {
-    if (this.tries >= TRIES && this.stepTries >= STEP_TRIES && !this.active) return;
+    if (this.tries >= TRIES && this.stepTries >= STEP_TRIES && this.state === 'watching') return;
     if (!(time - this.began < 10_000)) this.again(time);
     this.frames++;
     if (asked) this.asked++;
     if (drew) this.drew++;
     if (drew && at && this.state !== 'on') this.goes(time, at);
-    if (this.state === 'settling') { if (this.frames >= SETTLE) { this.state = 'trying'; this.again(time); } return; }
+    if (this.state === 'settling' || this.state === 'leaving') { if (this.frames >= SETTLE) { this.state = this.state === 'settling' ? 'trying' : 'proving'; this.again(time); } return; }
     if (this.frames < LOOK) return;
     const { frames, drew: pictures, asked: runs } = this, gone = time - this.began, rate = (pictures * 1000) / gone, uneven = this.uneven, moved = this.far.some((f) => f > 0);
     this.again(time);
@@ -77,7 +81,7 @@ export class OwnLimit {
       this.state = 'settling';
       this.due = NaN;
     } else if (this.state === 'trying') {
-      if (rate >= this.rate * GAIN || (this.jerky && rate > this.rate * 0.95 && moved && uneven < this.jerky * EVEN)) { this.state = 'on'; this.onChange(true, this.rate, rate); }
+      if (rate >= this.rate * GAIN || (this.jerky && rate > this.rate * 0.95 && moved && uneven < this.jerky * EVEN)) { this.state = 'leaving'; this.better = rate; }
       // One that stands still for a moment does not tell yet whether it goes evenly.
       else if (this.jerky && !moved && rate > this.rate * 0.95) return;
       // A page in a menu, or on its way there, says nothing about its limit.
@@ -85,8 +89,16 @@ export class OwnLimit {
         this.state = 'watching';
         if (this.jerky) { this.stepTries++; this.rested = time + REST; } else if (rate > 0) this.tries++;
       }
-    } else if (gone / frames > SHORT * 1.3) { this.state = 'watching'; this.onChange(false, this.rate, rate); }
+    } else if (this.state === 'proving') {
+      // In a menu it tells nothing: the next look does.
+      if (pictures / frames < FEWEST) return;
+      if (this.jerky ? pictures < frames && rate < 62 : pictures / frames <= MOST) { this.state = 'on'; this.due = NaN; this.tell(true, this.better); }
+      else { this.state = 'watching'; this.tell(false, rate); if (this.jerky) { this.stepTries++; this.rested = time + REST; } else this.tries++; }
+    } else if (gone / frames > SHORT * 1.3) { this.state = 'watching'; this.tell(false, rate); }
+    else if (rate >= this.better * GAIN) { this.state = 'leaving'; this.better = rate; }
   }
+
+  private tell(own: boolean, after: number): void { if (own !== this.told) { this.told = own; this.onChange(own, this.rate, after); } }
 
   private again(time: number): void { this.frames = this.drew = this.asked = 0; this.began = time; this.drawnAt = []; this.far = []; this.place = null; }
 
