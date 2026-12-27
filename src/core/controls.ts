@@ -394,22 +394,33 @@ const STEP = 400; // ms
 const REST = 150; // ms
 
 /** Sideways: a car turns, and only while it rolls; who walks steps aside. One that goes ahead without turning is still no walker:
- *  the camera behind a car follows late, and may look along the road all the time. */
+ *  the camera behind a car follows late, and may look along the road all the time. But a view that does not turn by a hair on a way
+ *  aside is no car's. There the page may still turn it after him now and then, in a gate, along a wall: that is no wheel yet. Whoever has been
+ *  seen on foot is in a car only when the view goes with the stick to both sides, and that for a while. */
 export class WheelWatch {
   wheel = false;
   private votes = 0;
   private from: { pos: Vec; yaw: number; at: number; side: number } | null = null;
+  /** he has stepped aside under a view that stood still */
+  private feet = false;
+  /** since then: how long the view has gone with the stick, to the left and to the right */
+  private readonly turns: [number, number] = [0, 0];
 
   poll(side: number, pos: Vec, yaw: number, now: number): void {
     const way = Math.abs(side) > PRESS ? Math.sign(side) : 0, { from } = this;
     if (!way || !from || from.side !== way) { this.from = way ? { pos, yaw, at: now, side: way } : null; return; }
     if (now - from.at < STEP) return;
     this.from = { pos, yaw, at: now, side: way };
-    const turned = -wrap(yaw - from.yaw) * way, moved = distance(pos, from.pos);
-    if (turned > 0.03 && turned < 1.5) this.votes++;
-    else if (moved > 0.2 && Math.abs(turned) < 0.01 && aside(from.yaw, sub(pos, from.pos)) * way > 0.5) this.votes--;
+    const turned = -wrap(yaw - from.yaw) * way, moved = distance(pos, from.pos), beside = aside(from.yaw, sub(pos, from.pos)) * way;
+    const goes = turned > 0.03 && turned < 1.5, stays = moved > 0.2 && Math.abs(turned) < 0.0005 && beside > 0.1;
+    if (goes) this.votes++;
+    else if (stays || (moved > 0.2 && Math.abs(turned) < 0.01 && beside > 0.5)) this.votes--;
     this.votes = Math.max(-3, Math.min(3, this.votes));
-    if (this.votes >= 2) this.wheel = true;
+    if (stays && !this.feet) { this.feet = true; this.wheel = false; }
+    const { turns } = this, to = way > 0 ? 1 : 0;
+    if (stays || turned < -0.03) turns[to] = Math.max(0, turns[to] - 1);
+    else if (goes && Math.abs(wrap(Math.atan2(from.pos[0] - pos[0], from.pos[2] - pos[2]) - from.yaw)) < 1) turns[to] = Math.min(3, turns[to] + 1);
+    if (this.votes >= 2 && (!this.feet || Math.min(...turns) > 2)) this.wheel = true;
     if (this.votes <= -2) this.wheel = false;
   }
 }

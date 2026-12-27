@@ -211,6 +211,20 @@ describe('what a page is played with', () => {
     go(75, -1, 0.004);
     expect(c.wheel).toBe(true);
   });
+  it('who has stepped aside under a view that stood still is in no car when the page turns it after him for a while; when it goes with the stick to both sides, he is', () => {
+    const { c, run } = game();
+    run(100);
+    let x = 0, z = 0, yaw = 0;
+    const go = (frames: number, side: number, turn: number) => run(frames, { walks: true, side }, () => ({ pos: [(x += Math.cos(yaw) * 0.015 * side - Math.sin(yaw) * 0.05), 1.6, (z -= Math.cos(yaw) * 0.05 + Math.sin(yaw) * 0.015 * side)], yaw: (yaw -= turn) }));
+    go(120, 0.5, 0); // a wall and the camera's own way: hardly aside
+    go(300, 1, 0.004);
+    expect(c.wheel, 'in the gate').toBe(false);
+    go(120, 1, 0);
+    go(200, 1, 0.006); go(200, -1, -0.006);
+    expect(c.wheel, 'he has got into a car').toBe(true);
+    go(150, 1, 0);
+    expect(c.wheel, 'and out').toBe(false);
+  });
   it('what gets faster for seconds and goes on without gas is steered by halves, also when the view never turns; who walks is not', () => {
     const goes = (pace: (v: number, gas: boolean) => number) => {
       const { c, run } = game();
