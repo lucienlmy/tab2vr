@@ -59,4 +59,35 @@ describe('Orbit', () => {
       expect(Math.abs(Math.atan2(-seen[0]!, -seen[2]!) / deg - turn), `turned by ${turn}`).toBeLessThan(0.7);
     }
   });
+  it('an opening in the wall does not make the crosshair swing: the distance is taken along the hand', () => {
+    // To the left a wall 3.4 away that ends where the hand points, and behind its end one 14 away: the page's camera sees now this one, now that one.
+    const deg = Math.PI / 180, hero: V3 = [0, 1.6, 0], hand = { yaw: 48 * deg, pitch: 0 }, eye = camera(hero, { yaw: 0, pitch: 0 });
+    const along = (from: V3, view: Angles) => { const b = axesOf(view)[2], near = (from[0] + 3.4) / b[0]; return from[2] - b[2] * near > EDGE ? near : (from[0] + 14) / b[0]; };
+    const worst = (own: boolean) => {
+      const o = new Orbit();
+      play(o, 4);
+      let view = hand, calm = 10, most = 0;
+      for (let i = 0; i < 600; i++) {
+        const pos = camera(hero, view);
+        o.place(pos, view, 0, 0, true, 9000 + i * FRAME);
+        calm += ((own ? along(eye, hand) : along(pos, view)) - calm) * 0.03;
+        const to = o.through(hand, 0, 0, calm, own);
+        view = { yaw: view.yaw + (to.yaw - view.yaw) * 0.3, pitch: view.pitch + (to.pitch - view.pitch) * 0.3 };
+        if (i < 300) continue;
+        const from = camera(hero, view), b = axesOf(view)[2], far = along(eye, hand), a = axesOf(hand)[2], goal = [0, 1, 2].map((k) => eye[k]! - a[k]! * far - from[k]!);
+        most = Math.max(most, Math.acos(Math.min(1, -(goal[0]! * b[0] + goal[1]! * b[1] + goal[2]! * b[2]) / Math.hypot(...goal))) / deg);
+      }
+      return most;
+    };
+    const b = axesOf(hand)[2], EDGE = eye[2] - b[2] * (eye[0] + 3.4) / b[0] - 0.1; // the hand still meets the near wall
+    expect(worst(true)).toBeLessThan(0.3);
+    expect(worst(false)).toBeGreaterThan(2);
+  });
+  it('knows where the hero is in the way of the hand', () => {
+    const o = new Orbit();
+    play(o, 4);
+    const past = (yaw: number) => o.past({ yaw, pitch: 0 }, 0, 0);
+    expect(past(0)).toBeCloseTo(o.radius + 0.5);
+    for (const yaw of [1.2, -1.2, 3]) expect(past(yaw)).toBeLessThan(0.5);
+  });
 });

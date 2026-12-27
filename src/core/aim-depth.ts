@@ -93,7 +93,6 @@ export class AimDepth {
   private corner: [number, number] = [0, 0];
   private shift: [number, number] = [0, 0];
   private waits: { sync: WebGLSync; from: number } | null = null;
-  private frame = 0;
   private at = 0;
   private raw: number | null = null;
   private failed = false;
@@ -101,7 +100,8 @@ export class AimDepth {
   private readonly program: WebGLProgram | null = null;
   private made = false;
 
-  constructor(private readonly renderer: WebGLRenderer) {
+  /** `frame`: two of them should not look at the same frame. */
+  constructor(private readonly renderer: WebGLRenderer, private frame = 0) {
     this.gl = renderer.getContext() as WebGL2RenderingContext;
     // Long before it is needed: the driver takes its time for a shader, and whoever asks for it at once stands still for so long.
     try { this.program = this.compile(); } catch { this.failed = true; }

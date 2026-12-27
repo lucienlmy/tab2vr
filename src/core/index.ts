@@ -272,6 +272,10 @@ export class Tab2VR {
   /** pages without a profile: what their camera goes round, and how far away is what it aims at */
   private readonly orbit = new Orbit();
   private aimDepth: AimDepth | null = null;
+  /** The same for the line of the player's own hand: in the third person it is another one. */
+  private handDepth: AimDepth | null = null;
+  /** What is nearer than that on the hand's line may be the hero; 0: nobody asks. */
+  private handPast = 0;
   private readonly aimTrace = new AimTrace();
   private readonly probe = new Probe();
   /** Pages without a profile whose world we draw ourselves: our crosshair is over it, where the page aims. */
@@ -972,7 +976,7 @@ export class Tab2VR {
     }
     const world = () => { v.graphics.draw(this.frameStats.frames, this.settings, drawn); }, line = fire?.(), into = r.getRenderTarget() as WebGLRenderTarget | null;
     try {
-      if (main && line && into) this.aimDepth!.watch(into, args[1] as PerspectiveCamera, line.from, line.dir, this.orbit.radius ? this.orbit.radius + 0.5 : 0.7, world);
+      if (main && line && into) this.aimDepth!.watch(into, args[1] as PerspectiveCamera, line.from, line.dir, this.orbit.radius ? this.orbit.radius + 0.5 : 0.7, () => this.watchHand(into, args[1] as PerspectiveCamera, world));
       else if (main) world();
       else if (toScreen && v.depth === 1) {
         const [scene, camera] = args as [Scene, PerspectiveCamera], { bend } = eyeFrames!;
@@ -1686,6 +1690,8 @@ export class Tab2VR {
     if (this.picksPicture) {
       this.aimDepth?.dispose();
       this.aimDepth = new AimDepth(v.renderer);
+      this.handDepth?.dispose();
+      this.handDepth = null;
       const numbers = this.eyeFrames.numbers = new EyeNumbers(v.camera!, true);
       const { eyeFrames } = this;
       numbers.ahead = () => eyeFrames.ahead();
@@ -2127,6 +2133,8 @@ export class Tab2VR {
     this.orbit.off = !!this.controls?.knowsPerson && this.controls.person === 'first';
     if (!this.own) this.orbit.takeAim(sighting, this.win.performance.now());
     this.aimDepth?.read(this.win.performance.now());
+    this.handDepth?.read(this.win.performance.now());
+    this.handPast = 0;
     const place = placeOf(v.camera, rig.zUp), view = this.own ? anglesOf(v.camera.quaternion) : anglesOfRay(place.dir);
     const probe = this.controls && playing ? this.probe.poll(this.controls.knowsPerson, aim.level ?? view.pitch, this.win.performance.now(), view.yaw, place.pos) : null;
     this.probe.onDone ??= (sure, ms) => this.log.note(`controls: the page has looked around for ${ms} ms: ${sure ? `it shows the ${this.controls!.person} person` : 'nobody can tell yet whose eyes it shows'}`);
@@ -2134,7 +2142,11 @@ export class Tab2VR {
     aim.poll(
       view, probe ?? (ray && free ? { yaw: ray.yaw - rig.centerYaw, pitch: this.help?.pitch(ray.pitch, stick, this.win.performance.now()) ?? ray.pitch } : null), this.help?.takesStick ? { x: stick.x, y: 0 } : stick, playing,
       this.win.performance.now(), this.settings.steadyAim, sighting,
-      this.own || probe || this.help?.climbs ? undefined : (to, heading, level) => this.orbit.through(to, heading, level, this.aimDepth?.calm ?? AIM_AT),
+      this.own || probe || this.help?.climbs ? undefined : (to, heading, level) => {
+        if (this.orbit.radius) this.handPast = this.orbit.past(to, heading, level);
+        const own = this.handDepth?.calm ?? null;
+        return this.orbit.through(to, heading, level, own ?? this.aimDepth?.calm ?? AIM_AT, own !== null);
+      },
     );
     if (rig.heading === null && aim.heading !== null) this.orbit.forget();
     rig.heading = aim.heading;
@@ -2143,6 +2155,14 @@ export class Tab2VR {
     this.eyeFrames.aiming = playing ? 'page' : null;
     this.eyeFrames.aimAt = this.aimDepth?.distance ?? AIM_AT;
     this.eyeFrames.sighting = sighting;
+  }
+
+  /** While the world is drawn for an eye: how far away is what the hand points at? */
+  private watchHand(into: WebGLRenderTarget, camera: PerspectiveCamera, draw: () => void): void {
+    const { rig, aimRay, active: view } = this;
+    if (!this.handPast || !rig || !aimRay || !view?.camera) return draw();
+    const e = rig.pointing(aimRay, view.camera.matrixWorld.clone()).elements as number[], long = Math.hypot(e[8]!, e[9]!, e[10]!) || 1;
+    (this.handDepth ??= new AimDepth(view.renderer, 1)).watch(into, camera, [e[12]!, e[13]!, e[14]!], [-e[8]! / long, -e[9]! / long, -e[10]! / long], this.handPast, draw);
   }
 
   private traceAim(v: View, pad: Gamepad | undefined, frame: XRFrame): void {
@@ -2227,7 +2247,7 @@ export class Tab2VR {
     this.hudNow = { frame: -1, flat: -Infinity, shape: { w: 1, h: 1 } };
     this.wholeEye = null;
     this.hudFailed = false;
-    this.attempt('aim', () => { this.aimDepth?.dispose(); this.aimDepth = null; });
+    this.attempt('aim', () => { this.aimDepth?.dispose(); this.handDepth?.dispose(); this.aimDepth = this.handDepth = null; });
     this.attempt('shaders', () => patches?.restore());
     this.attempt('glass', () => glass?.restore());
     this.attempt('late reads', () => reads?.dispose());

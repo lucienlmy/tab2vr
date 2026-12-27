@@ -14,6 +14,7 @@ const FOLLOW = 0.15, PACE = 0.1; // seconds
 const LEAP = 2.5; // scene units: the page has put the hero somewhere else
 const NEAREST = 1.5; // times as far as the camera is from the hero: whatever is closer to the player would make it swing about
 const ROUNDS = 8;
+const WIDE = 0.45; // of the radius: so far to each side the hero may reach
 const LOWEST = -0.21, HIGHEST = 0.1; // radians: how high the page's camera may stand over the hero while it looks ahead
 
 const add = (a: V3, b: V3, k = 1): V3 => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k];
@@ -126,19 +127,30 @@ export class Orbit {
     return this.out = add(next, add(to, next, -1), 1 - Math.exp(-dt / FOLLOW));
   }
 
+  /** From the hero to where the player stands, and which way he points. */
+  private stand(heading: number, level: number): V3 { return turned(axesOf({ yaw: heading, pitch: Math.max(LOWEST, Math.min(HIGHEST, level)) }), this.arm.offset); }
+
+  /** How far the player's hand points past the hero: whatever is nearer than that on its line may be the hero himself. */
+  past(hand: Angles, heading: number, level: number): number {
+    const { radius } = this, u = axesOf(hand)[2], s = this.stand(heading, level), along = u[0] * s[0] + u[2] * s[2], flat = Math.hypot(u[0], u[2]);
+    const aside = Math.abs(u[0] * s[2] - u[2] * s[0]) / (flat || 1);
+    return along > 0 && aside < radius * WIDE ? radius + 0.5 : Math.min(radius, 0.4);
+  }
+
   /**
    * Which way the page's camera has to look, for its middle to be where the hand points: both see that point from different places.
-   * `distance`: from that camera to what it aims at. From the player it is another one: the further he points to the side, the more so.
+   * `distance`: to what is aimed at, from the player (`own`), or else from that camera. The two differ, the more so the further he points
+   * to the side. What the camera sees changes as it turns, and at an edge the two would chase each other: the player's own is better.
    */
-  through(hand: Angles, heading: number, level: number, distance: number): Angles {
+  through(hand: Angles, heading: number, level: number, distance: number, own = false): Angles {
     if (!this.radius) return hand;
-    const { offset } = this.arm, u = axesOf(hand)[2], stand = turned(axesOf({ yaw: heading, pitch: Math.max(LOWEST, Math.min(HIGHEST, level)) }), offset);
+    const { offset } = this.arm, u = axesOf(hand)[2], stand = this.stand(heading, level);
     const least = this.radius * NEAREST;
     let to = hand, far = Math.max(distance, least);
     for (let i = 0; i < ROUNDS; i++) {
       const d = add(add(stand, u, -far), turned(axesOf(to), offset), -1); // from the camera to that point; both are counted from the hero
       to = { yaw: Math.atan2(-d[0], -d[2]), pitch: Math.atan2(d[1], Math.hypot(d[0], d[2])) };
-      far = Math.max(least, far + distance - long(d));
+      if (!own) far = Math.max(least, far + distance - long(d));
     }
     return to;
   }
