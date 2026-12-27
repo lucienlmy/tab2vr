@@ -103,6 +103,12 @@ export class ButtonHelp {
     return { channel: controls.channel, keys: controls.keys, words: controls.words, pad: this.names, aims: this.aims, looks: this.looks, aloft: this.aloft.aloft, drives: controls.wheel || controls.words.drives, flies: controls.flies, strolls: controls.strolls, round: this.before, untried: { left: this.steps.untried('left'), right: this.steps.untried('right') }, waits: this.flight.on, leaves: this.leaves, fly: this.air.known ?? null };
   }
 
+  /** He pressed the stick, looked for the picture, and tilted it when our settings were open already: it is the ring that he wants. */
+  late(right: Gamepad | undefined): boolean {
+    if (!this.on.controls.channel || !this.choices.length || !Ring.tilted(right)) return false;
+    return this.ring.open = true;
+  }
+
   /** Once per headset frame, before the page reads its controls. */
   poll(pads: Pads, place: { pos: Vec; dir: Vec; pitch: number; yaw: number }, plays: boolean, aims: boolean, looks: boolean, now: number): void {
     const { controls, gamepad, keys } = this.on, { gate } = gamepad;

@@ -455,6 +455,10 @@ it('where A and D adjust the aim nobody walks or drives: the trigger only clicks
   expect(keys).toMatchObject({ 'right-trigger': 'Button0', 'left-stick-left': 'KeyA' });
   expect(keys).not.toHaveProperty('left-trigger', 'KeyS');
   expect(layoutOf('keys', { words: read('<p>←/→ aim · Space shoot</p>') })['left-stick-left']).toBe('KeyA');
+  expect(words.pulls, 'a click may do there').toBe(false);
+  const cue = read('<p>A/D or ←/→ adjusts aim</p><p>Pull/release: shoot · Hold Ctrl: pull back, push forward</p>');
+  expect([cue.swings, cue.pulls, cue.copy().pulls]).toEqual([true, true, true]);
+  expect(read('<p>WASD move</p><p>Drag and release the rope</p>').pulls).toBe(false);
   for (const html of ['<p>WASD move · A/D aim</p>', '<p>A/D aim</p><p>WASD drive</p>', '<p>WASD aim</p>']) expect(read(html).swings, html).toBe(false);
 });
 

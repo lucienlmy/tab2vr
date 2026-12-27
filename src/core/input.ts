@@ -83,12 +83,14 @@ export class Held {
 export class HoldButton {
   private held: Held | null = null;
   private fired = false;
-  constructor(private readonly hand: Hand, private readonly index: number, private readonly ms: number, private readonly action: () => void, /** the press is for something else */ private readonly not?: () => boolean) {}
+  private done = false;
+  constructor(private readonly hand: Hand, private readonly index: number, private readonly ms: number, private readonly action: () => void, /** the press is for something else */ private readonly not?: () => boolean, /** after all it is, though the action is done: takes that back */ private readonly late?: (hands: Pads) => boolean) {}
   poll(hands: Pads, now: number): void {
-    if (!hands[this.hand]?.buttons[this.index]?.pressed) { this.held = null; this.fired = false; return; }
+    if (!hands[this.hand]?.buttons[this.index]?.pressed) { this.held = null; this.fired = this.done = false; return; }
+    if (this.done && this.late?.(hands)) this.done = false;
     if (this.not?.()) this.fired = true;
     this.held ??= new Held(now);
-    if (this.held.goOn(now) >= this.ms && !this.fired) { this.fired = true; this.action(); }
+    if (this.held.goOn(now) >= this.ms && !this.fired) { this.fired = this.done = true; this.action(); }
   }
 }
 

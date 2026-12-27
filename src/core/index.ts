@@ -428,7 +428,11 @@ export class Tab2VR {
     this.holds = [
       new HoldButton('left', 3, 800, () => this.recenter()),
       new HoldButton('left', 5, 1500, () => this.exit()),
-      new HoldButton('right', 3, 800, () => this.panel.toggleSettings(), () => !!this.help?.ring.open),
+      new HoldButton('right', 3, 800, () => this.panel.toggleSettings(), () => !!this.help?.ring.open, ({ right }) => {
+        if (!this.panel.settingsOpen || !this.help?.late(right)) return false;
+        this.panel.toggleSettings();
+        return true;
+      }),
     ];
     watchSubmits(win);
     this.devices = new GpuDevices(win, this.log);

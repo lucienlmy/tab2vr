@@ -120,7 +120,7 @@ export function rowsOf(s: State): Row[] {
     if (s.aloft && s.fly === code && !words.now.has(code)) { rows.push({ hand, part: at[2], how: /press/.test(control) ? 'press' : control.endsWith('-hold') ? 'hold' : '', ...inAir }); continue; }
     const usual = shot ?? (drives ? (car ? NAMES.gas! : AHEAD) : code === 'Pause' || /^y/.test(control) ? NAMES.pause! : control === 'left-trigger' && code === 'KeyS' ? (car ? NAMES.brake! : BACK) : null), { icon, text, now } = usual ? { icon: usual[0], text: usual[1], now: undefined } : nameOf(words, code, act);
     if (!text && code === 'Button0' && words.walks) { rows.push({ hand, part: at[2], how: '', icon: '👆', text: 'Pick' }); continue; }
-    if (text) rows.push({ hand, part: at[2], how: way ? ARROW[way]! : /press/.test(control) ? 'press' : control.endsWith('-hold') ? 'hold' : '', icon, text, ...(now && { now }) });
+    if (text) rows.push({ hand, part: at[2], how: shot && words.swings && words.pulls ? 'hold + move' : way ? ARROW[way]! : /press/.test(control) ? 'press' : control.endsWith('-hold') ? 'hold' : '', icon, text, ...(now && { now }) });
   }
   return rows;
 }

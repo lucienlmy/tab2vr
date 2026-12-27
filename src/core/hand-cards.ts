@@ -77,6 +77,7 @@ export class Ring {
   at: number | null = null;
   open = false;
   private since: number | null = null;
+  static tilted(pad: Gamepad | undefined): boolean { return Math.hypot(pad?.axes[2] ?? 0, pad?.axes[3] ?? 0) > TILT; }
   /** `took`: what has just been chosen. */
   poll(pad: Gamepad | undefined, n: number, now: number, hidden: boolean): { took: number | null } {
     const pressed = !!pad?.buttons[3]?.pressed && n > 0;
@@ -87,7 +88,7 @@ export class Ring {
     }
     this.since ??= now;
     const [x, y] = [pad!.axes[2] ?? 0, pad!.axes[3] ?? 0];
-    if (Math.hypot(x, y) > TILT) {
+    if (Ring.tilted(pad)) {
       this.open = true;
       this.at = Math.round(((Math.atan2(x, -y) / (2 * Math.PI) + 1) % 1) * n) % n;
     }

@@ -229,6 +229,8 @@ export class KeyWords {
   /** "A / D adjust the aim", and no word of a way ahead: a cue, a club, a cannon. Nobody walks or drives there. */
   get swings(): boolean { return this.across && !this.way; }
   private across = false;
+  /** "Pull/release: shoot": a click alone does nothing there, the mouse is moved with its button held. */
+  pulls = false;
   /** Some keys roll it to the side: [left, right]. */
   roll: [string, string] | null = null;
 
@@ -258,7 +260,7 @@ export class KeyWords {
       const at = this.words.findIndex((b) => b.code === w.code);
       this.words.splice(at < 0 ? this.words.length : at, 1, { ...w });
     }
-    for (const k of ['way', 'arrows', 'roll', 'sides', 'across', 'onFoot', 'moves'] as const) if (other(before[k], now[k])) Object.assign(this, { [k]: now[k] });
+    for (const k of ['way', 'arrows', 'roll', 'sides', 'across', 'pulls', 'onFoot', 'moves'] as const) if (other(before[k], now[k])) Object.assign(this, { [k]: now[k] });
     Object.assign(this.either, now.either);
     for (const [code, label] of now.labels) this.labels.set(code, label);
   }
@@ -346,6 +348,7 @@ export class KeyWords {
     this.asks = pairs.find((p) => p.told && !p.pressed && BEGINS.test(p.does) && p.keys.some((k) => /^(?:Enter|Space)$/.test(k)) && (!p.el || seen(p.el)))?.keys.find((k) => /^(?:Enter|Space)$/.test(k)) ?? null;
     const known = pairs.filter((p) => !/^(?:other|none)$/.test(actOf(p.does))).length;
     for (const p of pairs) this.add(p, (known >= 3 && !p.pressed) || !!p.named);
+    if (this.swings && !this.pulls) this.pulls = PULLS.test(root.textContent ?? '');
     // "Shift: hover and land" in the air, "Shift: sprint" on the ground: only one of the two is shown, and which one changes.
     const { twice } = this, said = new Map<string, string>();
     for (const { keys, does, pressed } of pairs) if (keys.length === 1 && !pressed) { const was = said.get(keys[0]!), label = labelFrom(does); if (was === undefined) said.set(keys[0]!, label); else if (was !== label) twice.add(keys[0]!); }
@@ -646,6 +649,7 @@ function nextOnes(text: string): [string, string] | null {
 }
 /** "Left flipper", and no way to go or to look. */
 const SIDED = /^\W*(left|right)\s+((?!(?:turn|move|steer|strafe|lean|look|roll|yaw|bank|go|walk|step|side|arrow|key|click|mouse|button|stick|lane|rotate|tilt|pan|drag|shift|ctrl|control|alt|hand|foot)\b)\p{L}{3,12})\W*$/iu;
+const PULLS = /(?:pull|drag)(?: back)?(?:\s*[\/,&]\s*|\s+)(?:and\s+|then\s+)?(?:release|let go)/i; // the words of two elements come without a space between them
 const BEGINS = /^\W*(?:start|play|begin|continue|начать|играть|продолжить)(?!\p{L})/iu;
 const SPOT = 160; // letters: more is a list or a whole screen
 /** Keys with more than one name in sight at once: "Click: Strike" and "Click: Break free" in a list of controls. That is all they can do, not what they do now. */

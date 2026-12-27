@@ -170,6 +170,16 @@ describe('input', () => {
     h.poll({ right: pad([]) }, 1528);
     expect(act).not.toHaveBeenCalled();
   });
+  it('a long press that turns out to be for something else takes back what it has done, once, and only its own', () => {
+    let tilt = false; const act = vi.fn(), back = vi.fn(() => tilt), h = new HoldButton('right', 3, 800, act, undefined, back);
+    const hold = (on: boolean, from: number, to: number) => { for (let t = from; t < to; t += 14) h.poll({ right: pad(on ? [3] : []) }, t); };
+    hold(true, 0, 500); expect(back).not.toHaveBeenCalled();
+    hold(true, 500, 1500); expect(act).toHaveBeenCalledTimes(1); expect(back).toHaveBeenCalled();
+    tilt = true; back.mockClear(); hold(true, 1500, 3000);
+    expect([act.mock.calls.length, back.mock.calls.length]).toEqual([1, 1]);
+    hold(false, 3000, 3100); hold(true, 3100, 3500);
+    expect(back).toHaveBeenCalledTimes(1);
+  });
 
 });
 

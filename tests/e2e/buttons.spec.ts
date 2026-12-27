@@ -47,6 +47,28 @@ test('the keys that a page lists in its scripts: each has a button or a place on
   await expect.poll(came).toContain(code);
   expect(await page.evaluate(() => (window.__tab2vr as unknown as { panel: { settingsOpen: boolean } }).panel.settingsOpen), 'the settings stay closed').toBe(false);
 
+  // Whoever holds it long enough for our settings, and only then tilts it, still gets the ring; without a tilt they stay.
+  const settings = () => page.evaluate(() => (window.__tab2vr as unknown as { panel: { settingsOpen: boolean } }).panel.settingsOpen);
+  await page.evaluate(() => { (window as unknown as { came: string[] }).came.length = 0; });
+  await button(page, 'thumbstick', 1);
+  await expect.poll(settings).toBe(true);
+  await stick(0, -1);
+  await expect.poll(settings, 'the ring takes their place').toBe(false);
+  await expect.poll(async () => (await buttons(page)).shown).toBe('ring');
+  await page.waitForTimeout(1000);
+  await button(page, 'thumbstick', 0);
+  await stick(0, 0);
+  await expect.poll(came).toContain(code);
+  expect(await settings()).toBe(false);
+  await button(page, 'thumbstick', 1);
+  await expect.poll(settings).toBe(true);
+  await button(page, 'thumbstick', 0);
+  await stick(0, -1); await page.waitForTimeout(300); await stick(0, 0);
+  expect(await settings(), 'let go, the stick scrolls them').toBe(true);
+  await button(page, 'thumbstick', 1);
+  await expect.poll(settings).toBe(false);
+  await button(page, 'thumbstick', 0);
+
   // A look at the controllers brings the pictures back.
   await expect.poll(async () => (await buttons(page)).shown, { timeout: 20000 }).toBeNull();
   await page.evaluate(() => {

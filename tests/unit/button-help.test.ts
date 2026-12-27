@@ -167,6 +167,13 @@ describe('flight and names of the buttons', () => {
     expect(rowsOf(s).filter((r) => r.now).map((r) => r.how)).toEqual(['↑', '↓']);
     expect(choicesOf(s).find((c) => c.button === 13)?.text).toBe('Lock foe');
   });
+  it('a cue that is pulled back with the button held says so, one that shoots with a click does not', () => {
+    const w = new KeyWords(), row = () => rowsOf(state({ channel: 'keys', words: w, keys: { 'right-trigger': 'Button0' } })).find((r) => r.part === 'trigger');
+    w.readList([{ keys: 'A/D', does: 'Aim' }]);
+    expect(row()).toMatchObject({ how: '', text: 'Shoot' });
+    w.pulls = true;
+    expect(row()).toMatchObject({ how: 'hold + move', text: 'Shoot' });
+  });
   it('the right stick pressed and tilted chooses from the ring', () => {
     const pad = (on: boolean, x: number, y: number) => ({ buttons: [{}, {}, {}, { pressed: on }], axes: [0, 0, x, y] }) as unknown as Gamepad, r = new Ring();
     expect(r.poll(pad(true, 0, 0), 4, 0, false)).toEqual({ took: null });
