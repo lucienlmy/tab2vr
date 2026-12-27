@@ -547,6 +547,9 @@ export class FrameSteps {
     try { this.drawFor(i, step); } finally { for (const f of undo.reverse()) f(); }
   }
 
+  /** Told when the world has been drawn into a picture of the page's own for the first eye, while the camera still looks through that. */
+  onWorld: ((target: WebGLRenderTarget | null, camera: PerspectiveCamera) => void) | null = null;
+
   private drawFor(i: number, step: Step): void {
     const eye = this.eyes[i]!, { camera } = step;
     const back = camera ? this.through(camera, eye, this.window ? step.home : null) : null;
@@ -554,7 +557,7 @@ export class FrameSteps {
     const draw = camera || !step.object ? step.draw : () => { this.middle.during(() => this.shiftOf(i, step), step.draw); };
     if (look) look.object.material = look.material;
     if (quad) quad.vertexNode = step.state.quad!.vertexNode;
-    try { if (step.toScreen) this.toScreen(i, draw, step); else if (camera) this.homes.during(camera, step.home!, () => { this.apart(step.draw); }); else this.apart(draw); } finally { if (quad) quad.vertexNode = own; if (look) look.object.material = worn; back?.(); }
+    try { if (step.toScreen) this.toScreen(i, draw, step); else if (camera) { this.homes.during(camera, step.home!, () => { this.apart(step.draw); }); if (!i) this.onWorld?.(step.state.target, camera); } else this.apart(draw); } finally { if (quad) quad.vertexNode = own; if (look) look.object.material = worn; back?.(); }
   }
 
   /** For a finishing touch on the whole picture: drops, dark corners. Asked when its shader is about to run, and what it reads is known. */

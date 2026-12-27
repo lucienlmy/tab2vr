@@ -1,8 +1,12 @@
 // Page camera + head. The rig stands where the page's camera is; the headset pose is applied on top of it.
 import type { ArrayCamera, Euler, Matrix4, Quaternion, Vector3 } from 'three';
+import { RoundWorld } from './round-world';
 import type { Settings } from './settings';
 import { SteadyWalk } from './steady-walk';
 import { cloneCamera, type PerspectiveCamera } from './three';
+import type { Place } from './world-up';
+
+type Vec = [number, number, number];
 
 /** How much of straight up: a camera a little past it hangs upside down and has not turned round, its front is still where it was. */
 const OVER = 0.98, NEAR = 0.9;
@@ -28,6 +32,8 @@ export class Rig {
   above: ((pos: Vector3, down: number, ahead: { x: number; z: number }, meter: number, view: { far: number; layers: number; lens?: number }) => void) | null = null;
   /** The page's world has z up. Everything here is worked out with y up, only the body is put into the page's world as that is. */
   zUp = false;
+  /** The page's world is a small planet: everything here is worked out as if it was flat, and only the body is put on it as it is. */
+  readonly round = new RoundWorld();
   /** Asked before each `follow`, whoever calls it: is z up in the world of this camera? */
   up: ((cam: PerspectiveCamera) => boolean) | null = null;
   /** How much higher than the player the page's camera is now, because of its bobbing. */
@@ -58,7 +64,9 @@ export class Rig {
   private readonly centerQuat: Quaternion;
   private readonly turned: Quaternion;
   /** Where the body stood when the page drew its world last. */
-  private kept: Matrix4 | null = null;
+  private kept: { at: Matrix4; on: Matrix4 } | null = null;
+  /** From the flat world onto the planet. */
+  private readonly planet: Matrix4;
   /** The horizon has just begun to go along with the page's camera, or no longer does: how the player still stands to where he will. */
   private easing: { from: Quaternion; at: number; done: number } | null = null;
   private level: boolean | null = null;
@@ -79,7 +87,7 @@ export class Rig {
     this.quat = new (cam.quaternion.constructor as new () => Quaternion)();
     this.centerQuat = this.quat.clone(); this.turned = this.quat.clone(); this.faced = this.quat.clone(); this.looked = this.quat.clone(); this.was = new V(); this.lying = this.quat.clone().set(Math.SQRT1_2, 0, 0, Math.SQRT1_2);
     this.eul = new (cam.rotation.constructor as new () => Euler)();
-    this.mat = new M(); this.tmp = new M(); this.recenterInv = new M(); this.head = new M();
+    this.mat = new M(); this.tmp = new M(); this.recenterInv = new M(); this.head = new M(); this.planet = new M();
   }
 
   /** Where the body stands in the scene. */
@@ -94,6 +102,8 @@ export class Rig {
     if (Number.isFinite(this.pos.x + this.pos.y + this.pos.z)) this.was.copy(this.pos); else this.pos.copy(this.was);
     if (Number.isFinite(this.quat.x + this.quat.y + this.quat.z + this.quat.w)) this.looked.copy(this.quat); else this.quat.copy(this.looked);
     if (this.zUp) { this.pos.set(this.pos.x, this.pos.z, -this.pos.y); this.quat.premultiply(this.turned.set(-Math.SQRT1_2, 0, 0, Math.SQRT1_2)); }
+    if (s.levelHorizon) this.flatten();
+    else if (!this.round.plain) { this.round.forget(); this.planet.identity(); }
     this.high = s.steadyWalk ? this.walk.poll(this.pos.x, this.pos.y, this.pos.z, performance.now(), this.meter) : 0;
     this.pos.y -= this.high;
     if (this.heading !== null) this.stand?.(this.pos, this.quat);
@@ -167,19 +177,46 @@ export class Rig {
   }
 
   /** The page draws its world from here. */
-  keep(): void { (this.kept ??= this.mat.clone()).copy(this.mat); }
+  keep(): void { this.kept ??= { at: this.mat.clone(), on: this.mat.clone() }; this.kept.at.copy(this.mat); this.kept.on.copy(this.planet); }
 
   /** Back to where the page has drawn its world last. False: that is not known, or no longer true. */
   stay(): boolean {
     if (!this.kept) return false;
-    this.mat.copy(this.kept);
+    this.mat.copy(this.kept.at);
+    this.planet.copy(this.kept.on);
     this.put();
     return true;
+  }
+
+  /** `pos` and `quat` of the page's camera, from the planet to where it is flat. */
+  private flatten(): void {
+    const { round, pos, quat } = this, { x, y, z, w } = quat;
+    const at: Vec = [pos.x, pos.y, pos.z];
+    round.follow(at, [1 - 2 * (y * y + z * z), 2 * (x * y + w * z), 2 * (x * z - w * y)], performance.now());
+    if (round.plain) return;
+    this.planet.compose(pos.set(...round.shift), this.turned.set(...round.turn), this.one);
+    pos.set(...round.inner(at));
+    quat.premultiply(this.turned.invert());
+  }
+
+  /** Where something in the page's world is in the flat one that all this is worked out in. It is given as the page has it, with y up. */
+  within(at: Matrix4): Matrix4 { return this.round.plain ? at : at.clone().premultiply(this.planet.clone().invert()); }
+  placeWithin(at: Place): Place {
+    const { round } = this;
+    if (round.plain) return at;
+    const dir = round.inward(at.dir), up = round.inward(at.up), right = dir[2] * up[0] - dir[0] * up[2];
+    return { pos: round.inner(at.pos), dir, up, roll: Math.atan2(right, up[1]) };
+  }
+  /** Which way is down where the player is, in the page's world. */
+  get down(): Vec {
+    const [x, y, z] = this.round.outward([0, -1, 0]);
+    return this.zUp ? [x, -z, y] : [x, y, z];
   }
 
   private put(): void {
     const { matrix, matrixWorld } = this.body;
     matrix.copy(this.mat);
+    if (!this.round.plain) matrix.premultiply(this.planet);
     if (this.zUp) matrix.premultiply(this.tmp.makeRotationFromQuaternion(this.lying));
     matrixWorld.copy(matrix);
   }
@@ -210,6 +247,7 @@ export class Rig {
   /** The same for the page's own camera: in the page's world, as that is. */
   headInPage(position: Vector3, quaternion: Quaternion): void {
     this.headInWorld(position, quaternion);
+    if (!this.round.plain) { position.applyMatrix4(this.planet); quaternion.premultiply(this.turned.set(...this.round.turn)); }
     if (this.zUp) { position.set(position.x, -position.z, position.y); quaternion.premultiply(this.lying); }
   }
 

@@ -22,7 +22,7 @@ import { Film, findUniform, needsFilm, type PageQuad } from './film';
 import { GpuClock, watchSubmits } from './gpu-clock';
 import { GpuTimer } from './gpu-timer';
 import { usualPlace } from './gpu-camera';
-import { placeOf, WorldUp } from './world-up';
+import { placeOf, WorldUp, type Place } from './world-up';
 import { turnedMirrors } from './gpu-mirrors';
 import { GpuPage, type GpuPageInVr } from './gpu-page';
 import { type GpuOver, GpuScreen } from './gpu-screen';
@@ -76,6 +76,8 @@ import { HeadsetLayer, onlyCovers } from './headset-layer';
 import { Panel } from './panel';
 import { CameraSelector, classifyPass, isViewSized, isViewSizedIn, reflectsBelow, SceneSelector, type PassKind } from './passes';
 import { GlobeWatch, LoopWatch, SteepRise } from './aloft';
+import { PlanetWatch } from './round-world';
+import { GpuGround, groundAlong } from './gpu-ground';
 import { AutoWatch, choosePicture, type Choice } from './auto-mode';
 import { FinishPass, PageFinish, type Finish } from './page-finish';
 import { MenuButton, ResumeButton } from './menu-button';
@@ -214,6 +216,7 @@ interface View {
   graphics: Graphics;
 }
 
+const SMALLEST = 30; // meters: so far away the middle of a planet is at least that somebody stands on
 export class Tab2VR {
   readonly log: Log;
   readonly settings: Settings;
@@ -1287,7 +1290,8 @@ export class Tab2VR {
       return worldUp.z;
     };
     this.orbit.forget();
-    const above = this.above = new FromAbove(() => v.selector.main, () => !!this.controls?.channel && !this.controls.mouse && !this.controls.flies && !this.controls.rolls, () => !!this.controls?.table || !!this.size?.table, (mesh) => !v.gpu && liftedBy(v.renderer, mesh));
+    const above = this.above = new FromAbove(() => v.selector.main, () => !!this.controls?.channel && !this.controls.mouse && !this.controls.flies && !this.controls.rolls, () => !!this.controls?.table || !!this.size?.table, (mesh) => !v.gpu && liftedBy(v.renderer, mesh), () => this.rig?.round ?? null, (pos, dir) => { const { middle } = this.rig!.round; return middle && groundAlong(pos, dir, middle, this.ground?.seen ?? []); });
+    this.ground = null;
     this.size = this.sizeWas && this.sizeWas.scene === v.selector.main ? this.sizeWas.size.again() : new WorldSize(() => v.selector.main, v.camera!.position.constructor as never);
     this.rig.above = (pos, down, ahead, meter, view) => {
       const was = above.found;
@@ -1503,7 +1507,8 @@ export class Tab2VR {
   private pointedFrom(camera: NonNullable<View['camera']>, ray: Ray): Vec {
     const m = this.rig!.pointing(ray, camera.matrixWorld.clone()).elements, dir: Vec = [-m[8]!, -m[9]!, -m[10]!], at = camera.matrixWorld.elements;
     const { x, y, z } = camera.position.clone().set(...ray.origin).multiplyScalar(this.rig!.meter).applyMatrix4(this.rig!.world);
-    return this.above?.wayTo([x, y, z], dir, [at[12]!, at[13]!, at[14]!]) ?? dir;
+    const { round } = this.rig!, way = this.above?.wayTo(round.inner([x, y, z]), round.inward(dir), round.inner([at[12]!, at[13]!, at[14]!]));
+    return way ? round.outward(way) : dir;
   }
   /** Pages that go where the cursor is: the right controller moves it, and the right stick adds to that, while the game has the controllers. */
   private pollCursor(v: View, dir: Vec, pads: ReturnType<typeof readHands>): void {
@@ -1664,6 +1669,31 @@ export class Tab2VR {
   private readonly loops = new LoopWatch();
   private readonly rise = new SteepRise();
   private readonly globe = new GlobeWatch();
+  private readonly planet = new PlanetWatch();
+  private ground: GpuGround | null = null;
+  /** The world that the planet is in. */
+  private planetIn: object | null = null;
+  /** Is it a small planet that the page shows from above? What flies round one is another thing: there the horizon goes along. */
+  private watchPlanet(v: View, seen: Place, now: number): void {
+    const { controls, planet } = this, { round } = this.rig!, scene = v.selector.main;
+    if (scene !== this.planetIn) { this.planetIn = scene; planet.forget(); round.forget(); }
+    if (!this.settings.levelHorizon || this.ui.menu || !controls?.channel || controls.mouse || controls.flies || controls.rolls) { planet.forget(); if (controls?.flies || controls?.rolls) round.end(); return; }
+    this.watchGround(v, now);
+    const middle = planet.poll(seen, now, SMALLEST * this.rig!.meter);
+    if (!middle) return;
+    if (!round.on) this.log.note('the page shows a small planet from above: the ground under the player is down');
+    round.begin(middle);
+  }
+  /** On a planet that only the card knows the hills of, it is asked how far away they are. */
+  private watchGround(v: View, now: number): void {
+    const { above, frameSteps } = this, wanted = !!v.gpu && !!frameSteps && !!above?.blind && this.rig!.round.on;
+    if (!wanted) { if (this.ground) this.ground.wanted = false; return; }
+    const ground = this.ground ??= new GpuGround(v.gpu!.backend.device as unknown as GPUDevice), backend = v.gpu!.backend as unknown as { get(texture: object): { texture?: GPUTexture } };
+    ground.wanted = true;
+    frameSteps.onWorld = (target, camera) => { const depth = target?.depthTexture; if (depth && ground.wanted) try { ground.look(backend.get(depth).texture, camera, this.win.performance.now()); } catch (e) { ground.wanted = false; frameSteps.onWorld = null; this.log.error('how far away the ground is', e); } };
+    if (!above.found && ground.seen.length && above.sure && now - this.groundAt > 1000) { this.groundAt = now; above.again(); }
+  }
+  private groundAt = 0;
   /** Many pages list their keys only beside the button that starts the game, and take the list away with it: it is read before that press does anything. */
   private readBeforeStart(): void {
     const now = this.win.performance.now();
@@ -2156,7 +2186,7 @@ export class Tab2VR {
     const free = playing && !this.gamepad.gate.all; // the settings are open: the hand is busy with them
     const stick = this.lookStick(pad);
     if (!aim) {
-      stickLook!.poll(stick, this.win.performance.now(), stickLook!.goesBack ? anglesOfRay(placeOf(v.camera, rig.zUp).dir) : undefined);
+      stickLook!.poll(stick, this.win.performance.now(), stickLook!.goesBack ? anglesOfRay(rig.placeWithin(placeOf(v.camera, rig.zUp)).dir) : undefined);
       if (!this.own && !stickLook!.goesBack) rig.heading = null;
       const { sight, aims } = this.mouse ?? {};
       this.aims = ahead || (!!aims && playing);
@@ -2171,7 +2201,7 @@ export class Tab2VR {
     this.handDepth?.read(this.win.performance.now());
     this.handPast = 0;
     this.orbit.reach = null;
-    const place = placeOf(v.camera, rig.zUp), view = this.own ? anglesOf(v.camera.quaternion) : anglesOfRay(place.dir);
+    const place = rig.placeWithin(placeOf(v.camera, rig.zUp)), view = this.own ? anglesOf(v.camera.quaternion) : anglesOfRay(place.dir);
     const probe = this.controls && playing ? this.probe.poll(this.controls.knowsPerson, aim.level ?? view.pitch, this.win.performance.now(), view.yaw, place.pos) : null;
     this.probe.onDone ??= (sure, ms) => this.log.note(`controls: the page has looked around for ${ms} ms: ${sure ? `it shows the ${this.controls!.person} person` : 'nobody can tell yet whose eyes it shows'}`);
     if (this.controls) this.controls.swings = !!probe && !this.probe.rests;
@@ -2207,7 +2237,7 @@ export class Tab2VR {
     if (this.own || !lock?.element || !rig || !v.camera || !space) return;
     const now = this.win.performance.now(), fires = !!pad?.buttons[0]?.pressed;
     if (!aimTrace.due(fires, now)) return;
-    const pose = frame.getViewerPose(space)?.transform, m = pose?.matrix, dir = placeOf(v.camera, rig.zUp).dir;
+    const pose = frame.getViewerPose(space)?.transform, m = pose?.matrix, dir = rig.placeWithin(placeOf(v.camera, rig.zUp)).dir;
     aimTrace.add({
       hand: this.aimRay, ahead: rig.centerYaw, head: m && pose ? { y: pose.position.y, dir: [-m[8]!, -m[9]!, -m[10]!] } : null,
       view: dir, body: rig.heading ?? anglesOfRay(dir).yaw, sight: this.eyeFrames ? this.eyeFrames.aiming : this.aims ? 'page' : null,
@@ -2366,10 +2396,12 @@ export class Tab2VR {
       if (this.menuPresses.poll(hands, this.ui.state === 'menu')) this.ui.hurry();
       this.placeEyes(v, frame);
       try { this.pollLaser(v.renderer.xr.getReferenceSpace(), frame); } catch (e) { this.log.error('controller pointer', e); }
-      const place = v.camera && placeOf(v.camera, this.worldUp.see(v.camera, v.selector.main));
+      const seen = v.camera && placeOf(v.camera, this.worldUp.see(v.camera, v.selector.main));
+      if (seen && this.rig) this.watchPlanet(v, seen, now());
+      const place = seen && (this.rig?.placeWithin(seen) ?? seen);
       if (place && (this.settings.levelHorizon || this.loops.open) && !this.ui.menu) this.goOver(this.loops.poll(place.dir, place.roll, now()));
       // Where the hand or the head turns the page's view, a look up is the player's own.
-      if (place && this.settings.levelHorizon && !this.ui.menu && this.controls?.channel && !this.controls.mouse && !this.help?.climbs && [this.rise.poll(place.pos, place.dir, now()), this.globe.poll(place.pos, place.dir, place.up, now())].some(Boolean)) this.goAlong();
+      if (place && this.settings.levelHorizon && !this.ui.menu && this.controls?.channel && !this.controls.mouse && !this.help?.climbs && [this.rise.poll(place.pos, place.dir, now()), !this.rig?.round.on && !this.planet.guesses && this.globe.poll(place.pos, place.dir, place.up, now())].some(Boolean)) this.goAlong();
       if (this.controls && place) {
         this.watchControls(place, hands);
         this.pollCursor(v, place.dir, hands);
@@ -2582,7 +2614,7 @@ export class Tab2VR {
     // A page may catch the mouse to aim the cue with, and turn its camera around the ball: the table is the same one.
     const still = stays && (size.table ? controls.channel === 'keys' || !controls.words.way : legs && controls.channel === 'keys');
     try {
-      size.poll({ now: this.win.performance.now(), plays: this.playing, walker: legs, still, pos: placeOf(camera).pos, down: rig!.zUp ? [0, 0, -1] : [0, -1, 0], camera, near: camera.near, layers: camera.layers.mask, middle: (above?.sure && above.middle) || null, far: above?.far ?? 0 });
+      size.poll({ now: this.win.performance.now(), plays: this.playing, walker: legs, still, pos: placeOf(camera).pos, down: rig!.down, camera, near: camera.near, layers: camera.layers.mask, middle: (above?.sure && above.middle && rig!.round.outer(above.middle)) || null, far: above?.far ?? 0 });
     } catch (e) { this.size = null; this.log.error('the size of the world', e); return 1; }
     if (size.goal !== was) this.log.note(`the size of the world: ${+size.goal.toPrecision(3)} units in a meter, ${size.why}`);
     return size.meter;
@@ -2737,7 +2769,7 @@ export class Tab2VR {
   private handPoint(world: Rig['world'], x: number, y: number): WorldPoint {
     const { rig, rays: { right } } = this, m = rig?.world.elements, o = right?.origin.map((v) => v * rig!.meter);
     const hand = m && o && this.pick.known ? [0, 1, 2].map((i) => m[i]! * o[0]! + m[4 + i]! * o[1]! + m[8 + i]! * o[2]! + m[12 + i]!) as [number, number, number] : null;
-    return { x, y, hand, far: this.above?.along(world.elements), takes: this.pick.takes, pressed: this.keys.holds('Button0') };
+    return { x, y, hand, far: this.above?.along((rig?.within(world) ?? world).elements), takes: this.pick.takes, pressed: this.keys.holds('Button0') };
   }
 
   /** What the page sees its world through, now that its frame is over, and what it saw it through while it drew. */
@@ -2750,7 +2782,7 @@ export class Tab2VR {
     if (seen && known.ofEye) sight.size = size;
     const cursor = this.controls?.cursor.point, area = this.cursorArea?.area ?? { x: 0, y: 0, w, h };
     // Who does not stand where the page's camera is sees a mark over its hero only if it is as far away as he is.
-    const ground = (x: number, y: number) => this.above?.depth(((x - area.x) / area.w) * 2 - 1, 1 - ((y - area.y) / area.h) * 2, own, home.world) ?? null;
+    const ground = (x: number, y: number) => this.above?.depth(((x - area.x) / area.w) * 2 - 1, 1 - ((y - area.y) / area.h) * 2, own, (this.rig?.within(camera.matrixWorld) ?? camera.matrixWorld).elements) ?? null;
     places.forEach((at, i) => { far[i] ||= ground(at[4], at[5]) ?? 0; });
     return { marks, places, far, sight, page, point: !this.ui.pointed ? null : this.pick.world ? this.handPoint(this.pick.world, w / 2, h / 2) : cursor ? { ...cursor, far: ground(cursor.x, cursor.y) } : null };
   }

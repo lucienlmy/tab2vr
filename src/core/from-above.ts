@@ -2,6 +2,7 @@
 // it would lie at the player's feet, with nothing before his eyes. The horizon stays level: it is the player who stands lower and further back,
 // just as far from what the page looks at, where he sees it a little below straight ahead.
 import type { Matrix4 } from 'three';
+import { RoundWorld } from './round-world';
 import { movesElsewhere } from './unseen';
 import type { Mesh, Object3D, Vector3, WebGLRenderer } from './three';
 
@@ -175,7 +176,13 @@ export class FromAbove {
 
   constructor(private readonly scene: () => Object3D | null, private readonly may: () => boolean,
     /** The page has no hero who walks. */ private readonly still: () => boolean = () => false,
-    /** This mesh is on screen elsewhere than its corners say. */ private readonly lifted: (mesh: Mesh) => boolean = () => false) {}
+    /** This mesh is on screen elsewhere than its corners say. */ private readonly lifted: (mesh: Mesh) => boolean = () => false,
+    /** On a planet: all this is in a flat world, and the page's meshes are not. */ private readonly round: () => RoundWorld | null = () => null,
+    /** How far along a look from there the ground is, where only the card knows it. */ private readonly ground: (pos: V3, dir: V3) => number | null = () => null) {}
+  /** The last look has met nothing that its corners tell of. */
+  blind = false;
+  /** Looks again: more is known by now. */
+  again(): void { this.done = false; }
 
   /** Moves `pos` from the page's camera to where the player should be. `ahead`: its heading with a level horizon. */
   place(pos: Vector3, down: number, ahead: { x: number; z: number }, meter: number, view: { far: number; layers: number; /** the tangent of half the height of its picture */ lens?: number }, now: number): void {
@@ -228,11 +235,16 @@ export class FromAbove {
   private *look(pos: V3, down: number, ahead: { x: number; z: number }, meter: number, view: { far: number; layers: number; /** the tangent of half the height of its picture */ lens?: number }, V: new (x: number, y: number, z: number) => Vector3): Generator<void, void> {
     const scene = this.scene();
     if (!scene) return;
-    const c = Math.cos(down), ray = (from: V3, dir: V3, far: number, solid = true, any = false) => meets(scene, from, dir, far, solid, view.layers, V, any);
+    // It takes many frames, and the planet is rolled on in each of them.
+    const now = this.round(), on = now && !now.plain ? Object.assign(new RoundWorld(), { turn: now.turn, shift: now.shift, plain: false }) : new RoundWorld();
+    const c = Math.cos(down), ray = (from: V3, dir: V3, far: number, solid = true, any = false) => meets(scene, on.outer(from), on.outward(dir), far, solid, view.layers, V, any);
     let first: Mesh | null = null;
-    const middle = yield* meets(scene, pos, [ahead.x * c, -Math.sin(down), ahead.z * c], view.far, false, view.layers, V, false, (m) => { first = m; });
-    if (first && this.lifted(first)) { this.found = null; return; } // nobody knows how far away it is: he would be put under the hills
-    const far = middle && Math.hypot(middle[0] - pos[0], middle[1] - pos[1], middle[2] - pos[2]);
+    const look: V3 = [ahead.x * c, -Math.sin(down), ahead.z * c];
+    const met = yield* meets(scene, on.outer(pos), on.outward(look), view.far, false, view.layers, V, false, (m) => { first = m; }), hidden = !!first && this.lifted(first);
+    this.blind = !met || hidden;
+    const known = this.blind && !on.plain ? this.ground(on.outer(pos), on.outward(look)) : null;
+    if (hidden && !known) { this.found = null; return; } // nobody knows how far away it is: he would be put under the hills
+    const middle = known ? pos.map((v, i) => v + look[i]! * known) as V3 : met && on.inner(met), far = middle && Math.hypot(middle[0] - pos[0], middle[1] - pos[1], middle[2] - pos[2]);
     if (!far || far < (this.still() ? TABLE : NEAR) * meter) { this.found = null; return; }
     const reach = far * reachOf(view.lens ?? Infinity), lowest = firstStep(down), room = far < NEAR * meter ? reach / 4 : meter;
     for (const angle of [lowest, ...STEPS.filter((s) => s > lowest)]) {
