@@ -367,7 +367,7 @@ export class Tab2VR {
   private readonly skippedFrame = new SkippedFrame();
   private readonly evenSteps = new EvenSteps();
   private readonly ownLimit = new OwnLimit((own, before, after) => {
-    this.log.info(own ? `the page keeps to a limit of its own: ${before.toFixed(0)} new pictures a second before, ${after.toFixed(0)} with frames as from a screen with 60` : 'the page gets the frames of the headset again');
+    this.log.info(own ? `the page keeps to a limit of its own: ${before.toFixed(0)} new pictures a second before, ${after.toFixed(0)}${after < before * 1.1 ? ', and even ones,' : ''} with frames as from a screen with 60` : 'the page gets the frames of the headset again');
   });
   private lastTold = 0;
   private toldTime: number | null = 0; // what the page is told instead, if it keeps to a limit of its own; null: it gets no frame
@@ -2249,7 +2249,7 @@ export class Tab2VR {
       this.ui.pageEnds();
       this.copies?.pause();
       if (told !== null) this.quiet?.frame(ran);
-      this.ownLimit.done(time, ran > 0, this.eyeFrames ? this.eyeFrames.fresh : this.mainDrawn);
+      this.ownLimit.done(time, ran > 0, this.eyeFrames ? this.eyeFrames.fresh : this.mainDrawn, v.camera ? (this.eyeFrames?.pageAt ?? v.camera.matrixWorld).elements : undefined);
       this.watchPicture(false);
       this.idleFrames = ran || told === null ? 0 : this.idleFrames + 1;
       if (this.idleFrames === 120) this.log.info('the page has stopped drawing frames: it is loading, or it started before tab2vr');

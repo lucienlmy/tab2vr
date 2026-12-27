@@ -48,4 +48,38 @@ describe('a page with a limit of its own', () => {
     expect(limit.next(90_013.9)).toBeNull();
     expect(limit.next(90_027.8)).toBeCloseTo(90_016.69, 1);
   });
+
+  /** A flight in steps of `rate` a second (0: with the clock), by a page with a limit of 60. The ways between two pictures in the last two seconds. */
+  function fly(hz: number, rate: number, speed = (_: number) => 0.057, seconds = 14): { notes: boolean[]; ways: Set<string> } {
+    const notes: boolean[] = [], ways = new Set<string>(), limit = new OwnLimit((own) => { notes.push(own); }), m = new Float64Array(16);
+    let next = 0, last = 5000, left = 0;
+    for (let i = 0; i < hz * seconds; i++) {
+      const time = 5000 + (i * 1000) / hz, told = limit.next(time);
+      let drew = false;
+      if (told !== null && told + 0.88 >= next) { // as Flyby does
+        next = next < told - 1000 / 60 ? told + 1000 / 60 : next + 1000 / 60;
+        left += told - last; last = told; drew = true;
+        const n = rate ? Math.floor(left / (1000 / rate)) : 0, way = (rate ? (n * 1000) / rate : left) * speed(time);
+        left = rate ? left - (n * 1000) / rate : 0;
+        m[14] = m[14]! - way;
+        if (i >= hz * (seconds - 2)) ways.add(way.toFixed(2));
+      }
+      limit.done(time, told !== null, drew, m);
+    }
+    return { notes, ways };
+  }
+  test('one that comes to 60 but moves in short steps gets even ones', () => {
+    for (const hz of [72, 80]) {
+      const r = fly(hz, 120);
+      expect(r.notes, `${hz}`).toEqual([true]);
+      expect(r.ways.size, `${hz}`).toBeLessThanOrEqual(2); // two steps each time, and three once in seven seconds
+    }
+  });
+  test('one that goes with the clock, stands still or whose speed is wild keeps the frames of the headset', () => {
+    let seed = 1;
+    const wild = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    expect(fly(72, 0).notes).toEqual([]);
+    expect(fly(72, 120, () => 0).notes).toEqual([]);
+    expect(fly(72, 0, wild).notes).toEqual([]);
+  });
 });

@@ -55,6 +55,7 @@
 //   ?pace=<m/s>                         with matrices=ahead: how fast it goes
 //   ?own=plane                          hdr, with matrices=ahead: what the player steers is in a scene of its own and goes with the camera; `__gaps` is how far from it that is in each draw
 //   ?every=<ms>                         keeps to that long between its frames, and does nothing when it is asked sooner
+//   ?due=<ms>                           has a frame due each so many ms, and leaves out those that come sooner: 5 of 6 on a headset with 72
 //   ?ui=menu | hud | form | list | column | tools | named | broad | icons | result | map | canvas | eye-hud | picture | dash | beside | closed      HTML interface over the canvas
 //   ?loads                              any: nothing is in its world until the event fixture:loaded; =stars | nothing: a title with START over points, or over nothing at all
 //   ?managed                           any: colours are worked out as light, as react-three-fiber had it with older versions, and a box is all fog in the colour of the background
@@ -892,9 +893,9 @@ const shadows = params.has('shadows') ? (() => {
   };
 })() : null;
 
-const rest = Number(params.get('every') ?? 0), copy = params.get('copy');
+const due = Number(params.get('due') ?? 0), rest = Number(params.get('every') ?? 0), copy = params.get('copy');
 const flash = params.get('flash') === 'on';
-let drawnAt = -Infinity, asked = 0, askedAt = NaN;
+let nextDue = 0, drawnAt = -Infinity, asked = 0, askedAt = NaN;
 const gaps: number[] = [], steered = params.get('own') === 'plane' ? new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.05, 0.2), new THREE.MeshBasicMaterial({ color: 0xffffff })) : null;
 if (steered) {
   new THREE.Scene().add(steered);
@@ -929,6 +930,10 @@ if (params.has('loads')) {
   if (!mountTitle(params, () => { scene.add(...all); })) addEventListener('fixture:loaded', () => { scene.add(...all); }, { once: true });
 }
 function frame(time = 0): void {
+  if (due) {
+    if (time !== drawnAt && time + 0.88 < nextDue) return;
+    if (time !== drawnAt) nextDue = nextDue < time - due ? time + due : nextDue + due;
+  }
   if (state.loading || time - drawnAt < rest || (leaves && (time === askedAt ? asked : (askedAt = time, ++asked)) % leaves === 0)) return;
   drawnAt = time;
   if (shooter && !document.pointerLockElement && (still ? --redraws < 0 : ++look.skipped % 3)) return;

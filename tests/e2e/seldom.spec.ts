@@ -175,6 +175,33 @@ for (const [three, mode] of [['three', 'raf'], ['three-r150', 'raf'], ['three-r1
   expect(r.off, 'the world goes evenly').toBeLessThan(0.35);
 });
 
+for (const [three, mode] of [['three', 'raf'], ['three-r150', 'raf'], ['three-r150', 'composer'], ['three', 'hdr&own=plane']] as const) for (const steps of [120, 0]) test(`${three}, ${mode}: a page with 60 pictures a second ${steps ? 'that moves its world in shorter steps gets even ones' : 'that goes with the clock keeps the frames of the headset'}`, async ({ page }) => {
+  test.setTimeout(150_000);
+  await screenWith72(page);
+  await page.addInitScript({ path: 'dist/test/emulator.js' });
+  await page.addInitScript({ path: 'dist/tab2vr.user.js' });
+  await page.goto(`/?three=${three}&mode=${mode}&matrices=ahead&due=${1000 / 60}&steps=${steps}`);
+  await expect.poll(() => frames(page)).toBeGreaterThan(3);
+  await enterVr(page);
+  await expect.poll(() => xrFrames(page), { timeout: 90_000 }).toBeGreaterThan(420);
+  const r = await page.evaluate(() => new Promise<{ pictures: number; off: number; gone: number; own: boolean }>((ok) => {
+    const T = window.__tab2vr as unknown as { ownLimit: { active: boolean }; rig: { stood: { x: number } }; active: { renderer: { xr: { getSession(): XRSession } } } };
+    const F = window.__fixture as unknown as { frames: number }, session = T.active.renderer.xr.getSession(), at: [number, number][] = [], { frames } = F;
+    const look = (time: number) => {
+      at.push([time, T.rig.stood.x]);
+      if (at.length <= 144) { session.requestAnimationFrame(look); return; }
+      const jump = at.slice(1).map((a, i) => Math.abs((a[1] - at[i]![1]) / 0.00005 - (a[0] - at[i]![0]))).sort((a, b) => a - b); // ms of the way
+      ok({ own: T.ownLimit.active, pictures: F.frames - frames, off: jump[Math.floor(jump.length * 0.95)]!, gone: (at[144]![1] - at[0]![1]) / 0.05 });
+    };
+    session.requestAnimationFrame(look);
+  }));
+  expect(r.own).toBe(!!steps);
+  expect(r.pictures, 'new pictures in two seconds').toBeGreaterThan(115);
+  expect(r.pictures).toBeLessThan(123);
+  expect(r.gone, 'the game goes no faster').toBeCloseTo(2, 1);
+  expect(r.off, 'the world goes evenly, ms').toBeLessThan(2.5);
+});
+
 for (const three of ['three', 'three-r150']) for (const way of ['leaves=6', 'steps=100']) test(`${three}, ${way}: a plane in a scene of its own stays where the player sees it`, async ({ page }) => {
   await page.addInitScript({ path: 'dist/test/emulator.js' });
   await page.addInitScript({ path: 'dist/tab2vr.user.js' });
