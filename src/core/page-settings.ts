@@ -11,7 +11,7 @@ export type PageSetting = {
   when: Record<string, unknown>;
   set: Record<string, unknown>;
   /** The page picks the rest itself on its first run (the picture for this graphics card), and only while nothing is saved:
-   *  then nothing is written before it, and `set` joins what it saves first. */
+   *  then nothing is written before it, and `set` joins what it saves first. A record with `set` alone is ours, not the page's: it goes. */
   pageFirst?: boolean;
 } | {
   /** The page's localStorage key. Its value is a plain text. */
@@ -28,7 +28,10 @@ function has(value: unknown, wanted: unknown): boolean {
   return !!value && typeof value === 'object' && Object.entries(wanted).every(([k, v]) => has((value as Record<string, unknown>)[k], v));
 }
 
-type Storing = Pick<Storage, 'getItem' | 'setItem'>;
+/** Is `saved` what an older version has written before the page, and nothing else: no key of the page or the player, no other value? */
+const isOnly = (saved: object, set: object): boolean => !Array.isArray(saved) && Object.keys(saved).length === Object.keys(set).length && has(saved, set);
+
+type Storing = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 /** What of the page's window is needed to see its first save. */
 export type SavingPage = { JSON: Pick<JSON, 'stringify'>; Storage: { prototype: Storing } };
 
@@ -79,7 +82,12 @@ export function applyPageSettings(storage: Storing, settings: readonly PageSetti
         continue;
       }
       const { when, set, pageFirst } = setting as Exclude<PageSetting, { set: string }>;
-      const saved = JSON.parse(storage.getItem(key) ?? 'null') as Record<string, unknown> | null;
+      let saved = JSON.parse(storage.getItem(key) ?? 'null') as Record<string, unknown> | null;
+      if (saved && pageFirst && page && isOnly(saved, set)) {
+        storage.removeItem(key);
+        saved = null;
+        log.info('page settings for VR: only ours were saved, the page has its first run: ' + key);
+      }
       if (saved && !has(saved, when)) continue;
       if (!saved && pageFirst && page) { joinFirstSave(page, storage, key, when, set, log); continue; }
       storage.setItem(key, JSON.stringify({ ...saved, ...set }));
