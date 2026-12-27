@@ -288,6 +288,8 @@ export class Tab2VR {
   private above: FromAbove | null = null;
   /** How many units of the page a meter is. */
   private size: WorldSize | null = null;
+  /** The one of the last time in VR, and of what scene: who comes back to the same table may look at it from close up now, where nothing tells its size. */
+  private sizeWas: { size: WorldSize; scene: unknown } | null = null;
   private readonly worldUp = new WorldUp();
   private headCamera: HeadCamera | null = null;
   private patches: ShaderPatches | null = null;
@@ -1283,7 +1285,7 @@ export class Tab2VR {
     };
     this.orbit.forget();
     const above = this.above = new FromAbove(() => v.selector.main, () => !!this.controls?.channel && !this.controls.mouse && !this.controls.flies && !this.controls.rolls, () => !!this.controls?.table || !!this.size?.table, (mesh) => !v.gpu && liftedBy(v.renderer, mesh));
-    this.size = new WorldSize(() => v.selector.main, v.camera!.position.constructor as never);
+    this.size = this.sizeWas && this.sizeWas.scene === v.selector.main ? this.sizeWas.size.again() : new WorldSize(() => v.selector.main, v.camera!.position.constructor as never);
     this.rig.above = (pos, down, ahead, meter, view) => {
       const was = above.found;
       above.place(pos, down, ahead, meter, view, this.win.performance.now());
@@ -2250,6 +2252,7 @@ export class Tab2VR {
 
   /** Gives the renderer and the page back what was changed for VR. */
   private disconnect(v: View): void {
+    this.sizeWas = this.size && this.size.goal !== 1 ? { size: this.size, scene: v.selector.main } : null;
     const { film, headCamera, eyeFrames, maps, patches, glass, reads, timer, solid, eyePipeline, frameSteps, copies, canvasCopies, restoreXrLoop, restoreOldXr, threeEnd } = this;
     this.headsetLayer = this.quiet = this.canvasCopies = this.active = this.xrTarget = this.rig = this.above = this.size = this.laser = this.film = this.pageTarget = this.solid = this.threeEnd = null;
     this.headCamera = this.detail = this.eyeFrames = this.maps = this.patches = this.glass = this.reads = this.timer = this.frameSteps = this.eyePipeline = this.copies = this.eyeSize = this.restoreXrLoop = this.restoreOldXr = this.headsetTarget = null;

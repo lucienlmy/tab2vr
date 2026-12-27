@@ -191,6 +191,16 @@ describe('a table', () => {
     expect(w.size.table).toBe(true);
   });
 
+  it('is as large from the first picture of the next time in VR, also from close up', () => {
+    const w = world(rack);
+    w.go(215, 0);
+    w.size.again();
+    expect(w.go(17, 0, FRAME, { middle: null, far: 0 }), 'at once').toBe(100);
+    expect(w.go(17, 0, 6000, { middle: null, far: 0 }), 'later').toBe(100);
+    w.size.again();
+    expect(w.go(1.7, 2, 3000, { middle: null, far: 0 }), 'who walks on it by now').toBe(1);
+  });
+
   it('that both eyes see in depth stays as it is', () => {
     for (const far of [2, 17, 58, 99]) expect(world({ ...rack, far }).go(20, 0), String(far)).toBe(1);
   });

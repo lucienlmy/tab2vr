@@ -111,6 +111,14 @@ export class WorldSize {
 
   constructor(private readonly scene: () => Object3D | null, private readonly V: new (x: number, y: number, z: number) => Vector3, private readonly clock: () => number = () => performance.now()) {}
 
+  /** The next time in VR, in the same world: it has its size from the first picture on. What the player did meanwhile is seen as if he had done it now. */
+  again(): this {
+    this.from = this.meter = this.goal;
+    this.first = -1; this.leaves = -1; this.agree = 0; this.tries = 0;
+    this.job = null; this.floor = null; this.stood = null; this.looks = [];
+    return this;
+  }
+
   poll(s: Sight): number {
     const took = Math.min(100, s.now - this.last);
     this.last = s.now;

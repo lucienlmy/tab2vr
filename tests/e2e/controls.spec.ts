@@ -870,6 +870,20 @@ test('a table made in centimeters stays as large when the page looks along the c
   expect(await unitsInMeter(page), 'aims').toBe(100);
 });
 
+test('a table made in centimeters is as large the next time in VR, when it is seen along the cue by then', async ({ page }) => {
+  await open(page, 'mode=game&pad=off&drive=above&unit=12');
+  await expect.poll(() => unitsInMeter(page), { timeout: 15000 }).toBe(100);
+  await page.evaluate(() => { (window as unknown as { cue: boolean }).cue = true; });
+  await page.waitForTimeout(2500);
+  await page.evaluate(() => window.__tab2vr.exit());
+  await expect.poll(() => page.evaluate(() => window.__tab2vr.presenting)).toBe(false);
+  await page.waitForTimeout(500);
+  await page.evaluate(() => { void window.__tab2vr.enter(); });
+  await expect.poll(() => unitsInMeter(page), { timeout: 15000 }).toBe(100);
+  await page.waitForTimeout(3000);
+  expect(await unitsInMeter(page), 'later').toBe(100);
+});
+
 test('a cue on a table made in centimeters: the cursor is where the ray of the hand meets the table, from wherever the hand is held', async ({ page }) => {
   await page.addInitScript(() => addEventListener('DOMContentLoaded', () => {
     document.body.insertAdjacentHTML('beforeend', '<p style="position:fixed;top:0">← / → Aim</p><p style="position:fixed;top:30px">Pull / release to shoot</p>');
