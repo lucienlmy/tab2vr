@@ -138,6 +138,7 @@ const ASK_MS = 250; // a start screen that has heard the click is gone by then
 const LOOK = 1.8; // radians a second: the stick, where it turns the page's view
 const ADVICE = 'advice: '; // marks our own words in the log
 const RECENT = 1000; // ms: a page that has drawn its scene this lately is still showing it
+const QUIET = 2000; // ms: one that has drawn nothing for so long has finished, and waits for the player
 const ASLEEP_MS = 1000; // ms
 const ROOM_SHOWS = 1000; // ms: the headset takes another layer only with its next frame
 const WARM_AFTER = 1500; // ms: the first scene a page draws isn't always the one it stays with
@@ -1945,7 +1946,7 @@ export class Tab2VR {
         this.log.error('no waiting room', e);
         return null;
       });
-      const next = await entry.wait(this.nextView(entry), limits.renderer, `nothing new in ${limits.renderer / 1000} s`);
+      const next = await entry.wait(this.nextView(entry, v.drawnAt), limits.renderer, `nothing new in ${limits.renderer / 1000} s`);
       await this.connect(next, session, entry);
       if (this.session !== session) return;
       this.play(session);
@@ -1961,16 +1962,20 @@ export class Tab2VR {
     }
   }
 
-  /** A renderer that shows its world and has its shaders ready. */
-  private nextView(entry: Entry): Promise<View> {
+  /**
+   * A renderer that shows its world and has its shaders ready. A page may draw only when something changes, and a race that waits for the gas
+   * changes nothing: its picture is as good as a new one. `since`: when the closed view drew last, what is older belongs to the old world.
+   */
+  private nextView(entry: Entry, since = 0): Promise<View> {
     return new Promise((resolve, reject) => {
       const look = () => {
         if (this.changing !== entry) return;
         const v = this.pickView();
         const now = this.win.performance.now();
         if (v && this.lent && !!v.gpu !== !!this.lent.session.enabledFeatures?.includes('webgpu')) return reject(new Error('one of the two pages draws with WebGPU, the other does not'));
-        if (v?.gpu && this.lent && now - v.drawnAt < RECENT && now - v.foundAt > WARM_AFTER) return resolve(v); // its shaders are compiled while it draws
-        if (v && !v.gpu && now - v.drawnAt < RECENT) {
+        const shows = !!v && (now - v.drawnAt < RECENT || v.drawnAt > since && now - v.drawnAt > QUIET);
+        if (shows && v?.gpu && this.lent && now - v.foundAt > WARM_AFTER) return resolve(v); // its shaders are compiled while it draws
+        if (shows && v && !v.gpu) {
           if (v.warm && v.warmedUp === v.selector.main) return resolve(v);
           if (now - v.foundAt > WARM_AFTER) void this.warmUp(v); // the page made it while VR was still in the old one
         }

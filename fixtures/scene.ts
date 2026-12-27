@@ -1032,11 +1032,16 @@ if (params.has('loads')) {
   if (params.get('loads') === 'stars') scene.add(stars, new THREE.AmbientLight());
   if (!mountTitle(params, () => { scene.add(...all); })) addEventListener('fixture:loaded', () => { scene.add(...all); }, { once: true });
 }
+// Like a game that draws only when something changes: its race stands still until the gas is pressed.
+const quiet = params.has('quiet');
+let since = 0, changes = 0;
+if (quiet) addEventListener('resize', () => { changes = 2; });
 function frame(time = 0): void {
   if (due) {
     if (time !== drawnAt && time + 0.88 < nextDue) return;
     if (time !== drawnAt) nextDue = nextDue < time - due ? time + due : nextDue + due;
   }
+  if (quiet && time - (since ||= time) > 500 && --changes < 0) return;
   if (state.loading || time - drawnAt < rest || (leaves && (time === askedAt ? asked : (askedAt = time, ++asked)) % leaves === 0)) return;
   drawnAt = time;
   if (shooter && !document.pointerLockElement && (still ? --redraws < 0 : ++look.skipped % 3)) return;

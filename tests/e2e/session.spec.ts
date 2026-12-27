@@ -345,6 +345,20 @@ test('the next renderer is there before the old one is closed', async ({ page })
   expect(await ended(page)).toBe(0);
 });
 
+test('the next world stands still and draws nothing more: VR goes on in it all the same', async ({ page }) => {
+  await open(page);
+  await enterVr(page);
+  await close(page);
+  await expect.poll(() => log(page)).toContain('VR waits for the next one');
+  await nextWorld(page, 'quiet=1');
+  await expect.poll(() => log(page), { timeout: 10_000 }).toContain('VR goes on in the new 3D view');
+  await expect.poll(() => page.locator('canvas').count(), 'the waiting room is gone').toBe(1);
+  const { left, right } = await eyes(page, 'red');
+  expect(right.count).toBeGreaterThan(100);
+  expect(left.x - right.x, 'each eye has its own view').toBeGreaterThan(0.02);
+  expect(await ended(page)).toBe(0);
+});
+
 test('the hidden panel tells how to get it back', async ({ page }) => {
   await open(page);
   const hint = page.locator('.hint');
