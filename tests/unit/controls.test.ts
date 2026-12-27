@@ -287,6 +287,52 @@ describe('the person', () => {
     run(5, { fires: true }); run(60, { fires: false });
     expect(c.lends).toBe(false);
   });
+  /** A page behind its hero with a gamepad that has caught the mouse. The hand asks for `to`; `hears`: how much of the mouse the page takes. */
+  const caught = (hears: () => boolean, limit = Infinity) => {
+    const g = game(), { c } = g;
+    let yaw = 0, to = 0, turned = 0;
+    const each = (): Partial<InputFacts> => {
+      let x = c.nudge;
+      if (c.mouse && !c.asks) { x = -(to - yaw) * 0.12 / 0.0022; c.sent(x); }
+      if (hears()) yaw = Math.max(-limit, Math.min(limit, yaw - x * 0.0022));
+      turned = Math.max(turned, Math.abs(yaw));
+      const d = ahead(yaw);
+      return { yaw, dir: d, pos: [-d[0] * 5, 1.6, -d[2] * 5] };
+    };
+    g.run(120, { padReads: 1, cares: true });
+    let t = 0;
+    g.run(300, { locked: true }, () => { to = Math.sin(t++ / 20); return each(); });
+    return { c, play: (frames: number, aim: (i: number) => number) => g.run(frames, {}, (i) => { to = aim(i); return each(); }), get yaw() { return yaw; }, get turned() { return turned; } };
+  };
+  const swing = (i: number) => Math.sin(i / 20);
+  it('a page that has followed the hand and stops for a moment: the hand goes on after it', () => {
+    let on = true;
+    const p = caught(() => on);
+    expect([p.c.channel, !!p.c.mouse]).toEqual(['gamepad', true]);
+    on = false; p.play(40, () => 1.5); // a swing while the page hangs
+    on = true; p.play(20, () => 1.5);
+    expect(!!p.c.mouse, 'half a second').toBe(true);
+    on = false; p.play(600, swing);
+    expect([p.c.deaf, p.c.mouse], 'a long scene: the stick').toEqual([true, undefined]);
+    on = true; p.play(330, swing);
+    expect([p.c.deaf, !!p.c.mouse], 'and the hand has it back').toEqual([false, true]);
+    p.play(200, () => 0.5);
+    expect(p.yaw).toBeCloseTo(0.5, 1);
+  });
+  it('a view that is at its end while the hand points past it has not stopped listening', () => {
+    const p = caught(() => true, 1.1);
+    let without = 0;
+    p.play(3000, () => { if (!p.c.mouse) without++; return 1.6; });
+    expect(without).toBe(0);
+  });
+  it('a page that never takes notice of the mouse beside a gamepad has the stick, also when its car turns', () => {
+    const { c, run } = game({ person: 'third' });
+    let mouse = 0, yaw = 0, t = 0;
+    run(120, { padReads: 1, cares: true });
+    run(9000, { locked: true }, () => { t++; if (c.mouse) mouse++; if (c.mouse && !c.asks) c.sent(40); yaw += t > 1000 ? 0.02 * Math.sin(t / 60) : 0; const d = ahead(yaw); return { yaw, dir: d, pos: [-d[0] * 5, 1.6, -d[2] * 5] }; });
+    expect(c.deaf).toBe(true);
+    expect(mouse, 'two seconds of two minutes').toBeLessThan(150);
+  });
   it('one that turns where it stands, also when it was taken for the other before', () => {
     const { c, run } = game({ person: 'third' });
     run(120, { locked: true }, turning(0.1));

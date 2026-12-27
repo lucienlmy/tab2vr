@@ -1425,6 +1425,7 @@ export class Tab2VR {
     this.stickLook = this.mouseAim = null;
     if (!lock || !mouse) return;
     const move = (x: number, y: number) => {
+      if (this.controls?.asks) return;
       this.controls?.sent(x);
       // Many pages take a large jump of the mouse for a mistake of the browser, and leave it out or cut it.
       const n = this.own ? 1 : Math.min(20, Math.ceil(Math.hypot(x, y) / 100));
@@ -1460,6 +1461,7 @@ export class Tab2VR {
       fires: !gate.all && !gate.hides('right', 0) && !!pads.right?.buttons[0]?.pressed,
       drives: !gate.all && [pads.left, pads.right].some((p) => p?.buttons[0]?.pressed),
     });
+    if (controls.nudge) lock.move(controls.nudge, 0);
     const goes = this.walk.goes({ x: place.pos[0], z: place.pos[2] }, { x: place.dir[0], z: place.dir[2] }, -y, at);
     if (stick?.buttons[5]?.pressed && !gate.all) this.walks = 'asks';
     else if (goes && !lock.element && lock.had && this.ui.menu && this.walks !== 'asks') this.walks = 'goes';
@@ -1487,7 +1489,7 @@ export class Tab2VR {
     if (aim && this.stickLook && aim.heading !== null && lock.element) this.stickLook.back({ yaw: aim.heading, pitch: aim.level ?? 0 }, at);
     if (this.rig && !this.stickLook?.goesBack) this.rig.heading = null;
     if (this.eyeFrames) { this.eyeFrames.aiming = null; this.eyeFrames.poses = controls.channel === 'mouse' || controls.mouse ? 'none' : 'matrices'; }
-    this.log.note(`controls: ${controls.channel}${controls.channel === 'mouse' ? ', ' + controls.person + ' person' : ''}, ${controls.why}`);
+    this.log.note(`controls: ${controls.channel}${controls.channel === 'mouse' ? ', ' + controls.person + ' person' : ''}, ${controls.why}${controls.deaf ? '; it takes no notice of the mouse now' : ''}`);
   }
 
   /** The game is on, no menu and nothing of ours is in front of it. */

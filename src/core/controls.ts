@@ -276,17 +276,58 @@ export class TurnWatch {
   private px = 0;
   private yaw = 0;
   private frames = 0;
+  private hits = 0;
   constructor(public turn = TURN) {}
+  /** The view has followed the mouse, several times in a row. */
+  get heard(): boolean { return this.hits >= 3; }
   sent(x: number): void { this.px += x; }
   /** `yaw`: how much the page's view has turned since the last frame. */
   poll(yaw: number): void {
     this.yaw += yaw;
     if (++this.frames < 20) return;
     const found = -this.yaw / this.px;
-    if (Math.abs(this.px) > 40 && found > 0.0002 && found < 0.03) this.turn += (found - this.turn) * 0.4;
+    const fits = found > 0.0002 && found < 0.03;
+    if (Math.abs(this.px) > 40 && !this.heard) this.hits = fits ? this.hits + 1 : 0;
+    if (Math.abs(this.px) > 40 && fits) this.turn += (found - this.turn) * 0.4;
     this.px = this.yaw = this.frames = 0;
   }
 }
+
+const NUDGE_PX = 12, NUDGE_MS = 100, NUDGE_FRAMES = 5;
+/**
+ * Does the page listen to the mouse? It is moved a little to one side, twice back and once there again: a view that turns evenly by itself
+ * comes to nothing in that, and one that is at its end on one side still turns to the other. Who seems to follow is asked a second time.
+ */
+export class MouseQuestion {
+  private step = -1;
+  private at = 0;
+  private frames = 0;
+  private yaw = 0;
+  private sum = 0;
+  get goes(): boolean { return this.step >= 0; }
+  begin(): void { this.step = 0; this.frames = this.sum = 0; }
+  drop(): void { this.step = -1; }
+  /** Once per frame while it goes. `yaw`: the page's view; `turn`: what it turns for a pixel. `x`: the mouse is to be moved so far now; `answer`: it is over. */
+  poll(yaw: number, turn: number, now: number): { x?: number; answer?: boolean } {
+    const { step } = this;
+    if (step === 0 && !this.frames) return this.send(yaw, now);
+    this.frames++;
+    if (now - this.at < NUDGE_MS || this.frames <= NUDGE_FRAMES) return {};
+    this.sum -= side(step) * wrap(yaw - this.yaw);
+    this.step++;
+    if (this.step % 4 === 0) {
+      const share = this.sum / (4 * NUDGE_PX * turn), follows = share > 0.2 && share < 4;
+      if (!follows || this.step === 8) { this.step = -1; return { answer: follows }; }
+      this.sum = 0;
+    }
+    return this.send(yaw, now);
+  }
+  private send(yaw: number, now: number): { x: number } {
+    this.yaw = yaw; this.at = now; this.frames = 1;
+    return { x: side(this.step) * NUDGE_PX };
+  }
+}
+const side = (step: number): number => (step % 4 === 0 || step % 4 === 3 ? 1 : -1);
 
 /** The player asks for something, and nothing moves. Once something has, the page listens: later it is only a wall. */
 export class DeafWatch {
@@ -486,7 +527,10 @@ export interface InputFacts {
   used?: boolean;
 }
 
-const TRIES = 4, DEAF_PX = 600;
+const TRIES = 4, DEAF_PX = 150;
+// ms: of a page that hangs, shows a scene or throws the player about for a moment nothing is told, least of all when it has followed the hand before
+const DEAF_MS = 1000, SCENE_MS = 3000;
+const ASK_SOON = 1000, ASK_OFTEN = 3000, ASK_LATER = 2000, ASK_SELDOM = 20000;
 const ANSWER = 300; // ms for the page to ask for the mouse after a click
 const UNREAD = 1000; // ms with the stick pushed
 const LISTEN = 1000; // ms: before that nobody can say whether the page reads the gamepad
@@ -561,13 +605,21 @@ export class ControlChoice {
   swings = false;
   /** It has been seen how the page's camera turns. */
   get knowsPerson(): boolean { return this.persons.sure; }
-  sent(x: number): void { this.gain.sent(x); this.persons.ask(-x * this.turn); this.lookedAt = this.last; this.pushed += Math.abs(x); }
+  sent(x: number): void { this.gain.sent(x); this.persons.ask(-x * this.turn); this.lookedAt = this.last; if (!this.question.goes) this.pushed += Math.abs(x); }
   /** The page has the mouse, also beside a gamepad. */
   private locked = false;
-  /** It has caught the mouse and takes no notice of it while there is a gamepad. */
+  /** It has caught the mouse and takes no notice of it while there is a gamepad. That may be over at any time: it is asked again. */
   private deafMouse = false;
   private pushed = 0;
   private went = 0;
+  private pushedFor = 0;
+  private readonly question = new MouseQuestion();
+  private askAt = 0;
+  private askWait = 0;
+  /** So far the mouse is to be moved now, only to see whether the page takes notice. */
+  nudge = 0;
+  /** … and the hand has to leave it alone meanwhile. */
+  get asks(): boolean { return this.question.goes; }
   /** clicks that might have caught the mouse, but have not */
   private tries = 0;
   private pulls = false;
@@ -666,6 +718,31 @@ export class ControlChoice {
     if (this.flies && !before) this.why += '; it flies';
   }
 
+  /** Much has been sent, and the view has hardly turned: the page may take no notice of the mouse, or has only done so for a while. */
+  private watchMouse(f: InputFacts, dt: number): void {
+    const { question } = this;
+    if ((this.channel !== 'gamepad' && !f.lent) || f.menu) return question.drop();
+    if (question.goes) {
+      const { x, answer } = question.poll(f.yaw, this.turn, f.now);
+      if (x) { this.nudge = x; this.gain.sent(x); }
+      if (answer === undefined) return;
+      const { heard } = this.gain;
+      // Who had it only lent does not get it again: that takes more than one scene in which it did not listen.
+      this.deafMouse = !answer && !(f.lent && heard);
+      this.askWait = Math.min(heard ? ASK_OFTEN : ASK_SELDOM, this.askWait ? this.askWait * (heard ? 1.5 : 2) : heard ? ASK_SOON : ASK_LATER);
+      this.askAt = f.now + this.askWait;
+      this.pushed = this.went = this.pushedFor = 0;
+      return;
+    }
+    if (this.deafMouse) { if (f.now >= this.askAt) question.begin(); return; }
+    if (this.pushed) this.pushedFor += dt;
+    if (this.pushed <= DEAF_PX) return;
+    const follows = this.went >= this.pushed * 0.0001;
+    if (!follows && (this.pushedFor < (this.gain.heard ? SCENE_MS : DEAF_MS) || f.now < this.askAt)) return;
+    if (follows) this.askWait = 0; else question.begin();
+    this.pushed = this.went = this.pushedFor = 0;
+  }
+
   /** Once per headset frame. True: the controls are others now. */
   poll(f: InputFacts): boolean {
     // It may do so for every player. When it reads the gamepad as well, it is played with that, and the mouse stays out of it.
@@ -687,15 +764,16 @@ export class ControlChoice {
     this.countReads(f.padReads);
     this.chooseChannel(f, dt);
     this.watchFlight(f, dt);
+    this.nudge = 0;
     if (f.locked) {
       if (this.yaw !== null) {
         this.gain.poll(wrap(f.yaw - this.yaw));
-        this.went += Math.abs(wrap(f.yaw - this.yaw));
-        if ((this.channel === 'gamepad' || f.lent) && this.pushed > DEAF_PX) { this.deafMouse ||= this.went < this.pushed * 0.0001; this.pushed = this.went = 0; }
+        if (!this.question.goes) this.went += Math.abs(wrap(f.yaw - this.yaw));
       }
       this.yaw = f.yaw;
+      this.watchMouse(f, dt);
       if (!this.flies && !this.swings) this.person = this.persons.poll(f.pos, f.dir, f.now - this.walkedAt > STILL, f.now, this.channel === 'mouse') ?? this.person;
-    } else this.yaw = null;
+    } else { this.yaw = null; this.question.drop(); }
     // The mouse turns the view too: then nobody knows what else has.
     const drives = this.channel === 'keys' || (f.locked && this.person === 'third' && f.now - this.lookedAt > STILL);
     if (this.channel !== 'gamepad' && !f.menu && !this.flies && !this.points) this.wheels.poll(drives ? f.side : 0, f.pos, f.yaw, f.now);

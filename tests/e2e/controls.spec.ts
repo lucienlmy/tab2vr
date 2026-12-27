@@ -59,6 +59,36 @@ test('a shooter with a hero that reads a gamepad and has caught the mouse, too: 
   expect(fire, 'the line of fire').toBeCloseTo(yaw, 2);
 });
 
+test('a shooter with a hero that leaves the mouse alone during a scene: the hand has it back after that, and one that never listens keeps the stick', async ({ page }) => {
+  await open(page, 'mode=shooter&behind=2');
+  await page.evaluate(() => { void document.querySelector('canvas')!.requestPointerLock(); });
+  await expect.poll(() => channel(page), 'it shows its hero').toBe('gamepad');
+  await point(page, 0);
+  await page.waitForTimeout(500);
+  await point(page, 0.4);
+  await expect.poll(async () => (await look(page)).yaw, 'the hand turns its view').toBeGreaterThan(0.15);
+  const hand = () => page.evaluate(() => !!(window.__tab2vr as unknown as { controls: { mouse?: object } }).controls.mouse);
+  await page.evaluate(() => {
+    const w = window as unknown as { __scene: boolean };
+    w.__scene = true;
+    addEventListener('mousemove', (e) => { if (w.__scene) e.stopImmediatePropagation(); }, true);
+  });
+  await point(page, -0.6);
+  await expect.poll(hand, { message: 'nothing comes of it: the stick', timeout: 10000 }).toBe(false);
+  const { yaw } = await look(page);
+  await page.waitForTimeout(3000);
+  expect(await hand(), 'and so it stays while the scene goes on').toBe(false);
+  expect((await look(page)).yaw).toBe(yaw);
+  await page.evaluate(() => { (window as unknown as { __scene: boolean }).__scene = false; });
+  await expect.poll(hand, { message: 'the page listens again', timeout: 8000 }).toBe(true);
+  const from = (await look(page)).yaw;
+  await point(page, 0);
+  await page.waitForTimeout(500);
+  await point(page, 0.4);
+  await expect.poll(async () => Math.abs((await look(page)).yaw - from), 'the hand turns its view').toBeGreaterThan(0.15);
+  expect(await channel(page), 'it still has its gamepad').toBe('gamepad');
+});
+
 test('a menu that comes as the page loses the mouse, and that only its own button closes: Y opens it and goes on with the game, each time', async ({ page }) => {
   await open(page, 'mode=shooter&pad=off');
   await page.evaluate(() => {
