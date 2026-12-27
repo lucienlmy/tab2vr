@@ -981,6 +981,34 @@ test('a canvas that moves behind a menu is shown, and is brought over from the g
   expect(errors).toEqual([]);
 });
 
+test('what moves behind a menu that is already there goes to the headset as it is drawn: on a slow page it does not wait until all of the page has been read', async ({ page }) => {
+  test.setTimeout(60_000);
+  const errors = await open(page, 'mode=composer&ui=sparks');
+  await enterVr(page);
+  const seen = await page.evaluate(async () => {
+    type Tile = { waiting: boolean };
+    const { ui, frameStats: stats } = window.__tab2vr as unknown as { ui: { state: string; screen: { tiles: Tile[]; next(): Tile[] } }; frameStats: { end(...a: unknown[]): unknown } };
+    const wait = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
+    document.body.insertAdjacentHTML('beforeend', '<dialog open style="position:fixed;left:500px;top:400px;z-index:1001">Paused</dialog>'); // a menu for sure, whatever the mouse does
+    for (const t = performance.now(); ui.state !== 'menu' && performance.now() - t < 20_000;) await wait(50);
+    await wait(4000); // it is no longer new
+    const { screen } = ui, { next } = screen, { end } = stats, seen = { state: ui.state, handed: 0, kept: 0 };
+    stats.end = function (...a) { for (const t = performance.now(); performance.now() - t < 40;); return end.apply(this, a); }; // a slow page
+    screen.next = function () {
+      const drawn = this.tiles.some((t) => t.waiting), out = next.call(this);
+      if (out.length) seen.handed++; else if (drawn) seen.kept++;
+      return out;
+    };
+    await wait(6000);
+    screen.next = next; stats.end = end;
+    return seen;
+  });
+  expect(seen.state).toBe('menu');
+  expect(seen.handed).toBeGreaterThan(3);
+  expect(seen.kept, `frames with something drawn and nothing handed over, ${JSON.stringify(seen)}`).toBe(0);
+  expect(errors).toEqual([]);
+});
+
 for (const trail of ['off', 'on']) test(`a page that smears its picture by its own movement: ${trail === 'on' ? 'it keeps its last picture too, and each eye is compared with its own, or nothing smears' : 'the head turns, and nothing smears'}`, async ({ page }) => {
   await open(page, `mode=composer&blur=on&trail=${trail}`);
   await enterVr(page);

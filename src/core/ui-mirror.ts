@@ -557,8 +557,8 @@ export class UiMirror {
       const near = (places: Rect[], p: Part) => contentIn({ state: 'hud', items: places as TextItem[], boxes: [] }, { x: view.x + p.x / s, y: view.y + p.y / s, w: p.w / s, h: p.h / s }).items.length > 0;
       this.live = { numbers, again: (places) => screen.showing(key, paint, (p) => near(places, p)) };
     }
-    const waited = was !== this.state || this.pace.hurried(this.now());
-    if (!same) yield* screen.showing(key, paint, undefined, content.state === 'menu' || was === 'menu' ? waited ? 'once' : 'parts' : undefined);
+    const fresh = (content.state === 'menu' || was === 'menu') && (was !== this.state || this.pace.hurried(this.now()));
+    if (!same) yield* screen.showing(key, paint, undefined, fresh);
   }
 
   /** The page's canvases over its game. One over the whole window is shown by what is on it, and what hangs at its edges is large enough to read. */

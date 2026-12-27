@@ -111,9 +111,9 @@ export abstract class FlatScreen<T extends Tile = Tile> {
   show(key: (part: Part) => string | null, paint: (ctx: CanvasRenderingContext2D, part: Part) => void): void { for (const _ of this.showing(key, paint)); }
 
   /** `only`: the other parts, and those of which it can't be told, wait for the next time. The same in small steps, one after each part that is drawn: a few of them take longer than there is between two frames of the headset. */
-  /* `whole`: what was there stays until all of it is drawn. Then it is handed over in one frame, or a few parts a frame. */
-  *showing(key: (part: Part) => string | null, paint: (ctx: CanvasRenderingContext2D, part: Part) => void, only?: (part: Part) => boolean, whole?: 'once' | 'parts'): Generator<void, void> {
-    if (!only) this.held = !!whole; // a reading that was given up may have left it so
+  /* `whole`: what was there stays until all of it is drawn, and then it is handed over in one frame. Not for a picture that moves all the time: on a slow page nearly all frames fall into a reading, and what may only go between two of them comes seconds late. */
+  *showing(key: (part: Part) => string | null, paint: (ctx: CanvasRenderingContext2D, part: Part) => void, only?: (part: Part) => boolean, whole = false): Generator<void, void> {
+    if (!only) this.held = whole; // a reading that was given up may have left it so
     for (const t of this.tiles) {
       if (only && !only(t.part)) continue;
       const k = key(t.part);
@@ -129,7 +129,7 @@ export abstract class FlatScreen<T extends Tile = Tile> {
     }
     if (only) return;
     this.held = false;
-    this.once = whole === 'once';
+    this.once = whole;
     for (const t of this.gone) this.clear(t);
     this.gone.clear();
   }
