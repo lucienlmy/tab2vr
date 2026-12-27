@@ -174,6 +174,27 @@ test('HUD during play', async ({ page }, info) => {
   expect(errors).toEqual([]);
 });
 
+test('a menu in the same frame as the canvas stays in the window, while the picture gets the size of an eye', async ({ page }) => {
+  const errors = await open(page);
+  await page.evaluate(() => {
+    const seen = document.querySelector('canvas')!, frame = document.createElement('div');
+    frame.id = 'frame';
+    frame.style.cssText = 'position:absolute;left:0;top:0;overflow:hidden';
+    seen.replaceWith(frame);
+    frame.append(seen);
+    frame.insertAdjacentHTML('beforeend', '<button id="go" style="position:absolute;left:5%;bottom:10%">Explore</button>');
+    const fit = () => { const k = Math.min(innerWidth / 16, innerHeight / 9); frame.style.width = `${k * 16}px`; frame.style.height = `${k * 9}px`; };
+    addEventListener('resize', fit);
+    fit();
+  });
+  const at = () => page.evaluate(() => { const { left, bottom } = document.querySelector('#go')!.getBoundingClientRect(); return [left, bottom].map(Math.round); });
+  const before = await at(), size = await canvas(page);
+  await enterVr(page);
+  await expect.poll(async () => (await canvas(page))[0], 'the picture').not.toBe(size[0]);
+  expect(await at(), 'the button').toEqual(before);
+  expect(errors).toEqual([]);
+});
+
 test('a menu that the page scales to its window stays as it is, while the picture gets the size of an eye', async ({ page }) => {
   const errors = await open(page);
   await page.evaluate(() => {

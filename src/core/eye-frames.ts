@@ -142,7 +142,8 @@ const BOX = { clientWidth: 0, offsetWidth: 0, clientHeight: 1, offsetHeight: 1 }
 
 /**
  * `run` tells the page a size that only its picture is to have. What it has put in place around the canvas for that size (a menu that
- * is scaled to fit the window) goes back: people see that on the screen in VR, which is as large as the window really is.
+ * is scaled to fit the window) goes back: people see that on the screen in VR, which is as large as the window really is. So does a frame that
+ * holds the canvas together with the menus: they would grow with it, out of the window. One around the canvas alone is left as the page made it.
  */
 function keepsHtml(canvas: HTMLElement, run: () => void): void {
   const Observer = canvas.ownerDocument?.defaultView?.MutationObserver, { body } = canvas.ownerDocument ?? {};
@@ -154,10 +155,18 @@ function keepsHtml(canvas: HTMLElement, run: () => void): void {
     for (const { target, oldValue } of watch.takeRecords()) if (!before.has(target as Element)) before.set(target as Element, oldValue);
     watch.disconnect();
     for (const [el, style] of before) {
-      if (el.contains(canvas) || el.localName === 'canvas') continue;
+      if (el.localName === 'canvas' || (el.contains(canvas) && !holdsMenus(el))) continue;
       if (style === null) el.removeAttribute('style'); else el.setAttribute('style', style);
     }
   }
+}
+
+/** Words or buttons of the page are in it, not only a canvas. */
+function holdsMenus(el: Element): boolean {
+  if (el.querySelector('button,a,input,select')) return true;
+  const texts = el.ownerDocument.createTreeWalker(el, 4 /* text */);
+  while (texts.nextNode()) if (texts.currentNode.nodeValue!.trim() && !texts.currentNode.parentElement!.closest('script,style,noscript,template,canvas')) return true;
+  return false;
 }
 
 /** With what the canvas is in by now, if it has been moved since `known`: a page may ask that for its size. */
