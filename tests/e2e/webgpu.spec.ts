@@ -175,21 +175,38 @@ for (const small of [false, true]) test(`a page that stops its loop to build its
 test('VR begins while the page builds its pipeline anew: what its canvas showed last stands in the world until it draws', async ({ page }) => {
   await page.addInitScript(() => { localStorage.setItem('tab2vr.settings', JSON.stringify({ fullPicture: true })); });
   const errors = await open(page, 'mode=pipeline&rebuilds'), rebuild = (on: boolean) => page.evaluate((on) => (window.__fixture as unknown as { rebuild(on: boolean): void }).rebuild(on), on);
+  /** How wide the red box is in each half of the picture. By its edges: the glow, which is not the same on every card, changes how red it is. */
+  const wide = async () => {
+    const shot = (await page.screenshot()).toString('base64');
+    return page.evaluate(async (data) => {
+      const image = await createImageBitmap(await (await fetch('data:image/png;base64,' + data)).blob()), { width, height } = image, half = width / 2;
+      const ctx = new OffscreenCanvas(width, height).getContext('2d')!;
+      ctx.drawImage(image, 0, 0);
+      const px = ctx.getImageData(0, 0, width, height).data, red = (x: number, y: number) => { const i = (y * width + x) * 4; return px[i]! - Math.max(px[i + 1]!, px[i + 2]!) > 80; };
+      return [0, half].map((from) => {
+        let best = 0;
+        for (let y = 80; y < height; y += 2) { let n = 0; for (let x = from; x < from + half; x++) if (red(x, y)) n++; best = Math.max(best, n); }
+        return best;
+      });
+    }, shot);
+  };
   await rebuild(true);
   await enterVr(page);
   await keepSize(page);
   const at = await xrFrames(page);
   await expect.poll(() => xrFrames(page), { message: 'the headset gets its frames', timeout: 30_000 }).toBeGreaterThan(at + 12);
-  const held = await eyes(page, 'red');
+  const held = await eyes(page, 'red'), heldWide = await wide();
   for (const eye of ['left', 'right'] as const) expect(held[eye].count, eye).toBeGreaterThan(50);
   await rebuild(false);
   const drawn = await frames(page);
   await expect.poll(() => frames(page), { message: 'the page goes on', timeout: 30_000 }).toBeGreaterThan(drawn + 5);
-  const after = await eyes(page, 'red');
+  const after = await eyes(page, 'red'), afterWide = await wide();
   for (const eye of ['left', 'right'] as const) {
     expect(Math.abs(after[eye].x - held[eye].x), 'its own picture shows it at about the same place').toBeLessThan(0.08);
-    expect(held[eye].count / after[eye].count, 'and as large').toBeGreaterThan(0.6);
-    expect(held[eye].count / after[eye].count, 'and as large').toBeLessThan(1.6);
+  }
+  for (const [i, w] of heldWide.entries()) {
+    expect(w, 'the box is seen').toBeGreaterThan(30);
+    expect(Math.abs(w / afterWide[i]! - 1), 'and as large').toBeLessThan(0.1);
   }
   expect(errors).toEqual([]);
 });
