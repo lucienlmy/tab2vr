@@ -38,7 +38,10 @@ const ROOM = 0.9; // of a frame: what a larger picture may take where the ms for
 const KNOWN = 60_000, LONGEST = 240_000; // ms that they are remembered when a larger picture was too much again, twice as long each time
 const PROVOKED = 20_000; // ms after a larger picture: so late it may still be the reason
 const SPEEDS_UP = 0.93; // ms for a pixel, against before: the card has raised its clock
-const HELPED = 0.3; // of what so many pixels less should have saved: below that it is not the pixels that take the card so long
+const HELPED = 0.5; // of what so many pixels less should have saved: below that it is not the pixels that take the card so long
+const PLAIN = 0.65; // of the pixels: a smaller step saves less than a game's own ups and downs, and tells nothing
+const PROOF = 5000; // ms at one size before a smaller picture is called no help: a second may just have been a heavier one
+const SURE = 15_000; // ms at one size until a smaller picture has been a help for good
 const TRIES = 3;
 const OTHER = 0.04;
 const CALM = 1500; // ms of the right shape
@@ -60,6 +63,8 @@ export class Detail {
   fixed = false;
   private want = 0;
   private samples: number[] = [];
+  /** ms since the last change of the size, for as long as it takes to know what that has changed. */
+  private long: number[] = [];
   private frames = 0;
   private since = 0;
   /** when the very first frame began */
@@ -116,10 +121,12 @@ export class Detail {
   /** Frames have come late right after a step that the ms were sure about. */
   private doubted = false;
   /**
-   * The picture has got smaller, and was `size` and took `ms` before. The ms of the card also hold the time in which it waits for the page's next piece
+   * The picture has got smaller, and was `size` and took `ms` before; `from`: its size before the first of several steps. The ms of the card also hold the time in which it waits for the page's next piece
    * of work, and a card with little to do slows its clock down: then half the pixels take as long as all of them, and are only a worse picture.
    */
-  private fell: { size: number; ms: number } | null = null;
+  private fell: { size: number; ms: number; from: number } | null = null;
+  /** The picture is much smaller, and that has been no help so far: another step waits until it is known. */
+  private unsure = false;
   /** Fewer pixels were no help with so many ms. `not`: no second look before that. `less`: what fewer took, until it is known that more really take no longer. */
   private vain = { ms: 0, until: -Infinity, not: -Infinity, pause: KNOWN, less: 0, share: 1 };
   /** A large step has been too much. */
@@ -134,7 +141,7 @@ export class Detail {
   constructor(private readonly note: (text: string) => void) {}
 
   /** The page has been told a size, or has begun anew. */
-  begin(): void { this.frames = 0; this.samples = []; this.late = 0; this.turns = []; this.line = []; }
+  begin(): void { this.unsure = false; this.frames = 0; this.samples = []; this.long = []; this.late = 0; this.turns = []; this.line = []; }
 
   /** What the page has made of a size so far tells nothing any more. */
   anew(why: string): void {
@@ -171,6 +178,7 @@ export class Detail {
     if (this.pressed && after > this.period * LINE) this.line = [...this.line.slice(-1), { ms, after }]; else this.line = [];
     this.samples.push(ms);
     if (this.samples.length > SAMPLES + SKIP) this.samples.splice(SKIP, 1);
+    if (this.fell || this.vain.less) this.long.push(ms);
   }
 
   /**
@@ -222,12 +230,13 @@ export class Detail {
       this.inTime = null;
       return this.fall(now, Math.max(this.rise?.size ?? 0, size * Math.sqrt((FITS * period) / ms)), ms);
     }
-    const last = this.samples.slice(SKIP).sort((a, b) => a - b), ms = last[Math.floor(last.length * 0.8)];
+    const last = this.samples.slice(SKIP).sort((a, b) => a - b), ms = last[Math.floor(last.length * (last.length < EAGER ? 0.5 : 0.8))]; // one long frame among three says nothing
     const hopeless = last.length >= FEW && last[0]! > period * HOPELESS;
     if ((last.length < (this.eager ? EAGER : SAMPLES) && !hopeless) || !ms || !period) return false;
     const { rise } = this, room = period / ms, rate = ms / size ** 2;
     const back = this.back(size, ms, period, now);
     if (back) return this.go(back, ms);
+    if (this.unsure) return false;
     if (rate < this.busy * EASED && this.calm) { // it was the start of the page that was too much, and that is over
       this.busy = this.rest = 0;
       this.restUntil = now;
@@ -292,22 +301,36 @@ export class Detail {
     return [LATELY, LONGER].some((span) => { const pace = this.pace(period, now, span); return pace > BEHIND && ms > pace * period * ITS_OWN; });
   }
 
-  /** The size to go back to when a smaller picture has been no help, 0: it has been, or that is not known. */
+  /**
+   * The size to go back to when a smaller picture has been no help, 0: it has been, or that is not known yet. A game has heavier and lighter moments of
+   * its own, and frames come late in the heavier ones: a second after the change tells more about the place than about the pixels.
+   * Where frames are in time now, it has been a help, whatever the ms say.
+   */
   private back(size: number, ms: number, period: number, now: number): number {
-    const { fell, vain } = this;
-    if (vain.less && now < vain.until) { // the larger one again: does it take longer after all?
-      if (ms > vain.less * (1 + (1 / vain.share - 1) / 2)) { vain.until = -Infinity; vain.not = now + vain.pause; }
+    const { fell, vain } = this, span = now - this.since, proven = span >= PROOF;
+    if (!fell && !(vain.less && proven)) return 0;
+    const all = proven ? this.long.slice(SKIP).sort((a, b) => a - b) : [], usual = all[Math.floor(all.length * 0.8)] ?? ms;
+    if (vain.less && proven) { // the larger one again: does it take longer after all?
+      if (usual > vain.less * (1 + (1 / vain.share - 1) / 2)) { vain.until = -Infinity; vain.not = now + vain.pause; }
       vain.less = 0;
     }
-    this.fell = null;
-    const share = fell ? (size / fell.size) ** 2 : 1;
-    if (!fell || share > FITS || now < vain.not) return 0;
+    if (!fell) return 0;
+    const share = (size / fell.size) ** 2, helped = fell.ms * (1 - HELPED * (1 - share));
+    const plain = share <= PLAIN || size <= LEAST * 1.01; // no smaller step will tell more
+    this.unsure = plain && !proven && ms > period && ms >= helped && ms <= fell.ms * AS_MUCH;
+    if (now < vain.not) this.fell = null;
+    if (!proven || !this.fell) return 0;
     // Much more than before is a heavier place, and tells nothing about the size.
-    if (ms <= period || ms < fell.ms * (1 - HELPED * (1 - share)) || ms > fell.ms * AS_MUCH) return 0;
-    this.vain = { ms: Math.max(ms, fell.ms), until: now + vain.pause, not: -Infinity, pause: Math.min(LONGEST, vain.pause * 2), less: ms, share };
-    this.top = Math.max(this.top, fell.size);
-    this.note(`sharpness: ${percent(size)} of the eye takes the graphics card as long as ${percent(fell.size)}`);
-    return fell.size;
+    const pace = span / this.frames / period; // times a frame from one to the next since the change
+    if (!plain || pace < BEHIND || usual <= period || usual < helped || usual > fell.ms * AS_MUCH) {
+      if (span >= SURE) this.fell = null; // until then it may have been a lighter place
+      return 0;
+    }
+    this.fell = null;
+    this.vain = { ms: Math.max(usual, fell.ms), until: now + vain.pause, not: -Infinity, pause: Math.min(LONGEST, vain.pause * 2), less: usual, share };
+    this.top = Math.max(this.top, fell.from);
+    this.note(`sharpness: ${percent(size)} of the eye takes the graphics card as long as ${percent(fell.from)}`);
+    return fell.from;
   }
 
   /** Frames come late: less work for the card, `next` at least. */
@@ -324,7 +347,7 @@ export class Detail {
     // Smooth edges are worth more than pixels: they only go if they have just been tried and are too much, or if the picture can't get any smaller.
     if (this.smooth && (rise ? !rise.smooth : this.fixed || next > size * (1 - STEP))) { this.wait(now, true); return this.edges(false, ms); }
     if (this.fixed || next > size * (1 - STEP)) return false;
-    if (ms) this.fell ??= { size, ms };
+    if (ms && (!this.fell || ms > this.fell.ms * AS_MUCH)) this.fell = { size, ms, from: this.fell?.from ?? size }; // a much heavier place is a new beginning
     if (rise?.leap) { this.careful = true; return this.go(next, ms); } // a smaller step may do
     // The ms had promised plenty of room, and nothing but late frames speaks against it: once, that may have been anything.
     this.busy = rise && now - this.first < SETTLING ? rise.rate : 0;
