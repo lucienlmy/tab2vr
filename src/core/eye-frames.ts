@@ -569,7 +569,7 @@ export class EyeFrames {
     if (!index) this.saw = true;
     // A step over the whole picture is one sheet, alone in its scene; a screen with hundreds of things in it is something else.
     if (step && !camera?.isPerspectiveCamera && step.children.length <= FEW_SHEETS) for (const o of [step, ...step.children]) {
-      for (const m of [(o as Sheet).material ?? []].flat()) if (m.uniforms) numbers.given(m.uniforms);
+      for (const m of [(o as Sheet).material ?? []].flat()) if (m.uniforms) numbers.given(m.uniforms, (m as { fragmentShader?: string }).fragmentShader);
     }
     const sides = this.sides.map((s) => ({ world: this.besideEye(s), projection: eye.projectionMatrix }));
     numbers.body = this.rig.world;

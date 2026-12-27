@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { Matrix4, PerspectiveCamera, Scene, Vector2, Vector3 } from 'three';
+import { Matrix3, Matrix4, PerspectiveCamera, Scene, Vector2, Vector3 } from 'three';
 import { eyeLens, EyeNumbers, shiftOf } from '../../src/core/eye-numbers';
 import { lend } from '../../src/core/frame-steps';
 import { evenLens } from '../../src/core/eye-frames';
@@ -479,4 +479,41 @@ it('a matrix whose place, or lens, the page has changed to something else is not
   wide.elements[8] = 0.2;
   expect(numbers.recipeOf(placed)).toBeNull();
   expect(numbers.recipeOf(wide)).toBeNull();
+});
+
+it('a page that turns the way through a pixel into directions of its own, along a wave in the air: each eye looks there from its place, through its lens', () => {
+  const camera = new PerspectiveCamera(60, 1.4, 0.1, 100), n = new EyeNumbers(camera), scene = new Scene(), ray = new Matrix3(), from = new Vector3(), other = new Matrix3().set(1, 2, 0, 0, 1, 0, 0, 0, 1);
+  camera.position.set(2, 1.6, 5);
+  camera.rotation.set(-0.2, 0.6, 0, 'YXZ');
+  camera.updateMatrixWorld();
+  // as the page does it: `side`, up and `ahead` of the wave, for a place in the picture of -0.5..0.5
+  const side = new Vector3(0.8, 0, 0.6), ahead = new Vector3(-0.6, 0, 0.8), start = new Vector3(1, 1, 4);
+  const into = (v: Vector3) => new Vector3(v.dot(side), v.y, v.dot(ahead)), column = (k: number) => new Vector3().setFromMatrixColumn(camera.matrixWorld, k);
+  n.watch(true);
+  const { elements: p } = camera.projectionMatrix, all = [0, 1, 2].map((k) => into(column(k)).multiplyScalar(k === 2 ? -1 : 2 / p[k * 5]!));
+  ray.set(all[0]!.x, all[1]!.x, all[2]!.x, all[0]!.y, all[1]!.y, all[2]!.y, all[0]!.z, all[1]!.z, all[2]!.z);
+  from.copy(into(camera.position.clone().sub(start)));
+  n.pause();
+  n.watch(false);
+  const eye = (x: number, off: number) => ({ world: new Matrix4().makeRotationY(0.55).setPosition(2 + x, 1.62, 5), projection: new Matrix4().makePerspective(-0.1 + off, 0.1 + off, 0.12, -0.1, 0.1, 100) });
+  const eyes = [eye(-0.03, -0.02), eye(0.03, 0.02)], shader = 'vec3 to = turn * vec3(pos, 1.); vec2 q = (spot.xy + to.xy * v) * size;', uniforms = { turn: { value: ray }, spot: { value: from }, other: { value: other } };
+  eyes.forEach((e, i) => n.look(i, e.world, e.projection));
+  n.toEye(0, scene)();
+  n.given(uniforms, shader);
+  n.pause();
+  const own = [ray, from, other].map((v) => v.toArray());
+  const looks = (turn: Matrix3, spot: Vector3, { world, projection }: (typeof eyes)[number]) => {
+    const place = new Vector3().setFromMatrixPosition(world), at = new Vector3(0.6, -0.4, 0.5).applyMatrix4(projection.clone().invert()).applyMatrix4(world).sub(place).normalize();
+    expect(new Vector3(0.3, -0.2, 1).applyMatrix3(turn).normalize().distanceTo(into(at))).toBeLessThan(1e-5);
+    expect(spot.distanceTo(into(place.sub(start)))).toBeLessThan(1e-9);
+  };
+  eyes.forEach((e, i) => {
+    looks(n.liveOf(ray)!(i) as unknown as Matrix3, n.liveOf(from)!(i) as Vector3, e); // for a step that is drawn again later
+    const back = n.toEye(i, scene);
+    looks(ray, from, e);
+    expect(other.toArray()).toEqual(own[2]);
+    back();
+    expect([ray, from, other].map((v) => v.toArray())).toEqual(own);
+  });
+  n.dispose();
 });
