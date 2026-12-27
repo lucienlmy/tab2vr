@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { BufferAttribute, DynamicDrawUsage, Euler, InstancedInterleavedBuffer, InterleavedBufferAttribute, Matrix4, PerspectiveCamera, Vector3 } from 'three';
-import { alike, copyOf, differing, forget, mirrored, mirrorOf, wideLens, nodesOf } from '../../src/core/second-eye';
+import { alike, copyOf, differing, forget, mirrored, mirrorOf, wideLens, nodesOf, Settled } from '../../src/core/second-eye';
 
 const NEAR = 0.1;
 /** An eye of a headset: its lens is uneven, and it is turned outwards. */
@@ -119,4 +119,15 @@ it('a group of numbers can be set from its nodes, if it has nothing else in it',
   expect(nodesOf({ uniforms: [of(a), { nodeUniform: { node: b } }], updateByType }), 'one tells no value').toBeNull();
   expect(nodesOf({ uniforms: [of(a)] })).toBeNull();
   expect(nodesOf({}), 'a picture, or a list').toBeNull();
+});
+
+it('a shared number is taken for the same in both eyes after a few pictures, and never again once it was another', () => {
+  const settled = new Settled(), far = {}, place = {}, unknown = {};
+  for (let i = 0; i < 2; i++) settled.compare(far, [100], [100]);
+  expect(settled.has(far), 'too early').toBe(false);
+  for (let i = 0; i < 9; i++) { settled.compare(far, [100 + i], [100 + i]); settled.compare(place, [0, i], [0, i || 1]); settled.compare(unknown, null, null); }
+  expect([far, place, unknown].map((x) => settled.has(x))).toEqual([true, false, false]);
+  settled.compare(far, [100], [50]);
+  for (let i = 0; i < 9; i++) settled.compare(far, [100], [100]);
+  expect(settled.has(far)).toBe(false);
 });

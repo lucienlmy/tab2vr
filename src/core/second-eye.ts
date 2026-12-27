@@ -45,12 +45,15 @@ interface Look { pipeline: unknown; groups: unknown[]; numbers: Uint8Array[]; ow
 interface Eyed { binding: Binding; uniforms: Uniform[] }
 /** What is known about a thing with one of its materials. */
 interface Known { version: number; before: unknown; after: unknown; same: number; other: number }
+/** A shared number, or a list of them that has no nodes, and what the first eye had in it. */
+interface Shared { of: object; read: () => ArrayLike<number> | null; was: ArrayLike<number> | null }
 type Item = { bundle: GPURenderBundle } | { args: Args; known: Known | null; looks: Look[] };
-interface Tape { target: object | null; mrt: object | null; items: Item[]; /** they bring the shared numbers up to date for the second eye */ leaders: Args[]; led: Set<object>; /** groups of such numbers, each to be set from them */ common: Binding[]; eyed: Eyed[]; /** what those numbers were for the first eye */ told: Map<object, number[]>; broken: boolean }
+interface Tape { target: object | null; mrt: object | null; items: Item[]; /** they bring the shared numbers up to date for the second eye */ leaders: Args[]; led: Set<object>; /** groups of such numbers, each to be set from them */ common: Binding[]; eyed: Eyed[]; /** things that would only bring numbers that have been the same for both eyes so far */ excused: Array<{ args: Args; shared: Shared[] }>; /** those that the leaders bring, to compare them */ tried: Shared[]; /** what those numbers were for the first eye */ told: Map<object, number[]>; broken: boolean }
 interface Now { tape: Tape; camera: PerspectiveCamera; eye: number; /** in a mirror */ there: boolean; context: object | null; open: boolean; lens: (() => void) | null; look: Look[] | null; /** something else was drawn on the way */ busy: boolean; /** passes of three.js's own within this one */ inner: number; /** numbers that hang on the eye, as the second one has them */ seen: Map<object, number[]> }
 
-const blank = (target: object | null, mrt: object | null): Tape => ({ target, mrt, items: [], leaders: [], led: new Set(), common: [], eyed: [], told: new Map(), broken: false });
+const blank = (target: object | null, mrt: object | null): Tape => ({ target, mrt, items: [], leaders: [], led: new Set(), common: [], eyed: [], excused: [], tried: [], told: new Map(), broken: false });
 const SURE = 2, GIVE_UP = 4; // looks that found the same for both eyes, or not
+const SETTLED = 3, SHORT = 1024; // times that a shared number was the same for both eyes; bytes
 const CUSTOM_BLENDING = 5, DYNAMIC_DRAW = 35048;
 
 const bytes = (v: ArrayBufferView): Uint8Array => new Uint8Array(v.buffer, v.byteOffset, v.byteLength);
@@ -83,6 +86,28 @@ function numbersOf(v: unknown): number[] | null {
   const o = v as { elements?: ArrayLike<number>; toArray?(): number[] } | null | undefined;
   return o?.elements ? Array.from(o.elements) : typeof o?.toArray === 'function' ? o.toArray() : null;
 }
+
+/** A list of shared numbers that three.js has no nodes for, if it is short. */
+const shortOf = ({ buffer, attribute }: Binding): Uint8Array | null => ArrayBuffer.isView(buffer) && !attribute && buffer.byteLength <= SHORT ? bytes(buffer).slice() : null;
+
+/**
+ * Which shared numbers are the same for both eyes, like how far shadows reach? Every material may have some of its own, and a thing would have
+ * to be gone through again for each only to find that out. Once a number has been another for the second eye it is never taken for one of these.
+ */
+export class Settled {
+  private readonly times = new WeakMap<object, number>();
+
+  has(of: object): boolean { return (this.times.get(of) ?? 0) >= SETTLED; }
+
+  compare(of: object, first: ArrayLike<number> | null, second: ArrayLike<number> | null): void {
+    this.times.set(of, sameNumbers(first, second) ? (this.times.get(of) ?? 0) + 1 : -Infinity);
+  }
+}
+const sameNumbers = (a: ArrayLike<number> | null, b: ArrayLike<number> | null): boolean => {
+  if (!a || !b || a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
+};
 
 /** Whose numbers differ between two copies of a buffer? Null: that can't be told. */
 export function differing(uniforms: readonly Uniform[], a: Uint8Array, b: Uint8Array): Set<Uniform> | null {
@@ -194,6 +219,10 @@ export class SecondEye {
   private readonly ofThing = new WeakSet<object>();
   private eyed = new WeakMap<object, Eyed[]>();
   private readonly shared = new WeakMap<object, readonly Binding[]>();
+  private readonly settled = new Settled();
+  /** How many things were excused in this picture, and which of them is gone through all the same: its numbers may have begun to hang on the eye. */
+  private excused = 0;
+  private again = 0;
   private readonly held = new Set<Object3D>();
   private readonly renderer: Renderer;
   private readonly backend: Backend;
@@ -215,6 +244,8 @@ export class SecondEye {
     this.eyes = eyes;
     this.turn = 0;
     if (i) return;
+    this.again = this.again + 1 < this.excused ? this.again + 1 : 0;
+    this.excused = 0;
     this.tapes = [];
     this.mirrors.clear();
     this.held.clear();
@@ -325,8 +356,11 @@ export class SecondEye {
   /** Everything is in the list by now, and nothing has been drawn for the second eye yet. */
   private play(now: Now): void {
     const { tape } = now, r = this.renderer;
+    // What else is drawn, like a mirror or the last step of a picture, may have left another number there.
+    for (const { args, shared } of tape.excused) if (shared.some(({ read, was }) => !sameNumbers(was, read()))) tape.leaders.push(args);
     this.muted = true;
     try { for (const args of tape.leaders) r.renderObject(...args); } finally { this.muted = false; }
+    for (const { of, read, was } of tape.tried) this.settled.compare(of, was, read());
     for (const b of tape.common) this.set(b, b.uniforms!);
     for (const { binding, uniforms } of tape.eyed) this.set(binding, uniforms);
     for (const item of tape.items) {
@@ -469,14 +503,17 @@ export class SecondEye {
         const { led, leaders } = tape, args = self.leader;
         if (!args || !now.open) return;
         let leads = false;
+        const shared: Shared[] = [], add = (of: object, read: Shared['read']): void => { shared.push({ of, read, was: read() }); };
         for (const b of self.sharedBy(drawn)) if (!led.has(b)) {
           led.add(b);
           const nodes = nodesOf(b);
-          if (nodes) tape.common.push(b); else leads = true;
-          for (const n of nodes ?? []) if (!led.has(n)) { led.add(n); leads = true; }
+          if (nodes) tape.common.push(b); else add(b, () => shortOf(b));
+          nodes?.forEach((n, i) => { if (!led.has(n)) { led.add(n); add(n, () => numbersOf(b.uniforms![i]!.getValue!())); } });
         }
         for (const e of eyed) for (const u of e.uniforms) if (!led.has(u.nodeUniform!.node!)) { led.add(u.nodeUniform!.node!); leads = true; }
         tape.eyed.push(...eyed);
+        if (!leads && shared.length) leads = !shared.every(({ of }) => self.settled.has(of)) || self.excused++ === self.again;
+        if (leads) tape.tried.push(...shared); else if (shared.length) tape.excused.push({ args, shared });
         if (leads && leaders.at(-1) !== args) leaders.push(args);
       },
       beginRender(context) {
