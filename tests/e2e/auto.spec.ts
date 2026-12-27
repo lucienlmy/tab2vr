@@ -760,6 +760,13 @@ test('a pause menu over most of the window hides the HUD behind it, filled or of
     await style(css);
     await expect.poll(texts, css).toEqual(seen);
   }
+  // The glass of many menus is their own `::before`. One that is not there yet, or takes a part of the window, hides nothing.
+  await page.evaluate(() => document.head.insertAdjacentHTML('beforeend', `<style>.glass::before,.corner::before,.clear::before{content:'';position:absolute;inset:0;z-index:-1;backdrop-filter:blur(9px)}.corner::before{right:70%}.clear::before{opacity:0}</style>`));
+  for (const [name, seen] of [['glass', ['Resume']], ['corner', ['Ammo', 'Resume']], ['clear', ['Ammo', 'Resume']], ['glass', ['Resume']], ['', ['Ammo', 'Resume']]] as const) {
+    await style('');
+    await page.evaluate((name) => { document.getElementById('over')!.className = name; }, name);
+    await expect.poll(texts, `::before ${name}`).toEqual(seen);
+  }
   // Two thin layers, as the menu of a frame around a game lays its own over the game's.
   await style('background:rgba(8,14,24,.5)');
   await expect.poll(texts, 'one thin layer').toEqual(['Ammo', 'Resume']);

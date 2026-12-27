@@ -39,6 +39,21 @@ describe('steps that count from the middle of the picture', () => {
       step('vec3 p = vec3((vUv * 2. - 1.) * size, -1.); vec2 q = p.xy / size * .5 + .5; gl_FragColor = texture2D(map, vUv) + texture2D(map, q);'),
     ]) expect(aboutMiddle(s)).toBe(s);
   });
+  it('a visor that hardly bends the picture: it and the frost on it are about where the eye looks, the picture is read where it is', () => {
+    const more = 'uniform sampler2D frost;', lens = (bend: string, glass = 'texture2D(frost, vUv * 3.).r') => step(`vec2 st = vUv - .5; float rr = dot(st, st); vec2 at = ${bend}; vec2 q = vUv * 2.; float f = ${glass} + texture2D(frost, q).g; gl_FragColor = texture2D(map, at) * (1. - rr * .7) + f;`, more);
+    const s = lens('.5 + st * (.984 + .04 * rr)'), out = aboutMiddle(s);
+    expect(out).toContain(`vec2 st = (vUv-${MIDDLE}) - .5;`);
+    expect(out).toContain(`vec2 at = (.5+${MIDDLE}) + st * (.984 + .04 * rr);`);
+    expect(out).toContain(`vec2 q = (vUv-${MIDDLE}) * 2.; float f = texture2D(frost, (vUv-${MIDDLE}) * 3.).r`);
+    expect(aboutMiddle(lens('st * (1.01 - dot(st, st) * .05) + vec2(.5)'))).toContain(`st * (1.01 - dot(st, st) * .05) + (vec2(.5)+${MIDDLE});`);
+    expect(out.replaceAll(`(vUv-${MIDDLE})`, 'vUv').replace(`(.5+${MIDDLE})`, '.5').replace(` uniform highp vec2 ${MIDDLE};`, '')).toBe(s);
+    for (const other of [
+      lens('.5 + st * (.8 + .4 * rr)'), // a strong one is measured, see `lens-check`
+      lens('.5 + st * (.984 + .04 * rr)', 'texture2D(map, vUv).r'), // the picture is read at both places
+      lens('.5 + st * (.984 + .04 * rr)', '(back * vec4(vUv, 0., 1.)).x'),
+      lens('.5 + st * (.984 + .04 * rr)').replace('void main', 'float edge() { return vUv.x; }\nvoid main'),
+    ]) expect(aboutMiddle(other)).toBe(other);
+  });
   it('functions that three.js adds and nothing calls do not count, those that are called do', () => {
     const more = 'vec3 ray(vec2 p) { return vec3((p*2.-1.)*size, -1.); }\nvec3 packNormalToRGB( const in vec3 normal ) {\n\treturn normalize( normal ) * 0.5 + 0.5;\n}';
     expect(aboutMiddle(step('gl_FragColor = texture2D(map, vUv) + dot(ray(vUv), sun);', more))).toContain(`(p*2.-2.0*${MIDDLE}-1.)*size`);
@@ -102,5 +117,23 @@ describe('steps that count from the middle of the picture', () => {
     expect(ownCorners(scene(`uniform vec2 at; ${whole}`))).toBe(false); // it may stand anywhere
     expect(ownCorners(scene('void main() { gl_Position = vec4(position, 1.); }'))).toBe(false);
     expect(ownCorners(scene(whole, 3, { isMesh: false }))).toBe(false);
+  });
+
+  it('a step that is drawn with the camera of the world counts from there too if its shader leaves that camera alone', () => {
+    const told: number[][] = [], own = (..._: unknown[]): void => {}, gl = { texStorage2D: own, shaderSource: own, attachShader: own, useProgram: own, getUniformLocation: () => 1, uniform2f: (_: unknown, x: number, y: number) => told.push([x, y]) };
+    watchMiddles(gl as unknown as RenderingContext);
+    const shader = {}, program = {};
+    gl.shaderSource(shader, step('vec2 r = vUv - 0.5; gl_FragColor = texture2D(map, vUv) * (1.0 - dot(r, r));'));
+    gl.attachShader(program, shader);
+    const lens = { elements: [0.5, 0, 0, 0, 0, 0.8, 0, 0, 0.25, -0.2] } as unknown as Matrix4;
+    const drawn = (vertexShader: string, isShaderMaterial = true): number[] | undefined => {
+      told.length = 0;
+      const scene = { traverseVisible: (f: (o: unknown) => void) => f({ isMesh: true, geometry: { drawRange: { count: Infinity }, attributes: {} }, material: { isShaderMaterial, vertexShader } }) } as unknown as Object3D;
+      aheadOf(gl, lens, [1000, 1100], { scene, camera: { isPerspectiveCamera: true } as never, target: null, toScreen: true }, () => gl.useProgram(program));
+      return told[0];
+    };
+    expect(drawn('void main() { gl_Position = vec4(position, 1.); }')).toEqual([-0.125, 0.1]);
+    expect(drawn('void main() { gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }')).toBeUndefined();
+    expect(drawn('', false)).toBeUndefined();
   });
 });

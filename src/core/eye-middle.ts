@@ -84,6 +84,44 @@ export function aboutAhead(source: string): string {
   return `${source.slice(0, first)} uniform highp vec2 ${MIDDLE};${source.slice(first, at)} + 2.0*${MIDDLE}${source.slice(at)}`;
 }
 
+/** The numbers of a lens that hardly bends the picture, as a visor does: `lens-check` can't tell it from the pixels, but the eyes see it half a degree apart. */
+const WEAK = { size: 0.04, bend: 0.1 };
+
+/**
+ * A step that bends the picture a little about its middle, and may have frost or drops on that glass. The page reads its picture at the bent place, so what
+ * it does with the place itself is on the glass: all of that counts from where the eye looks, and the bent place is one of the picture again.
+ */
+function aboutLens(source: string, code: string, main: Fn, varyings: string[]): string | null {
+  const body = code.slice(main.body, main.to), number = String.raw`(\d*\.?\d+)`, word = (n: string) => new RegExp(String.raw`(?<![\w.])${n}\b`, 'g'), has = (t: string, n: string) => word(n).test(t);
+  for (const v of varyings) {
+    const off = new RegExp(String.raw`\bvec2\s+(\w+)\s*=\s*${v}\s*-\s*${HALF}\s*;`).exec(body)?.[1];
+    if (!off || new RegExp(String.raw`(?<![\w.])(?:${v}|${off})(?:\.\w+)?\s*[-+*/]=`).test(body)) continue;
+    const square = String.raw`dot\s*\(\s*${off}\s*,\s*${off}\s*\)`, short = new RegExp(String.raw`\bfloat\s+(\w+)\s*=\s*${square}\s*;`).exec(body)?.[1], r2 = short ? `(?:${square}|${short}\\b)` : square;
+    const by = String.raw`${off}\s*\*\s*\(\s*${number}\s*[-+]\s*(?:${number}\s*\*\s*${r2}|${r2}\s*\*\s*${number})\s*\)`;
+    const found = [...body.matchAll(new RegExp(String.raw`\bvec2\s+(\w+)\s*=\s*(?:(${HALF})\s*\+\s*${by}|${by}\s*\+\s*(${HALF}))\s*;`, 'g'))], [lens] = found;
+    if (found.length !== 1 || !lens) continue;
+    const place = lens[1]!, size = +(lens[3] ?? lens[6])!, bend = +(lens[4] ?? lens[5] ?? lens[7] ?? lens[8])!;
+    if (!(Math.abs(size - 1) <= WEAK.size && bend <= WEAK.bend)) continue;
+    const glass = new Set([v, off]), pictures = new Set<string>(), onGlass = new Set<string>();
+    for (const line of body.split(/[;{}]/)) {
+      if (has(line, v) && /\bvec4\s*\(|\bmat[234]\b/.test(line)) return null; // a direction of the camera
+      for (const part of inside(`(${line})`, 0)?.parts ?? [line]) {
+        const set = /^\s*(?:(?:const\s+)?\w+\s+)?(\w+)\s*=(?!=)([^]*)$/.exec(part);
+        if (set && set[1] !== place && !has(set[2]!, place) && [...glass].some((g) => has(set[2]!, g))) glass.add(set[1]!);
+      }
+    }
+    for (const m of body.matchAll(/\btexture\w*\s*\(/g)) {
+      const [picture = '', at = ''] = inside(body, m.index + m[0].length - 1)?.parts ?? [];
+      if (has(at, place)) pictures.add(picture.trim()); else if ([...glass].some((g) => has(at, g))) onGlass.add(picture.trim());
+    }
+    if (!pictures.size || [...onGlass].some((p) => pictures.has(p))) return null;
+    const half = lens[2] ?? lens[9]!, at = main.body + lens.index + (lens[2] ? lens[0].indexOf(half, lens[0].indexOf('=')) : lens[0].lastIndexOf(half));
+    const puts = [...[...body.matchAll(word(v))].map((m) => ({ at: main.body + m.index, long: v.length, put: `(${v}-${MIDDLE})` })), { at, long: half.length, put: `(${half}+${MIDDLE})` }];
+    return puts.sort((a, b) => b.at - a.at).reduce((out, p) => out.slice(0, p.at) + p.put + out.slice(p.at + p.long), source);
+  }
+  return null;
+}
+
 /** The shader `source` of a step over the whole picture, counting from `MIDDLE`. The same `source`: it does not count from there, or uses that in a way that has to stay. */
 export function aboutMiddle(source: string): string {
   if (source.includes(MIDDLE) || !/\btexture/.test(source)) return source;
@@ -91,6 +129,8 @@ export function aboutMiddle(source: string): string {
   const declared = [...code.matchAll(/\b(?:varying|in)\s+(?:(?:highp|mediump|lowp)\s+)?vec2\s+(\w+)\s*;/g)], varyings = declared.map((m) => m[1]!);
   const fns = functions(code), main = fns.find((f) => f.name === 'main');
   if (!main) return source;
+  const lens = declared[0] && aboutLens(source, code, main, varyings), first = lens && firstLine(code);
+  if (lens && typeof first === 'number' && first < main.from && always(code, main.body) && !fns.some((f) => f !== main && varyings.some((v) => !f.params.includes(v) && new RegExp(`(?<![\\w.])${v}\\b`).test(code.slice(f.body, f.to))))) return `${lens.slice(0, first)} uniform highp vec2 ${MIDDLE};${lens.slice(first)}`;
   // The names of the pixel's place in each function.
   const names = new Map(fns.map((f) => [f, new Set(varyings.filter((v) => !f.params.includes(v)))]));
   let declare = declared[0] && declared[0].index + declared[0][0].length;
@@ -258,14 +298,23 @@ function knowsReach(scene: Object3D, e: ArrayLike<number>): boolean {
   return some;
 }
 
+/** The camera has no say in where its corners are: some pages draw their steps with the camera of the world, only because they have to name one. */
+function needsNoCamera(scene: Object3D): boolean {
+  let none = true;
+  scene.traverseVisible((o) => {
+    for (const m of [(o as Partial<Mesh>).material ?? []].flat() as Array<{ isShaderMaterial?: boolean; vertexShader?: string }>) none &&= !!m.isShaderMaterial && !/\b(?:projectionMatrix|modelViewMatrix|viewMatrix|modelMatrix|project_vertex)\b/.test(m.vertexShader ?? '');
+  });
+  return none;
+}
+
 /** `draw` is a step of the page for an eye with this lens. `size`: of the page's picture. */
 export function aheadOf(gl: object, lens: Matrix4, size: readonly [number, number], step: { scene: Object3D; camera: FlatCamera; target: WebGLRenderTarget | null; toScreen: boolean }, draw: () => void): void {
   const m = watched.get(gl), { scene, camera, target, toScreen } = step, e = lens.elements;
   const whole = toScreen || (!!target && ofPicture(target, size));
   if (!m || (!whole && !m.wears) || (!e[8] && !e[9])) return draw();
-  // What is worn may be drawn with the camera of the world: its corners do not ask that. A step over the whole picture never is. What is worn sits
+  // What is worn may be drawn with the camera of the world: its corners do not ask that. A step over the whole picture is so only where its shader leaves that camera alone. What is worn sits
   // where it does in a picture of any size, too: for a moment the page may draw at the size of its canvas.
-  const steps = whole && !(camera as { isPerspectiveCamera?: boolean }).isPerspectiveCamera && (onlyCovers(scene, camera) || ownCorners(scene));
+  const steps = whole && (!(camera as { isPerspectiveCamera?: boolean }).isPerspectiveCamera || needsNoCamera(scene)) && (onlyCovers(scene, camera) || ownCorners(scene));
   if (!steps && !(m.wears && knowsReach(scene, e))) return draw();
   m.during(-e[8]! / 2, -e[9]! / 2, steps, draw);
 }
