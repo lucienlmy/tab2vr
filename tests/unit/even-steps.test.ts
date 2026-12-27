@@ -1,6 +1,7 @@
 import { Object3D, PerspectiveCamera, Scene } from 'three';
 import { describe, expect, it } from 'vitest';
 import { EvenSteps, findSteps } from '../../src/core/even-steps';
+import type { Moved } from '../../src/core/skipped-frame';
 
 const HZ = 1000 / 72, SPEED = 0.03; // 30 m/s
 
@@ -57,6 +58,23 @@ describe('a page that moves its world in steps', () => {
     expect(f.slice(i, i + 4).some((x) => !x.moved)).toBe(true);
     expect(f.slice(i + 8).every((x) => x.moved)).toBe(true);
     for (const x of f) expect(x.cam - x.car).toBeCloseTo(4, 6);
+  });
+  it('a plane that is held further on in a frame the page left out goes with the camera afterwards', () => {
+    // Steps of 120 a second, two or three in each picture; the page gets a frame each sixtieth of a second. The plane is in a scene of its own.
+    const scene = new Scene(), plane = new Object3D(), camera = new PerspectiveCamera(), s = new EvenSteps(), STEP = 1000 / 60 + 0.02, apart: number[] = [];
+    scene.add(plane);
+    let due = 0, at = 0, back = 0;
+    for (let n = 0; n < 600; n++) {
+      const t = n * HZ, told = t >= due ? due : null;
+      if (told !== null) { due += STEP; at += (n > 200 && n % 40 < 2 ? 3 : 2) * SPEED * (1000 / 120); }
+      s.tell(STEP, told ?? due - STEP);
+      plane.position.z = at; camera.position.z = at + 4; scene.updateMatrixWorld(); camera.updateMatrixWorld();
+      const own = s.see(camera, t), held = !own && told === null, was = [...plane.matrixWorld.elements] as Moved['own'];
+      if (held) plane.matrixWorld.elements[14]! += (back = 0.4); // as the rest of the core does, and the camera with it
+      const moved = s.things(scene, camera, held ? [{ o: plane, own: was, to: was }] : []).find((x) => x.o === plane);
+      if (n > 100) apart.push((own ? own.to[14]! : at + 4 + (held ? back : 0)) - (moved ? moved.to[14]! : plane.matrixWorld.elements[14]!));
+    }
+    for (const x of apart) expect(x).toBeCloseTo(4, 6);
   });
   it('does not fly on after a cut or in a pause', () => {
     const cut = 300 * HZ, f = drive(100, 420, (t) => (t > cut + 700 ? (cut + 700) * SPEED : t * SPEED) + (t > cut ? 500 : 0));

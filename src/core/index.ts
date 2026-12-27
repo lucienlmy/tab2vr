@@ -372,6 +372,7 @@ export class Tab2VR {
   private lastTold = 0;
   private toldTime: number | null = 0; // what the page is told instead, if it keeps to a limit of its own; null: it gets no frame
   private evenBack: (() => void) | null = null; // the world is moved on in this frame of the headset
+  private wentOn: readonly Moved[] = []; // what is, because the page has left the frame out
   private evenDone = new Set<Scene>();
   private frameTime = 0; // what the page gets as the time of this frame
   private idleFrames = 0;
@@ -858,7 +859,7 @@ export class Tab2VR {
     if (!this.evenSteps.active) return;
     updateWorld(scene);
     if (!camera.parent) camera.updateMatrixWorld();
-    const moved = this.evenSteps.things(scene, camera);
+    const moved = this.evenSteps.things(scene, camera, this.wentOn);
     if (moved.length) {
       const undo = holdMoved([scene], moved), before = this.evenBack;
       this.evenBack = () => { undo(); before?.(); };
@@ -1574,6 +1575,7 @@ export class Tab2VR {
     const scenes = this.worlds(scene, camera), moved = this.skippedFrame.ahead(scenes, camera, this.frameTime), at = moved?.at(-1);
     if (!moved || at?.o !== camera) return null; // without the camera all the rest would jerk against it
     this.evenBack = holdMoved(scenes, moved.slice(0, -1));
+    this.wentOn = moved;
     this.stats.movedOn++;
     return at;
   }
@@ -2287,6 +2289,7 @@ export class Tab2VR {
       this.inXrFrame = false;
       this.evenBack?.();
       this.evenBack = null;
+      this.wentOn = [];
       old?.end();
       this.headCamera?.endFrame();
       this.parts.endFrame();

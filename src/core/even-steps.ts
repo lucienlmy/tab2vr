@@ -145,13 +145,15 @@ export class EvenSteps {
     return own;
   }
 
-  /** The things that go in steps, moved on like the camera. What hangs on that goes with it. Their matrices are those of this frame. */
-  things(scene: Scene, camera: PerspectiveCamera): Moved[] {
+  /** The things that go in steps, moved on like the camera. What hangs on that goes with it. Their matrices are those of this frame.
+   *  `held`: these are held where they would be by now, for the page has drawn nothing new: `own` is where the page has them. */
+  things(scene: Scene, camera: PerspectiveCamera, held: readonly Moved[] = []): Moved[] {
     const { plan, noted } = this, moved: Moved[] = [];
     if (!noted) return moved;
+    const own = new Map(held.map((x) => [x.o, x.own]));
     const visit = (o: Object3D) => {
       if (!o.visible || o === camera) return;
-      this.note(o, noted.steps, noted.gone);
+      this.note(o, noted.steps, noted.gone, own.get(o));
       const to = plan && this.onward(o);
       if (to) moved.push(to);
       for (const c of o.children) visit(c);
@@ -204,8 +206,8 @@ export class EvenSteps {
   }
 
   /** What moves with the clock and not in steps is even already: of each thing it is noted which of the two fits better. */
-  private note(o: Object3D, steps: number, gone: number): void {
-    const s = this.seen.get(o), m = o.matrixWorld.elements;
+  private note(o: Object3D, steps: number, gone: number, m: ArrayLike<number> = o.matrixWorld.elements): void {
+    const s = this.seen.get(o);
     if (!s) { this.seen.set(o, { at: Float64Array.from(m), before: Float64Array.from(m), frame: this.frame, gap: 0, far: 0, pace: 0, even: 0, steps: 0 }); return; }
     if (s.frame !== this.frame - 1) { s.at.set(m); s.gap = 0; s.frame = this.frame; return; }
     s.frame = this.frame;
