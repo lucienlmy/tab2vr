@@ -703,8 +703,9 @@ test('from a world behind a window to the next level, made in the middle of VR a
     await next(color, x);
     await expect.poll(async () => { const e = await eyes(page, name); return Math.min(e.left.count, e.right.count); }, { message: `the ${name} level is there`, timeout: 15_000 }).toBeGreaterThan(100);
     await info.attach(name, { body: await page.screenshot(), contentType: 'image/png' });
+    // The first pictures of it may still be those in the window.
+    await expect.poll(async () => { const e = await eyes(page, name); return e.left.x - e.right.x; }, 'each eye sees it from its own place').toBeGreaterThan(0.008);
     const at = await eyes(page, name);
-    expect(at.left.x - at.right.x, 'each eye sees it from its own place').toBeGreaterThan(0.008);
     await page.evaluate(() => { window.__xrDevice.position.set(0.3, 1.6, 0); });
     await expect.poll(async () => (await eyes(page, name)).left.x, 'the head moves in it').toBeLessThan(at.left.x - 0.03);
     await page.evaluate(() => { window.__xrDevice.position.set(0, 1.6, 0); });
