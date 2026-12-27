@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { enterVr, eyes, frames, xrFrames } from './helpers';
+import { enterVr, eyes, frames, looksAround, slowStart, xrFrames } from './helpers';
 
 for (const three of ['three', 'three-r150', 'three-r128']) {
   for (const mode of ['raf', 'animloop', 'composer', 'normals', 'r3f']) {
@@ -93,6 +93,19 @@ test('where the head was before the headset showed the page does not count', asy
   await expect.poll(async () => (await eyes(page, 'red')).left.count).toBeGreaterThan(100);
   expect((await eyes(page, 'yellow')).left.count).toBe(0);
 });
+
+for (const [three, ms] of [['three', 300], ['three-r150', 300], ['three', 100]] as const) {
+  test(`${three}, ${ms} ms a frame: a player who looks around while the world loads keeps what is straight ahead`, async ({ page }) => {
+    await page.addInitScript({ path: 'dist/test/emulator.js' });
+    await page.addInitScript({ path: 'dist/tab2vr.user.js' });
+    await slowStart(page, ms);
+    await page.goto(`/?three=${three}`);
+    await enterVr(page);
+    const { moved, settled } = await looksAround(page);
+    expect(moved, 'the world jumps').toBeLessThan(0.02);
+    expect(settled).toBe(true);
+  });
+}
 
 test('asks for a WebGL context the headset can use', async ({ page }) => {
   await page.addInitScript(() => {

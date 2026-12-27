@@ -2498,6 +2498,7 @@ export class Tab2VR {
         vr.rig.recenter(pose.transform);
         this.ui.snap();
         this.recenterPending = false;
+        this.firstPose?.asked(true);
       }
       try { this.pollLaser(vr.space, frame); } catch (e) { this.log.error('controller pointer', e); }
       const camera = this.controls && this.direct?.camera;
@@ -2620,7 +2621,7 @@ export class Tab2VR {
     return size.meter;
   }
 
-  /** What is straight ahead is asked again once the headset's word can be trusted, and whenever the headset moves its own zero. */
+  /** What is straight ahead is asked again when the headset's first word turns out to be wrong, and whenever the headset moves its own zero. */
   private watchZero(space: XRReferenceSpace, pose: XRViewerPose | null | undefined): void {
     if (space !== this.space) {
       this.space = space;
@@ -2630,9 +2631,13 @@ export class Tab2VR {
         this.log.info('the headset has moved its zero point: recentering');
       });
     }
-    if (!this.firstPose?.step(this.win.performance.now(), this.session?.visibilityState ?? '', pose)) return;
-    this.firstPose = null;
-    this.recenterPending = true;
+    const { firstPose } = this;
+    if (!firstPose) return;
+    if (firstPose.step(this.win.performance.now(), this.session?.visibilityState ?? '', pose)) {
+      if (!this.recenterPending) this.log.info('the head was not where the headset said at first: recentering');
+      this.recenterPending = true;
+    }
+    if (firstPose.settled) this.firstPose = null;
   }
 
   private noteEyes(views: readonly XRView[] = []): void {
@@ -2704,6 +2709,7 @@ export class Tab2VR {
     this.rig!.recenter();
     this.ui.snap();
     this.recenterPending = false;
+    this.firstPose?.asked(false); // the eye is where the last draw has left it
   }
 
   private filmFor(v: View, scene: Scene): Film | null {

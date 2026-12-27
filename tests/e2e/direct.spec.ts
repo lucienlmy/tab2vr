@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { aimAt, button, enterVr, eyes, frames, pull, screenWith72, xrFrames, tapY } from './helpers';
+import { aimAt, button, enterVr, eyes, frames, looksAround, pull, screenWith72, slowStart, xrFrames, tapY } from './helpers';
 
 // Pages that draw with WebGPU themselves. On the processor: works on any machine, slowly.
 test.use({ launchOptions: { args: ['--enable-unsafe-webgpu', '--enable-features=Vulkan', '--use-webgpu-adapter=swiftshader', '--use-vulkan=swiftshader', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] } });
@@ -33,6 +33,13 @@ test('own WebGPU behind the functions of three.js: the page still goes into VR w
   await enterVr(page);
   await expect.poll(async () => { const e = await eyes(page, 'red'); return Math.min(e.left.count, e.right.count); }).toBeGreaterThan(100);
   expect((await report(page)).direct).not.toBeNull();
+});
+
+test('own WebGPU: a player who looks around while the world loads keeps what is straight ahead', async ({ page }) => {
+  await slowStart(page, 300);
+  await open(page);
+  await enterVr(page);
+  expect((await looksAround(page)).moved, 'the world jumps').toBeLessThan(0.02);
 });
 
 for (const query of ['', 'zup', 'still', 'origin', 'limit=5']) {

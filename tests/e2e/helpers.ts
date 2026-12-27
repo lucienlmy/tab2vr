@@ -27,6 +27,28 @@ export async function zeroSettled(page: Page): Promise<void> {
   await expect.poll(() => page.evaluate(() => (window.__tab2vr as unknown as { recenterPending: boolean }).recenterPending), { timeout: 20_000 }).toBe(false);
 }
 
+/** Before the page opens: a big world is still loading, every frame in VR takes `ms`. Until `looksAround` lets it run. */
+export const slowStart = (page: Page, ms: number) => page.addInitScript((slow) => {
+  const state = Object.assign(window, { __slowStart: { on: true } }).__slowStart, { getViewerPose } = XRFrame.prototype;
+  let seen: XRFrame | null = null;
+  XRFrame.prototype.getViewerPose = function (space) {
+    if (state.on && seen !== this) for (const end = performance.now() + slow; performance.now() < end;);
+    seen = this;
+    return getViewerPose.call(this, space);
+  };
+}, ms);
+
+/** The player looks 34° to the side meanwhile, then the world runs smoothly: by how much what is straight ahead has moved, radians, and whether it can move no more. */
+export const looksAround = (page: Page): Promise<{ moved: number; settled: boolean }> => page.evaluate(async () => {
+  const t = window.__tab2vr as unknown as { rig: { centerYaw: number } | null; directVr: { rig: { yaw: number } } | null; frameStats: { frames: number }; firstPose: object | null };
+  const front = () => t.directVr ? t.directVr.rig.yaw : t.rig!.centerYaw, from = front();
+  const pass = async (n: number) => { for (const end = t.frameStats.frames + n; t.frameStats.frames < end;) await new Promise((r) => setTimeout(r, 5)); };
+  for (let i = 1; i <= 6; i++) { const a = i * 0.05; window.__xrDevice.quaternion.set(0, Math.sin(a), 0, Math.cos(a)); await pass(1); }
+  (window as unknown as { __slowStart: { on: boolean } }).__slowStart.on = false;
+  await pass(60);
+  return { moved: Math.abs(front() - from), settled: !t.firstPose };
+});
+
 export interface Blob { count: number; x: number; y: number }
 
 /** The pictures of the controllers have letters and icons in all colours. They are tested in buttons.spec.ts, everywhere else they are in the way. */
