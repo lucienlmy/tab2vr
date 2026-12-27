@@ -482,6 +482,54 @@ export class RollWatch {
   }
 }
 
+const CARRIED = 1500; // ms with nobody asking for anything
+const BEND = 300; // ms: over which it is measured where it goes
+
+/** What goes on and on by itself, a skier, a raft, has never stood, and its view may turn long after it: there the way itself tells. It bends
+ *  for as long as the stick is to the side, and more than the slope or the road has bent it before. Who runs in lanes is beside his old way after a
+ *  moment and goes as straight as before: his keys are no wheel, and one press more is one lane more. */
+export class CarriedWatch {
+  turns = false;
+  private carried = 0;
+  private still = 0;
+  private bends = 0;
+  private side = 0;
+  /** what it bends without the stick, in the time of one measure */
+  private drift = 0;
+  private from: { pos: Vec; at: number } | null = null;
+  private last: { pos: Vec; at: number } | null = null;
+  private course: number | null = null;
+  private readonly past: number[] = [];
+
+  poll(side: number, asks: boolean, pos: Vec, yaw: number, now: number): void {
+    const { last } = this, way = Math.abs(side) >= PRESS ? Math.sign(side) : 0;
+    this.last = { pos, at: now };
+    const gone = last ? Math.hypot(pos[0] - last.pos[0], pos[2] - last.pos[2]) : 0, ms = last ? now - last.at : 0;
+    if (!last || ms > 500) return this.lose();
+    this.still = gone <= 0.0005 * ms ? this.still + ms : 0;
+    if (this.still > REST) this.lose();
+    if (this.still > 1000) this.turns = false; // it may be somebody on foot by now
+    if (this.turns) return;
+    if (way !== this.side) { this.side = way; this.bends = 0; this.from = null; this.drift = this.past.length > 1 ? wrap(this.past.at(-1)! - this.past[0]!) / (this.past.length - 1) : 0; }
+    if (!this.from) { this.from = { pos, at: now }; return; }
+    const long = now - this.from.at;
+    if (long < BEND) return;
+    const dx = pos[0] - this.from.pos[0], dz = pos[2] - this.from.pos[2], before = this.course;
+    this.from = { pos, at: now };
+    if (Math.hypot(dx, dz) < 0.0005 * long) return;
+    const course = this.course = Math.atan2(-dx, -dz);
+    if (!asks) this.carried = Math.abs(wrap(course - yaw)) < 0.5 ? this.carried + long : 0; // a camera that circles around the first picture goes to its side
+    if (!way) { this.past.push(course); if (this.past.length > 3) this.past.shift(); return; }
+    this.past.length = 0;
+    if (before === null || this.carried < CARRIED) return;
+    const bent = (-wrap(course - before) - Math.max(0, -this.drift * way) * way) * way;
+    this.bends = bent > 0.03 && bent < 1 ? this.bends + 1 : 0;
+    this.turns = this.bends > 1;
+  }
+
+  private lose(): void { this.carried = this.bends = this.drift = 0; this.from = null; this.course = null; this.past.length = 0; }
+}
+
 /** From a stand and with the stick only to the side it goes straight to that side, and the view does not turn; then the same the other way.
  *  A car needs gas for that, and even then it goes ahead: whoever does this is on foot, also where the page's texts never say so. */
 export class SidleWatch {
@@ -636,6 +684,7 @@ export class ControlChoice {
   private readonly wheels = new WheelWatch();
   private readonly side = new SidleWatch();
   private readonly roll = new RollWatch();
+  private readonly carry = new CarriedWatch();
   private readonly flight = new FlightWatch();
   private readonly nose = new NoseWatch();
   private readonly noWalk = new DeafWatch(1500);
@@ -738,7 +787,7 @@ export class ControlChoice {
   /** The left stick turns wheels. */
   get wheel(): boolean { return !this.flies && (this.wheels.wheel || this.toldWheel) && (this.channel === 'keys' || (this.channel === 'mouse' && this.person === 'third')); }
   /** Which ways of the left stick may be pressed for a part of the time: half of its way is half of a turn. */
-  get smooth(): Smooth { return this.flies && this.keysFly ? 'both' : this.wheel || (this.roll.rolls && this.channel === 'keys' && !this.side.sidles) ? 'sides' : 'none'; }
+  get smooth(): Smooth { return this.flies && this.keysFly ? 'both' : this.wheel || ((this.roll.rolls || this.carry.turns) && this.channel === 'keys' && !this.side.sidles) ? 'sides' : 'none'; }
   get keys(): KeyMap { return layoutOf(this.channel, { menu: this.menu, arrows: this.arrows, wheel: this.wheel, flies: this.flies, clicks: this.cares && !this.menu && !this.locked && !this.deafMouse && this.tries < TRIES, cursor: this.channel === 'keys' && this.cursor.steers, points: this.points && !this.cued, words: this.known, ...(this.settled && { late: this.words }), strolls: this.strolls, sidles: this.side.sidles }); }
 
   /** Does this key use what stands before the player, a door or a car? */
@@ -851,6 +900,7 @@ export class ControlChoice {
     if (this.channel !== 'gamepad' && !f.menu && !this.flies && !this.points) this.wheels.poll(drives ? f.side : 0, f.pos, f.yaw, f.now);
     if (this.channel === 'keys' && !f.menu && !this.flies && !this.points) this.side.poll(f.side, !f.fires && !f.drives && Math.abs(f.ahead) < 0.3, f.pos, f.dir, f.now);
     if (this.channel === 'keys' && !f.menu && !this.flies && !this.points) this.roll.poll(f.ahead > 0.6 || f.drives, f.walks || f.drives || f.fires, f.pos, f.now);
+    if (this.channel === 'keys' && !f.menu && !this.flies && !this.points) this.carry.poll(f.side, f.walks || f.drives || f.fires, f.pos, f.yaw, f.now);
     const plays = !f.menu && (this.channel === 'keys' || (this.channel === 'mouse' && f.locked));
     if (this.noWalk.poll(plays && !this.flies && f.forward, f.pos, dt)) this.arrows = !this.arrows;
     const changed = news || before !== state();

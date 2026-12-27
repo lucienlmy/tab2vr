@@ -227,6 +227,21 @@ describe('what a page is played with', () => {
     expect(car.wheel, 'the buttons stay where they are').toBe(false);
     expect(car.gets(walks), 'out of the car').toBe('none');
   });
+  it('what goes by itself and never stands is steered by halves once its way bends with the stick, long before the view turns; lanes and feet are not', () => {
+    // `bend`: turn of the way per frame, `slide`: to the side per frame, i: frames since the push
+    const goes = (bend: (i: number, side: number) => number, slide: (i: number, side: number) => number = () => 0, own = 0.25) => {
+      const { c, run } = game();
+      let x = 0, z = 0, course = 0;
+      const step = (side: number) => (i: number) => { course -= bend(i, side); const s = slide(i, side); return { pos: [(x += -Math.sin(course) * own + s), 1.6, (z -= Math.cos(course) * own)] as Vec, yaw: 0, dir: ahead(0) }; };
+      run(300, {}, step(0));
+      run(110, { side: 0.5, walks: true }, step(0.5)); // a second and a half
+      return c;
+    };
+    const skier = goes((i, side) => (side && i > 25 ? 0.003 : 0)), lanes = goes(() => 0, (i, side) => (side ? 0.15 * Math.sin(Math.min(1, i / 40) * Math.PI) : 0));
+    const slides = goes(() => 0, (_, side) => side * 0.2), road = goes(() => 0.002), feet = goes((i, side) => (side ? 0.003 : 0), (_, side) => side * 0.1, 0);
+    expect({ skier: skier.smooth, lanes: lanes.smooth, slides: slides.smooth, road: road.smooth, feet: feet.smooth }).toEqual({ skier: 'sides', lanes: 'none', slides: 'none', road: 'none', feet: 'none' });
+    expect(skier.wheel, 'the buttons stay where they are').toBe(false);
+  });
   it('a click in a menu, the gas in play', () => {
     expect(layoutOf('keys', { menu: true })['right-trigger']).toBe('Button0');
     expect(layoutOf('keys', { arrows: true })['right-trigger']).toBe('Button0+ArrowUp');
