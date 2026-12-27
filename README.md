@@ -6,7 +6,7 @@
 
 ## Supported sites
 
-95 games and sites, by genre. Click a genre to open its list.
+96 games and sites, by genre. Click a genre to open its list.
 
 <details>
 <summary><b>Racing and rally (22)</b></summary>
@@ -121,7 +121,7 @@
 </details>
 
 <details>
-<summary><b>Calm flying (8)</b></summary>
+<summary><b>Calm flying (9)</b></summary>
 
 - [Glider](https://glider.game/): a calm flight on a paper plane over low-poly valleys, canyons and islands. Fly freely, through gates against the clock, or for points close to the ground. Hold the right trigger and let go to launch, then hold it to boost. Left stick: steer, B: pause and back, A: fly, fly again and resume, X in the pause: finish the flight, grips in the main menu: choose a world. Keep the game's loop-the-loop setting off: in VR the view would jump at the top of a loop<br><br><a href="https://glider.game/"><img src="pictures/glider.jpg" width="600" alt="Glider"></a>
 - [Tailfin](https://github.com/felixpy/tailfin): fly over the real Earth, from the Alps to Manhattan, in a small plane, an airliner or on a dragon. It runs on your own PC, see [how to start it](#tailfin). Left stick: climb, dive and turn, right stick: look around, triggers: faster and slower, A: autopilot, B: the game's menu (places, planes, weather), Y: next view, the first one is the cockpit, X: view from outside, left grip: time of day, right grip: what the aircraft can do (drop cargo, launch the shuttle, breathe fire). It draws with WebGPU and needs [a browser flag](#sites-that-draw-with-webgpu).<br><br><a href="https://github.com/felixpy/tailfin"><img src="pictures/tailfin.jpg" width="600" alt="Tailfin"></a>
@@ -131,6 +131,7 @@
 - [Freedom Fly](https://freedom-fly.online/) \*: fly a small plane over endless green mountains, with no goals. Choose **Take off**. Left stick: climb, dive and turn, right trigger: more throttle, left trigger: less, Y: pause. It draws with WebGPU and needs [a browser flag](#sites-that-draw-with-webgpu)<br><br><a href="https://freedom-fly.online/"><img src="pictures/freedom-fly.jpg" width="600" alt="Freedom Fly"></a>
 - [Flyby](https://flyby.rafalofficialyt.chatgpt.site/) \*: fly a red sport plane through a chain of gates over a bay with a bridge, green hills and air balloons. Choose **START FLIGHT** on the PC, then press **Enter VR**. Left stick: steer, right stick: look, right trigger: more throttle, left trigger: less, grips: rudder, B: back to the checkpoint, X: autopilot, Y: pause, and Y again to go on<br><br><a href="https://flyby.rafalofficialyt.chatgpt.site/"><img src="pictures/flyby.jpg" width="600" alt="Flyby"></a>
 - [Paper Drift](https://playgama.ai/play/oosuzuhfynho3n) \*: fly a paper plane low over the water of a toy city at sunset, under bridges and through golden rings. The game is in a frame, so press **VR on this site and in the frame**, see [Games inside a frame](#games-inside-a-frame). Left stick: fly, either trigger: boost, Y: pause, and in the menus point and pull the trigger<br><br><a href="https://playgama.ai/play/oosuzuhfynho3n"><img src="pictures/paper-drift.jpg" width="600" alt="Paper Drift"></a>
+- [Windgate](https://elevencreative-windgate.pages.dev/) \*: ride a giant dragonfly between drifting islands and wake twelve sleeping gates across six lands, each with its own sky. Wait until the page says **Click anywhere to start**, click once on the PC, then press **Enter VR** and choose **Explore** with the ray. Left stick: steer, right trigger: boost, hold A: hover and land, B: map, X: film camera, Y: pause<br><br><a href="https://elevencreative-windgate.pages.dev/"><img src="pictures/windgate.jpg" width="600" alt="Windgate"></a>
 
 </details>
 
