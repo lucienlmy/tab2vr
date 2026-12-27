@@ -1,6 +1,7 @@
 // WebGPU pages that finish their picture themselves (outlines, glow, colours): the page's whole pipeline runs for each eye.
 // The page's own camera stands in for the eye, so every shader stays as the page made it. For three.js's pair of eyes
 // the shaders are built anew, and some of the page's do not survive that.
+import { EarlyQuads, type Early } from './early-quads';
 import { EyeHistory } from './eye-history';
 import { OwnPlace, type Drawing } from './own-place';
 import { BlurWidth, type Drawing as Blurred } from './blur-width';
@@ -20,7 +21,7 @@ import type { GpuRenderer } from './webgpu';
 interface NodeFrame { frameId: number }
 /** Base class of three.js's nodes. three.js asks every node that has work before a draw when to do it, and names the frame. */
 interface NodeClass { getUpdateBeforeType(frame?: NodeFrame): unknown }
-interface SizedRenderer {
+export interface SizedRenderer {
   getDrawingBufferSize(size: Vector2): Vector2;
   getSize(size: Vector2): Vector2;
   getPixelRatio(): number;
@@ -115,7 +116,7 @@ const MAX_REPEATS = 5;
 export class EyePipeline {
   private frame: NodeFrame | null = null;
   private readonly watched = new WeakSet<object>();
-  private last: { quad: Object3D; camera: QuadCamera } | null = null;
+  private last: { quad: Object3D; camera: QuadCamera; early: readonly Early[] } | null = null;
   /** An eye is being drawn. */
   private drawing = false;
   /** frames in a row that the page has not drawn */
@@ -128,6 +129,8 @@ export class EyePipeline {
   readonly blurs: BlurWidth;
   private readonly blursBack: () => void;
   private readonly second: SecondEye;
+  /** What the page draws before its pipeline. */
+  readonly early: EarlyQuads;
   private readonly wet: WetStreet;
   /** three.js wipes the picture before anything that is not in a scene. */
   private readonly stage: Scene;
@@ -148,7 +151,8 @@ export class EyePipeline {
     this.held = new HeldPicture(gpu.backend as unknown as Backend);
     this.blurs = new BlurWidth(renderer.domElement.height);
     this.blursBack = this.blurs.listen(gpu.backend as unknown as Blurred);
-    this.second = new SecondEye(gpu, (drawn) => this.history.remembers(drawn));
+    this.second = new SecondEye(gpu, (drawn) => this.history.memories(drawn), (picture) => { this.history.bring(picture); });
+    this.early = new EarlyQuads(renderer);
     this.wet = new WetStreet(gpu);
   }
 
@@ -165,7 +169,7 @@ export class EyePipeline {
   }
 
   draw(quad: Object3D, quadCamera: QuadCamera, camera: PerspectiveCamera, eyes: readonly Eye[], target: WebGLRenderTarget): void {
-    this.last = { quad, camera: quadCamera };
+    this.last = { quad, camera: quadCamera, early: this.early.take() };
     if (this.skipped >= MAX_REPEATS || this.heldBy) this.resting.forget();
     if (this.held.ready) this.release();
     this.skipped = 0;
@@ -208,7 +212,7 @@ export class EyePipeline {
   private drawQuad(quad: Object3D, quadCamera: QuadCamera, camera: PerspectiveCamera, eyes: readonly Eye[], target: WebGLRenderTarget): void {
     const r = this.renderer, { autoClear } = r;
     const background = this.background();
-    const home = camera.matrixWorld.elements.slice();
+    const home = camera.matrixWorld.elements.slice(), early = this.last?.early ?? [];
     const [width, height] = this.size(target), other = width !== target.width || height !== target.height;
     if (eyes[0]) this.blurs.look(height, eyes[0].projectionMatrix, this.lens(camera));
     this.toEyes(eyes, target, (eye, i) => {
@@ -227,6 +231,9 @@ export class EyePipeline {
         this.canvas.watch(quad, () => { this.homes.during(camera, home, () => { this.render.call(r, this.stage, quadCamera); }); });
       };
       try {
+        if (eyes[0] && early.length) this.blurs.look(early[0]!.height, eyes[0].projectionMatrix, this.lens(camera));
+        for (const step of early) this.homes.during(camera, home, () => { this.early.draw(step); });
+        if (eyes[0] && early.length) this.blurs.look(height, eyes[0].projectionMatrix, this.lens(camera));
         if (other && this.canvas.wanted(quad)) this.canvas.draw(target, i, width, height, paint); else paint();
       } finally { r.autoClear = autoClear; still?.(); shadows.back(); copiesBack(); back(); this.history.end(); this.second.end(); this.wet.end(); }
     });
@@ -241,6 +248,7 @@ export class EyePipeline {
 
   /** Before its pipeline runs, the page draws something into a buffer of its own: what a wet street shows is another picture for each eye. */
   beside(scene: Object3D, camera: QuadCamera, page: PerspectiveCamera, target: WebGLRenderTarget, eyes: () => readonly PerspectiveCamera[], draw: () => void): void {
+    if (this.drawing) return draw(); // it has waited for this eye, whose pictures are in place
     this.wet.beside(scene === this.world(), camera as PerspectiveCamera, page, target, eyes, draw);
   }
 
@@ -301,6 +309,7 @@ export class EyePipeline {
    * Drawing that would compile them all at once, so there is only darkness (and the menu screen) until the page draws again.
    */
   repeat(camera: PerspectiveCamera, eyes: readonly Eye[], target: WebGLRenderTarget): boolean {
+    this.early.take();
     if (!this.last && this.held.draw(target, eyes)) return true;
     if (!this.last) { this.toEyes(eyes, target, () => this.clear(null)); return true; }
     const { quad, camera: quadCamera } = this.last, world = this.world();

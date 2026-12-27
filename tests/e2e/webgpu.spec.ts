@@ -445,6 +445,44 @@ test('a pipeline for each eye: the world is gone through once, and the second ey
   expect(errors).toEqual([]);
 });
 
+test('a pipeline for each eye: things that read what the page draws before it are gone through once, and have the picture of their own eye', async ({ page }, info) => {
+  const errors = await open(page, 'mode=pipeline&hardware&lights&early&shaded');
+  await headsetLenses(page);
+  await page.evaluate(() => { (window.__tab2vr as { profile: unknown }).profile = { id: 'test', match: [], eyePipeline: true }; });
+  await enterVr(page);
+  await keepSize(page);
+  await page.waitForTimeout(3000);
+  const look = async (once: boolean) => {
+    const things = await page.evaluate(async (able) => { // by eye, and by which of its draws of the world that is
+      interface Draws { renderObject(o: object, scene: object, ...rest: unknown[]): void }
+      const t = window.__tab2vr as unknown as { active: { renderer: Draws; selector: { main: object } }; frameStats: { frames: number }; eyePipeline: { second: { able: boolean; eye: number; turn: number } } };
+      t.eyePipeline.second.able = able;
+      await new Promise((ok) => setTimeout(ok, 500));
+      const { renderer: r, selector: { main } } = t.active, own = r.renderObject, from = t.frameStats.frames, seen: Record<string, number> = {};
+      let eye = 0, begin = -1;
+      const second = t.eyePipeline.second as unknown as { begin(i: number, ...rest: unknown[]): void }, was = second.begin;
+      second.begin = function (i, ...rest) { eye = i; begin++; was.call(this, i, ...rest); };
+      r.renderObject = function (o, scene, ...rest) { if (scene === main && begin >= 0) seen[eye] = (seen[eye] ?? 0) + 1; own.call(this, o, scene, ...rest); };
+      while (t.frameStats.frames < from + 20) await new Promise((ok) => setTimeout(ok, 5));
+      delete (r as Partial<Draws>).renderObject;
+      delete (second as Partial<typeof second>).begin;
+      return seen[1]! / (t.frameStats.frames - from);
+    }, once);
+    await info.attach(once ? 'once' : 'twice', { body: await page.screenshot(), contentType: 'image/png' });
+    return { things, red: await eyes(page, 'red') };
+  };
+  const once = await look(true), twice = await look(false);
+  info.annotations.push({ type: 'numbers', description: JSON.stringify({ once, twice }) });
+  expect(once.things).toBeLessThan(twice.things * 0.75);
+  for (const side of ['left', 'right'] as const) {
+    expect(twice.red[side].count, side).toBeGreaterThan(100);
+    expect(Math.abs(once.red[side].count - twice.red[side].count), side).toBeLessThan(twice.red[side].count * 0.03);
+    expect(Math.abs(once.red[side].x - twice.red[side].x), side).toBeLessThan(0.01); // the eyes are 0.08 apart, and the page moves
+  }
+  expect((await report(page)).log.filter((l) => /error/i.test(l))).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
 for (const three of ['r187', 'now']) test(`a pipeline for each eye, three.js ${three}: a mirror in the world has the same in it for the second eye, whether that is gone through again or not`, async ({ page }, info) => {
   const errors = await open(page, 'mode=pipeline&pixels&mirror=' + three);
   await headsetLenses(page);
@@ -468,6 +506,24 @@ for (const three of ['r187', 'now']) test(`a pipeline for each eye, three.js ${t
     return [...mirrors.values()].map(({ tape }) => ({ broken: tape.broken, bundled: tape.items.some((i) => 'bundle' in i) }));
   });
   expect(there, 'what the mirror shows is gone through once, too').toEqual([{ broken: false, bundled: true }]);
+  expect(errors).toEqual([]);
+});
+
+test('a pipeline for each eye: what the page draws before it from its world, like the shade in corners, is in its place for each eye', async ({ page }, info) => {
+  const errors = await open(page, 'mode=pipeline&hardware&early');
+  await headsetLenses(page);
+  await page.evaluate(() => { (window.__tab2vr as { profile: unknown }).profile = { id: 'test', match: [], eyePipeline: true }; });
+  await enterVr(page);
+  await keepSize(page);
+  await page.waitForTimeout(1500);
+  const red = await eyes(page, 'red'), wrong = await eyes(page, 'magenta');
+  info.annotations.push({ type: 'numbers', description: JSON.stringify({ red, wrong }) });
+  await info.attach('vr', { body: await page.screenshot(), contentType: 'image/png' });
+  for (const side of ['left', 'right'] as const) {
+    expect(red[side].count, side).toBeGreaterThan(300);
+    expect(wrong[side].count, side + ': only along the edges, where the page has fewer points').toBeLessThan(red[side].count * 0.1);
+  }
+  expect((await report(page)).log.filter((l) => /error/i.test(l))).toEqual([]);
   expect(errors).toEqual([]);
 });
 

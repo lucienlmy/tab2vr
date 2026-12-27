@@ -48,10 +48,10 @@ interface Known { version: number; before: unknown; after: unknown; same: number
 /** A shared number, or a list of them that has no nodes, and what the first eye had in it. */
 interface Shared { of: object; read: () => ArrayLike<number> | null; was: ArrayLike<number> | null }
 type Item = { bundle: GPURenderBundle } | { args: Args; known: Known | null; looks: Look[] };
-interface Tape { target: object | null; mrt: object | null; items: Item[]; /** they bring the shared numbers up to date for the second eye */ leaders: Args[]; led: Set<object>; /** groups of such numbers, each to be set from them */ common: Binding[]; eyed: Eyed[]; /** things that would only bring numbers that have been the same for both eyes so far */ excused: Array<{ args: Args; shared: Shared[] }>; /** those that the leaders bring, to compare them */ tried: Shared[]; /** what those numbers were for the first eye */ told: Map<object, number[]>; broken: boolean }
+interface Tape { target: object | null; mrt: object | null; items: Item[]; /** they bring the shared numbers up to date for the second eye */ leaders: Args[]; led: Set<object>; /** groups of such numbers, each to be set from them */ common: Binding[]; eyed: Eyed[]; /** things that would only bring numbers that have been the same for both eyes so far */ excused: Array<{ args: Args; shared: Shared[] }>; /** those that the leaders bring, to compare them */ tried: Shared[]; /** what those numbers were for the first eye */ told: Map<object, number[]>; /** pictures of its own for every eye that things in a bundle read */ memories: Set<object>; broken: boolean }
 interface Now { tape: Tape; camera: PerspectiveCamera; eye: number; /** in a mirror */ there: boolean; context: object | null; open: boolean; lens: (() => void) | null; look: Look[] | null; /** something else was drawn on the way */ busy: boolean; /** passes of three.js's own within this one */ inner: number; /** numbers that hang on the eye, as the second one has them */ seen: Map<object, number[]> }
 
-const blank = (target: object | null, mrt: object | null): Tape => ({ target, mrt, items: [], leaders: [], led: new Set(), common: [], eyed: [], excused: [], tried: [], told: new Map(), broken: false });
+const blank = (target: object | null, mrt: object | null): Tape => ({ target, mrt, items: [], leaders: [], led: new Set(), common: [], eyed: [], excused: [], tried: [], told: new Map(), memories: new Set(), broken: false });
 const SURE = 2, GIVE_UP = 4; // looks that found the same for both eyes, or not
 const SETTLED = 3, SHORT = 1024; // times that a shared number was the same for both eyes; bytes
 const CUSTOM_BLENDING = 5, DYNAMIC_DRAW = 35048;
@@ -229,8 +229,11 @@ export class SecondEye {
   private readonly restore: Array<() => void> = [];
   private readonly able: boolean;
 
-  /** `remembers`: does the thing read a picture of the page's that every eye has its own one of? */
-  constructor(gpu: GpuRenderer, private readonly remembers: (drawn: object) => boolean) {
+  /**
+   * `memories`: the pictures of the page's that the thing reads and every eye has its own one of; `bring` has the one of the eye that is on put
+   * in its place, unless it has been drawn anew. three.js would have that done for each thing it goes through.
+   */
+  constructor(gpu: GpuRenderer, private readonly memories: (drawn: object) => readonly object[], private readonly bring: (picture: object) => void) {
     this.renderer = gpu as unknown as Renderer;
     this.backend = gpu.backend as unknown as Backend;
     const b = this.backend;
@@ -356,10 +359,14 @@ export class SecondEye {
   /** Everything is in the list by now, and nothing has been drawn for the second eye yet. */
   private play(now: Now): void {
     const { tape } = now, r = this.renderer;
-    // What else is drawn, like a mirror or the last step of a picture, may have left another number there.
-    for (const { args, shared } of tape.excused) if (shared.some(({ read, was }) => !sameNumbers(was, read()))) tape.leaders.push(args);
+    for (const t of tape.memories) this.bring(t);
     this.muted = true;
-    try { for (const args of tape.leaders) r.renderObject(...args); } finally { this.muted = false; }
+    try {
+      for (const args of tape.leaders) r.renderObject(...args);
+      // What else is drawn, like a mirror, another picture of the world or the last step of one, may have left another number there. One thing
+      // that has it brings it back for all: so it is looked for before each of them, not once before the first.
+      for (const { args, shared } of tape.excused) if (shared.some(({ read, was }) => !sameNumbers(was, read()))) r.renderObject(...args);
+    } finally { this.muted = false; }
     for (const { of, read, was } of tape.tried) this.settled.compare(of, was, read());
     for (const b of tape.common) this.set(b, b.uniforms!);
     for (const { binding, uniforms } of tape.eyed) this.set(binding, uniforms);
@@ -495,13 +502,14 @@ export class SecondEye {
         was.draw.call(this, drawn, info);
         if (!now || drawn.context !== now.context) return;
         if (now.look) {
-          if (self.remembers(drawn) || self.readsTaken(drawn)) now.busy = true;
+          if (self.readsTaken(drawn)) now.busy = true;
           now.look.push(self.lookAt(drawn));
         }
         const { tape } = now, eyed = self.ofEye.size ? self.eyedOf(drawn) : [];
         if (eyed.length && !self.oneForAll(eyed, now.eye ? now.seen : tape.told)) tape.broken = true;
         const { led, leaders } = tape, args = self.leader;
         if (!args || !now.open) return;
+        for (const t of self.memories(drawn)) tape.memories.add(t);
         let leads = false;
         const shared: Shared[] = [], add = (of: object, read: Shared['read']): void => { shared.push({ of, read, was: read() }); };
         for (const b of self.sharedBy(drawn)) if (!led.has(b)) {

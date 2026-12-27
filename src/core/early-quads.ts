@@ -1,0 +1,57 @@
+// WebGPU pages whose whole pipeline runs once for each eye may draw part of it before: soft shade in the corners, worked out from the world as
+// the page's camera sees it, goes into a buffer of its own, and the pipeline takes it from there by the place on the screen. Drawn once, it is
+// that of a third place between the eyes, seen through another lens: the shade of a wall lies on the grass beside it, and has no depth.
+// So what a page draws like that waits until the pipeline comes, and is drawn for each eye right before it.
+import { withSize, type SizedRenderer } from './eye-pipeline';
+import type { Mesh, Object3D, WebGLRenderer, WebGLRenderTarget } from './three';
+
+type Colours = Pick<WebGLRenderer, 'toneMapping' | 'toneMappingExposure' | 'outputColorSpace' | 'autoClear'>;
+/** One full-screen step of the page, and what it was to be drawn with. */
+export interface Early { quad: Object3D; target: WebGLRenderTarget; width: number; height: number; colours: Colours; draw: () => void }
+
+const coloursOf = ({ toneMapping, toneMappingExposure, outputColorSpace, autoClear }: Colours): Colours => ({ toneMapping, toneMappingExposure, outputColorSpace, autoClear });
+const materialOf = (quad: Object3D): unknown => (quad as Mesh).material;
+
+export class EarlyQuads {
+  /** Steps that have the world drawn from inside. */
+  private readonly holding = new WeakSet<object>();
+  private now: Object3D | null = null;
+  private waiting: Early[] = [];
+  /** The page draws one step twice, with other numbers in between: those can't wait. */
+  private changing = false;
+
+  constructor(private readonly renderer: WebGLRenderer) {}
+
+  /** The page draws a full-screen step into a buffer of its own. What follows one that waits may read it, and waits too. */
+  beside(quad: Object3D, target: WebGLRenderTarget, draw: () => void): void {
+    const { waiting, renderer: r } = this;
+    if (!this.changing && (waiting.length || this.holding.has(quad))) {
+      if (!waiting.some((w) => w.quad === quad || materialOf(w.quad) === materialOf(quad))) {
+        waiting.push({ quad, target, width: r.domElement.width, height: r.domElement.height, colours: coloursOf(r), draw });
+        return;
+      }
+      this.changing = true;
+      for (const w of this.take()) this.draw(w);
+    }
+    const outer = this.now;
+    this.now = quad;
+    try { draw(); } finally { this.now = outer; }
+  }
+
+  /** The world is drawn with the page's camera, from inside of something else. */
+  world(): void { if (this.now) this.holding.add(this.now); }
+
+  /** The pipeline comes, or the page has left it out. */
+  take(): Early[] { return this.waiting.splice(0); }
+
+  /** At the size that the page has for it: the page made its buffer for that. */
+  draw({ target, width, height, colours, draw }: Early): void {
+    const r = this.renderer, own = coloursOf(r), previous = r.getRenderTarget(), side = r.getActiveCubeFace(), level = r.getActiveMipmapLevel();
+    r.setRenderTarget(target);
+    Object.assign(r, colours);
+    try { withSize(r as unknown as SizedRenderer, width, height, draw); } finally {
+      Object.assign(r, own);
+      r.setRenderTarget(previous, side, level);
+    }
+  }
+}

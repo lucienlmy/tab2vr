@@ -787,7 +787,10 @@ export class Tab2VR {
       return;
     }
     // With the pipeline for each eye, the world comes from the pipeline: other draws of it are the page's preparations.
-    if (this.eyePipeline && !info.toScreen) info.isMainScene = false;
+    if (this.eyePipeline && !info.toScreen) {
+      info.isMainScene = false;
+      if (v.depth > 1 && scene === v.selector.main && camera === v.camera) this.eyePipeline.early.world();
+    }
     if (helper || (this.profile?.depthPrepass && target?.depthTexture)) info.isMainScene = false;
     if (v.depth === 1 && !this.profile) v.chain?.note(scene, camera, info.toScreen ? null : target, 0, this.win.performance.now(), [v.shape], onScreen(r));
     if (!this.inXrFrame && !info.toScreen && info.isMainScene) { // a photo for the page itself, not a picture for the eyes
@@ -808,7 +811,8 @@ export class Tab2VR {
       if (this.profile?.skipHelpers && !info.nested) return;
       const enabled = r.xr.enabled;
       const plain = () => { v.render.apply(r, args); }, pipeline = v.depth === 1 && target && v.camera ? this.eyePipeline : null;
-      const draw = pipeline ? () => { pipeline.beside(scene, camera, v.camera!, target!, () => this.eyesOf(v), plain); } : plain;
+      const beside = pipeline ? () => { pipeline.beside(scene, camera, v.camera!, target!, () => this.eyesOf(v), plain); } : plain;
+      const draw = pipeline && this.inXrFrame && !info.isScene && !info.isPerspective ? () => { pipeline.early.beside(scene, target!, beside); } : beside;
       r.xr.enabled = false;
       try { if (v.gpu) withoutHeadset(v.gpu, draw); else draw(); } finally { r.xr.enabled = enabled; }
     }

@@ -100,8 +100,11 @@ export class EyeHistory {
   /** Was it drawn for this eye in its last picture? */
   drewFor(eye: number, t: PageTexture): boolean { return !!this.drew[eye]?.has(t); }
 
-  /** Does it read a picture that every eye has its own one of? */
-  remembers(object: object): boolean { return !!this.pictures.get(object)?.some((n) => isTexture(n.value) && this.remembered.has(n.value)); }
+  /** The pictures it reads that every eye has its own one of. */
+  memories(object: object): readonly PageTexture[] { return (this.pictures.get(object) ?? []).flatMap(({ value }) => (isTexture(value) && this.remembered.has(value) ? value : [])); }
+
+  /** Something that reads it is drawn for this eye without passing here. */
+  bring(picture: object): void { if (this.eye >= 0 && isTexture(picture)) this.reads(picture); }
 
   /** They have been drawn for the first eye and serve this one too: no memory of an earlier picture. */
   share(maps: readonly PageTexture[]): void {
