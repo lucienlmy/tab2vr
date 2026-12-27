@@ -1,41 +1,58 @@
 // A page may pull its camera aside for a moment, and not what the mouse has aimed at: under a crowd of enemies the view goes down, and blows
 // still go where the player had looked. Mixed with the mouse's own view, such a camera answers the mouse only in part, and whoever wants to
 // bring it back to the hand turns the aim far past it. The kick of a gun is something else: there the mouse works in full, and has to pull back.
-// The two are told apart by that alone: the camera goes where the mouse did not send it, and from then on turns less for the same mouse.
+// The two are told apart by that alone: how far the camera goes for a move of the mouse. A page's own pull is smooth and the hand moves
+// smoothly, too, so neither says much about it. What is sent to bring the camera back therefore goes with two frames of four only, and only
+// what the camera does from frame to frame counts. While it is pulled, the mouse goes a hair to and fro: so its end shows also with a still hand.
+// A camera that follows the mouse late answers a frame's move only in part, too, but does the rest in the next one: there nothing is told.
 // A page that only turns less while the player takes aim does not move its camera by itself.
 
 const FELT = 0.0015; // radians: a smaller move says nothing about how much the camera turns for it
 const ODD = 0.0035; // the camera is this far from where the mouse has sent it: something is going on
-const PULLED = 0.015; // so far it has gone by itself, against the mouse or without it
-const LOOKS = 10; // moves to judge by
-const AGAIN = 5; // the same once it is held: taking back what was sent shows whether that was right
-const EVEN = 0.15; // the usual answers differ by this share at most, or the page's camera is no measure
-const ENOUGH = 40; // moves: no end of it, and no even answers
-const WEAK = 0.75, FULL = 0.9;
-const BACK = 0.01, RESTED = 5; // frames
+const PULLED = 0.015; // so far it has gone by itself, beside what it does for the mouse
+const LOOKS = 14; // frames to judge by
+const LEAST = 5; // to judge at all
+const SURE = 2; // times the likely error
+const WEAK = 0.75, FULL = 0.8;
+const NONE = 0.3; // it hardly answers: no page takes aim that finely
+const REST = 0.05, SHARE = 0.3; // the camera does so much of a move, or of what it does at once, only in the frame after: it follows late
+const GENTLY = 0.007; // radians a frame, until it is known what goes on: what turns out to be wrong has not gone far then
+const FAST = 0.035; // the same once it is known that the mouse works, or nothing shows after so many frames:
+const WAIT = 16;
+const AGREED = 8; // frames in a row that say the mouse works in full: only then the aim is taken to be where the camera is
+const CALM = 20; // frames without anything odd
+const DOUBT = 20; // frames in which nothing shows that it is still pulled: a gun that kicks looks like that
 const LONGEST = 6000; // ms by the page's own clock:
 const STEP = 50; // it goes this much a frame at most, as pages do that would not jump after a slow one
+const SWAY = 0.0017; // radians, to and fro: a tenth of a degree
+const TRAILS = 20, NEAR = 4; // frames that show a camera which follows late, and how many of its moves it is behind at most
 
 export class PagePull {
   private last: number | null = null;
   /** where the mouse has turned the view, whatever the camera shows */
   private meant = 0;
-  private answers: number[] = [];
-  /**
-   * How far the camera turns for a move of one radian, null: not known, or not the same each time. A move is in radians by the page's own
-   * measure already, so one is taken for usual until the page shows otherwise: the first pull may come before the hand has moved much.
-   */
-  private usual: number | null = 1;
+  /** what was sent, and what the camera did, frame by frame */
+  private seen: Array<[sent: number, by: number]> = [];
+  /** How far the camera turns for a move of one radian. Moves are in radians by the page's own measure already, so it is one until the page shows otherwise. */
+  private usual = 1;
   private odd = false;
-  private alone = 0;
-  private near = 0;
-  private moves = 0;
+  /** The page has pulled its camera before: the next time it may look just where it is pulled to, and does not seem to move by itself. */
+  private pulls = false;
+  /** since something is going on: what was sent, and how far the camera went */
+  private all = { sent: 0, by: 0 };
+  private quiet = 0;
+  private since = 0;
+  private doubt = 0;
+  /** how far the camera has gone lately from where the mouse has sent it */
+  private slip = 0;
   private time = 0;
   private now = 0;
   private until = 0;
-  /** It is certain that the camera answers the mouse only in part. */
-  private certain = false;
-  private still = 0;
+  private known = false;
+  /** what the last frames said, one after the other: above zero that the mouse works in full, below that it does not */
+  private twice = 0;
+  private count = 0;
+  private trails = 0;
   /** The page has its camera pulled aside now. */
   held = false;
 
@@ -48,57 +65,78 @@ export class PagePull {
     this.last = view;
     this.time += Math.min(STEP, now - this.now);
     this.now = now;
-    if (first) return this.meant = view;
-    if (Math.abs(sent) >= FELT) { this.answers = [...this.answers.slice(1 - LOOKS), by / sent]; this.moves++; }
-    const { usual } = this, full = this.answers.length === LOOKS;
-    if (usual === null) {
-      if (full) this.learn();
-      return this.meant = view;
-    }
-    const due = usual * sent;
+    this.count++;
+    if (first || this.trails >= TRAILS) return this.meant = view;
+    const due = this.usual * sent;
     this.meant += due;
+    this.seen = [...this.seen.slice(1 - LOOKS), [sent, by]];
+    this.slip = this.slip * 0.8 + by - due;
+    const strange = Math.abs(this.slip) >= ODD;
     if (!this.odd) {
-      if (Math.abs(by - due) < ODD) return this.meant = view;
+      if (!strange) return this.meant = view;
       this.odd = true;
-      this.alone = this.moves = 0;
-      this.answers = this.answers.slice(-1);
-      if (Math.abs(sent) < FELT) this.answers = [];
+      this.all = { sent: 0, by: 0 };
+      this.known = false;
+      this.since = 0;
+      this.twice = 0;
+      this.seen = this.seen.slice(-3);
     }
-    this.alone += by - Math.max(Math.min(0, due), Math.min(Math.max(0, due), by));
+    this.quiet = strange ? 0 : this.quiet + 1;
+    this.since++;
+    this.all.sent += sent;
+    this.all.by += by;
+    const { much, rest, off } = this.answer(), slow = Math.max(REST, SHARE * much), prompt = rest + off < slow, says = much - off > this.usual * FULL ? 1 : prompt && much + off < this.usual * WEAK ? -1 : 0;
+    this.twice = says && (says * this.twice > 0 ? this.twice + says : says);
+    const weak = this.twice <= -2, full = this.twice >= 2;
+    if (!this.held) this.trails = Math.max(0, this.trails + (rest - off > slow && Math.abs(view - this.meant) < NEAR * Math.max(...this.seen.map(([x]) => Math.abs(x))) ? 3 : rest - off > slow ? 1 : prompt ? -3 : 0));
+    if (this.trails >= TRAILS) { this.calm(); return this.meant = view; }
     if (this.held) {
-      this.near = Math.abs(view - this.meant) < BACK ? this.near + 1 : 0;
-      const told = this.answers.length >= AGAIN && this.even(usual), full = told && this.share(0.5) > usual * FULL;
-      this.certain ||= told && this.weak(usual);
-      this.still = Math.abs(sent) < FELT && Math.abs(by) < FELT ? this.still + 1 : 0;
-      if (this.near >= RESTED || this.time >= this.until || full) this.calm();
-      else if (this.certain || this.still < RESTED) return this.meant;
-      else { this.held = false; this.answers = []; this.moves = 0; } // it stands there: bringing it back to the hand will tell
-    } else if (this.answers.length === LOOKS && (this.even(usual) || this.weak(usual) || this.moves > ENOUGH)) {
-      const weak = this.weak(usual);
-      if (weak && Math.abs(this.alone) > PULLED) {
-        this.held = true;
-        this.near = this.still = 0;
-        this.certain = false;
-        this.answers = [];
-        this.until = this.time + LONGEST;
-        return this.meant;
-      }
-      // It turns less from now on, that is all; or more: what was taken for usual was learnt while the page pulled.
-      if (weak || (this.even(usual) && this.share(0.5) * WEAK > usual)) this.usual = null;
-      else if (this.even(usual)) this.usual = this.share(0.5);
+      if (this.time >= this.until && off < much && much > this.usual * NONE) this.usual = much; // no pull lasts that long: it turns less from now on
+      else if (!full && (this.doubt = says < 0 ? 0 : this.doubt + 1) < DOUBT) return this.meant;
+      else if (full) this.pulls = true;
       this.calm();
+    } else if (weak && (Math.abs(this.all.by - much * this.all.sent) > PULLED || much < this.usual * NONE || this.pulls)) {
+      this.held = true;
+      this.doubt = 0;
+      this.until = this.time + LONGEST;
+      return this.meant;
+    } else if (weak && this.seen.length === LOOKS) { // it turns less, that is all
+      this.usual = much;
+      this.calm();
+    } else if (full) { // the mouse works: wherever the camera is, the aim is there
+      if (much - off > this.usual / WEAK) this.usual = Math.min(1, much);
+      this.known = true;
+      if (this.twice >= AGREED) { this.meant = view; this.all = { sent: 0, by: 0 }; }
+      if (this.quiet > CALM) this.calm();
     }
     // Not decided yet. Nothing has come of it if the camera is where it was sent.
     else if (Math.abs(view - this.meant) < ODD / 2) this.calm();
     return view;
   }
 
-  private calm(): void { this.odd = this.held = false; this.alone = this.near = 0; this.answers = []; }
-  private share(part: number): number { return [...this.answers].sort((a, b) => a - b)[Math.floor(part * (this.answers.length - 1))]!; }
-  private even(of: number): boolean { return this.share(0.8) - this.share(0.2) < of * EVEN; }
-  private weak(usual: number): boolean { return this.share(0.5) < usual * WEAK && this.share(1) < usual * FULL; }
-  private learn(): void {
-    const middle = this.share(0.5);
-    if (middle > 0.05 && this.even(middle)) this.usual = middle;
+  /** What to send of `back`, which brings the page's aim to the hand. */
+  send(back: number): number {
+    const now = this.count & 2;
+    if (this.held) return back + (now ? SWAY : -SWAY);
+    if (!this.odd) return back;
+    const most = this.known || this.since > WAIT ? FAST : GENTLY;
+    return now ? Math.max(-most, Math.min(most, 2 * back)) : 0;
+  }
+
+  private calm(): void { this.odd = this.held = false; this.quiet = this.slip = 0; this.seen = []; }
+
+  /** How far the camera goes for a move of one radian, at once and in the frame after it, and how wrong both may be. */
+  private answer(): { much: number; rest: number; off: number } {
+    const { seen } = this, bend = (i: number, k: 0 | 1) => seen[i]![k] - (seen[i - 1]![k] + seen[i + 1]![k]) / 2;
+    let n = 0, aa = 0, ab = 0, bb = 0, ay = 0, by = 0, yy = 0;
+    for (let i = 2; i < seen.length - 1; i++) {
+      const a = bend(i, 0), b = bend(i - 1, 0), y = bend(i, 1);
+      n++; aa += a * a; ab += a * b; bb += b * b; ay += a * y; by += b * y; yy += y * y;
+    }
+    const part = aa * bb - ab * ab, least = n * FELT * FELT;
+    if (n < LEAST || part < least * Math.max(aa, bb)) return { much: this.usual, rest: 0, off: Infinity };
+    const much = (ay * bb - by * ab) / part, rest = (by * aa - ay * ab) / part;
+    const left = Math.max(0, yy - much * ay - rest * by) / (n - 2);
+    return { much, rest, off: SURE * Math.sqrt((left * Math.max(aa, bb)) / part) };
   }
 }

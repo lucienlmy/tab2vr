@@ -50,6 +50,35 @@ describe('PagePull', () => {
     const w = (t: number) => (t < 3 ? 0 : t < 14 ? 0.78 * (1 - Math.exp(-(t - 3) * 5)) : 0.78 * Math.exp(-(t - 14) * 5));
     expect(play({ hz: 8, seconds: 16, sway: 1 * DEG, camera: (look, t) => look + (-0.237 - look) * w(t) }).worst(7, 14, 'look')).toBeLessThan(2);
   });
+  it('nor when the hand moves far and fast meanwhile, or the page hardly lets the mouse turn its camera at all', () => {
+    for (const hz of [72, 45]) for (const most of [0.82, 1]) for (const [sway, rate, middle] of [[14, 2.9, -5], [14, 2.9, -30], [8, 6, 20]] as const) {
+      let look = 0, now = 0, t = 0, w = 0, worst = 0;
+      const aim = new MouseAim({ turn: 0.002 }, (_, y) => { look -= y * 0.002; });
+      while (t < 16) {
+        t += 1 / hz; now += 1000 / hz;
+        const pulled = (t > 3 && t < 7) || (t > 10 && t < 14);
+        w += ((pulled ? most : 0) - w) * (1 - Math.exp(-14 / hz));
+        const hand = (middle + sway * Math.sin(t * rate)) * DEG;
+        aim.poll({ yaw: 0, pitch: look + (-0.237 - look) * w }, { yaw: 0, pitch: hand }, { x: 0, y: 0 }, true, now, 0);
+        if ((t > 3.9 && t < 7) || (t > 10.9 && t < 14) || (t > 7.6 && t < 10) || t > 14.6) worst = Math.max(worst, Math.abs(look - hand) / DEG);
+      }
+      expect(worst, `${hz} fps, ${most}, ${sway} degrees about ${middle}`).toBeLessThan(2);
+    }
+  });
+  it('a page that takes no notice of the mouse for a while has the hand again soon after, wherever that has gone', () => {
+    // A blow in slow motion: the camera flies by itself, and the player looks where they looked before.
+    let look = 0, now = 0;
+    const aim = new MouseAim({ turn: 0.002 }, (_, y) => { if (!(t > 3 && t < 5)) look -= y * 0.002; });
+    const off: number[] = [];
+    let t = 0;
+    for (; t < 8; t += 1 / 72) {
+      now += 1000 / 72;
+      const flown = t > 3 && t < 5 ? 0.3 * Math.sin((t - 3) * Math.PI / 2) : 0, hand = t < 4 ? 0.2 * Math.sin(t * 3) : -0.8;
+      aim.poll({ yaw: 0, pitch: look + flown }, { yaw: 0, pitch: hand }, { x: 0, y: 0 }, true, now, 0);
+      if (t > 6) off.push(Math.abs(look - hand) / DEG);
+    }
+    expect(Math.max(...off)).toBeLessThan(0.5);
+  });
   it('the kick of a gun is pulled back to the hand as before', () => {
     for (const late of [0, 0.04]) for (const spring of [false, true]) {
       // ten shots a second, a degree each, in three frames; with `spring` the page brings half of it back
