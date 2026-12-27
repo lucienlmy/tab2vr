@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { aimAt, button, enterVr, eyes, frames, pull, screenWith72, xrFrames } from './helpers';
+import { aimAt, button, enterVr, eyes, frames, pull, screenWith72, xrFrames, tapY } from './helpers';
 
 // Pages that draw with WebGPU themselves. On the processor: works on any machine, slowly.
 test.use({ launchOptions: { args: ['--enable-unsafe-webgpu', '--enable-features=Vulkan', '--use-webgpu-adapter=swiftshader', '--use-vulkan=swiftshader', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] } });
@@ -265,9 +265,7 @@ for (const query of ['swim', 'swim&zup']) {
     const { keys: map } = await page.evaluate(() => (window.__tab2vr.report() as unknown as { controls: { keys: Record<string, string> } }).controls);
     expect(Object.values(map)).toEqual(expect.arrayContaining(['ArrowUp', 'KeyE', 'KeyQ', 'KeyT', 'ShiftLeft']));
 
-    await button(page, 'y-button', 1, 'left');
-    await page.waitForTimeout(200);
-    await button(page, 'y-button', 0, 'left');
+    await tapY(page);
     await expect.poll(async () => (await swim()).menu, 'Y opens the menu').toBe(true);
     await page.waitForTimeout(2500);
     expect((await swim()).menu, 'and it stays').toBe(true);

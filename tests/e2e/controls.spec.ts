@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { aim, aimAt, button, enterVr, eyes, frames } from './helpers';
+import { aim, aimAt, button, enterVr, eyes, frames, tapY } from './helpers';
 
 // Pages without a profile: what plays them is found out from what they listen to and how their camera moves.
 interface Game { look: { yaw: number; pitch: number; shots: number }; keys: Set<string>; car: { speed: number; yaw: number; turns: number }; camera: { position: { toArray(): number[] } } }
@@ -36,9 +36,7 @@ test('a shooter: a click catches the mouse, the hand aims and shoots, Y lets go 
   await button(page, 'trigger', 1);
   await expect.poll(async () => (await look(page)).shots).toBe(1);
   await button(page, 'trigger', 0);
-  await button(page, 'y-button', 1, 'left');
-  await page.waitForTimeout(100);
-  await button(page, 'y-button', 0, 'left');
+  await tapY(page);
   await expect.poll(() => page.evaluate(() => document.pointerLockElement)).toBeNull();
   await button(page, 'trigger', 1);
   await page.waitForTimeout(100);
@@ -65,9 +63,7 @@ test('a menu that comes as the page loses the mouse, and that only its own butto
   await page.waitForTimeout(1500);
   const is = () => page.evaluate(() => (document.getElementById('paused') ? 'paused' : document.pointerLockElement ? 'plays' : 'lost')), state = () => report(page).then((r) => r.menuScreen.state);
   for (const goes of ['paused', 'plays', 'paused', 'plays']) {
-    await button(page, 'y-button', 1, 'left');
-    await page.waitForTimeout(100);
-    await button(page, 'y-button', 0, 'left');
+    await tapY(page);
     await expect.poll(is, { timeout: 8000 }).toBe(goes);
     if (goes === 'paused') await expect.poll(state).toBe('menu'); else await expect.poll(state).not.toBe('menu');
     await page.waitForTimeout(1500);
@@ -89,9 +85,7 @@ test('a page whose button for the pause fades away while the mouse rests, and th
   await page.waitForTimeout(1500);
   const label = () => page.evaluate(() => document.getElementById('play')!.getAttribute('aria-label'));
   for (const says of ['Play', 'Pause', 'Play']) {
-    await button(page, 'y-button', 1, 'left');
-    await page.waitForTimeout(100);
-    await button(page, 'y-button', 0, 'left');
+    await tapY(page);
     await expect.poll(label, { timeout: 8000 }).toBe(says);
     await page.waitForTimeout(3500);
     expect(await label(), 'and so it stays').toBe(says);
@@ -213,10 +207,10 @@ test('a page that reads a gamepad: Y is a pause, the page gets its own Y only wi
     look();
     (window as unknown as { __all: Set<number> }).__all = all;
   }).then(press).then(() => page.waitForTimeout(400)).then(() => page.evaluate(() => { cancelAnimationFrame((window as unknown as { __watch: number }).__watch); return [...(window as unknown as { __all: Set<number> }).__all].sort(); }));
-  const tapY = async () => { await button(page, 'y-button', 1, 'left'); await page.waitForTimeout(100); await button(page, 'y-button', 0, 'left'); };
-  expect(await seen(tapY)).toEqual([9]);
+  const tap = () => tapY(page);
+  expect(await seen(tap)).toEqual([9]);
   await button(page, 'squeeze', 1, 'left');
-  expect(await seen(tapY)).toEqual([3, 4]);
+  expect(await seen(tap)).toEqual([3, 4]);
 });
 
 test('a race that reads a gamepad and has a sign with a key: the sign names the trigger that does it, the speed and the stage stay', async ({ page }) => {
@@ -234,9 +228,7 @@ test('a page that reads a gamepad and has its pause only on the keyboard: Y pres
   await open(page, 'mode=game&drive=walk&pad=keys');
   await expect.poll(() => channel(page)).toBe('gamepad');
   await page.evaluate(() => { const w = window as unknown as { __escapes: number }; w.__escapes = 0; addEventListener('keydown', (e) => { if (e.code === 'Escape') w.__escapes++; }); });
-  await button(page, 'y-button', 1, 'left');
-  await page.waitForTimeout(100);
-  await button(page, 'y-button', 0, 'left');
+  await tapY(page);
   await page.waitForTimeout(1500);
   expect(await page.evaluate(() => (window as unknown as { __escapes: number }).__escapes)).toBe(1);
 });
@@ -256,14 +248,14 @@ test('no menu after Y and the game goes on: the next Y takes the other key that 
   await open(page, 'mode=game&drive=walk');
   await expect.poll(() => channel(page)).toBe('gamepad');
   await page.waitForTimeout(1500); // its texts are read
-  const tapY = async () => { await button(page, 'y-button', 1, 'left'); await page.waitForTimeout(100); await button(page, 'y-button', 0, 'left'); };
+  const tap = () => tapY(page);
   const pressed = () => page.evaluate(() => (window as unknown as { __keys?: string[] }).__keys ?? []);
   await page.evaluate(() => dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyW' }))); // it walks on
   const says = (t: string) => expect.poll(() => page.evaluate(() => window.__tab2vr.log.lines.join('\n')), { timeout: 8000 }).toContain('the next Y tries ' + t);
-  await tapY(); // the button Start, and as nothing comes of it, Escape
+  await tap(); // the button Start, and as nothing comes of it, Escape
   await expect.poll(pressed).toEqual(['Escape']);
   await says('KeyP');
-  await tapY();
+  await tap();
   await expect.poll(pressed).toEqual(['Escape', 'KeyP']);
   await expect.poll(() => page.evaluate(() => (window.__tab2vr.report() as unknown as { menuScreen: { state: string } }).menuScreen.state)).toBe('menu');
 });
@@ -274,14 +266,14 @@ test('nothing pauses the page: the hint for Y goes away, and comes back when a m
   await page.waitForTimeout(1500); // its texts are read
   await page.evaluate(() => dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyW' }))); // it walks on
   const hints = () => page.evaluate(() => (window.__tab2vr as unknown as { help: { rows: Array<{ text: string }> } }).help.rows.map((r) => r.text));
-  const tapY = async () => { await button(page, 'y-button', 1, 'left'); await page.waitForTimeout(100); await button(page, 'y-button', 0, 'left'); };
+  const tap = () => tapY(page);
   await expect.poll(hints).toContain('Pause');
-  await tapY();
+  await tap();
   await page.waitForTimeout(4500);
   expect(await hints(), 'one press is not enough').toContain('Pause');
-  await expect.poll(async () => { await tapY(); await page.waitForTimeout(4500); return hints(); }, { timeout: 25_000 }).not.toContain('Pause');
+  await expect.poll(async () => { await tap(); await page.waitForTimeout(4500); return hints(); }, { timeout: 25_000 }).not.toContain('Pause');
   await page.evaluate(() => addEventListener('keydown', (e) => { if (e.code === 'Escape' && !document.getElementById('paused')) document.body.insertAdjacentHTML('beforeend', '<div id="paused" style="position:fixed;inset:0;z-index:1000;background:#102030"><h1>Paused</h1><button>Resume</button><button>Restart</button><button>Settings</button></div>'); }));
-  await tapY();
+  await tap();
   await expect.poll(hints, { timeout: 8000 }).toContain('Pause');
 });
 
@@ -305,9 +297,7 @@ test('a page that has something else on Start, and its pause on the keyboard: Y 
     const look = () => { for (const i of w.__fixture.pressed) w.__seen.add('button ' + i); requestAnimationFrame(look); };
     look();
   });
-  await button(page, 'y-button', 1, 'left');
-  await page.waitForTimeout(100);
-  await button(page, 'y-button', 0, 'left');
+  await tapY(page);
   await page.waitForTimeout(1500);
   expect(await page.evaluate(() => [...(window as unknown as { __seen: Set<string> }).__seen])).toEqual(['Escape']);
 });
@@ -855,7 +845,7 @@ test('a page that knows no key for its menu gets a press of its own menu button 
     corner.onclick = () => { list.hidden = !list.hidden; corner.ariaExpanded = String(!list.hidden); corner.ariaLabel = list.hidden ? 'Menu' : 'Close the menu'; };
   });
   const isOpen = () => page.evaluate(() => !document.querySelector<HTMLElement>('#list')!.hidden);
-  const y = async () => { await button(page, 'y-button', 1, 'left'); await page.waitForTimeout(150); await button(page, 'y-button', 0, 'left'); };
+  const y = async () => { await tapY(page); };
   await expect.poll(() => channel(page)).toBe('keys');
   await page.waitForTimeout(1500);
   expect(await isOpen()).toBe(false);

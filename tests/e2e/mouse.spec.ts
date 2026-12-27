@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { button, enterVr, eyes, frames } from './helpers';
+import { button, enterVr, eyes, frames, tapY } from './helpers';
 
 interface Shooter { look: { yaw: number; pitch: number; shots: number } }
 const look = (page: Page) => page.evaluate(() => ({ ...(window.__fixture as unknown as Shooter).look }));
@@ -432,9 +432,7 @@ for (const [menu, gives] of [[false, false], [true, false], [false, true]]) test
   await expect.poll(() => page.evaluate(() => (window.__tab2vr.report() as unknown as { controls: { channel: string } }).controls.channel)).toBe('mouse');
   await point(page, 0.4);
   await expect.poll(async () => (await look(page)).yaw, 'the hand turns the view').toBeCloseTo(0.4, 1);
-  await button(page, 'y-button', 1, 'left');
-  await page.waitForTimeout(100);
-  await button(page, 'y-button', 0, 'left');
+  await tapY(page);
   await expect.poll(has, 'Y is a pause').toBeNull();
   if (gives) expect(await page.evaluate(() => document.body.dataset.paused), 'it takes the loss for no pause, but knows the key').toBe('by the key');
   await page.waitForTimeout(1500);

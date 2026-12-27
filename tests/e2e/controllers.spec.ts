@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { aim, aimAt, button, enterVr, eyes, frames, pass, pull } from './helpers';
+import { aim, aimAt, button, enterVr, eyes, frames, pull, tapY } from './helpers';
 
 const events = (page: Page) => page.evaluate(() => window.__fixture!.events);
 const pressed = (page: Page) => page.evaluate(() => window.__fixture!.pressed);
@@ -564,9 +564,7 @@ test('Y opens a <dialog> of the page, and closes it as Escape does', async ({ pa
   await page.waitForTimeout(3500); // the mouse has just been used
   const isOpen = () => page.evaluate(() => document.querySelector<HTMLDialogElement>('#paused')!.open);
   for (const is of [true, false, true]) {
-    await button(page, 'y-button', 1, 'left');
-    await pass(page, 100, 2);
-    await button(page, 'y-button', 0, 'left');
+    await tapY(page);
     await expect.poll(isOpen).toBe(is);
     await page.waitForTimeout(1500);
     expect(await isOpen(), 'and so it stays').toBe(is);
@@ -596,9 +594,7 @@ for (const elsewhere of [false, true]) for (const closed of ['', '&faded']) test
   await aim(page, 555, 320);
   await pull(page);
   expect(await events(page)).toContain('map 11 6');
-  await button(page, 'y-button', 1, 'left');
-  await page.waitForTimeout(100);
-  await button(page, 'y-button', 0, 'left');
+  await tapY(page);
   await expect.poll(() => page.evaluate(() => document.getElementById('map')!.hidden)).toBe(true);
   await expect.poll(() => mode(page)).toBe('off');
   expect(await errors(page)).toEqual([]);

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { button, frames, xrFrames } from './helpers';
+import { frames, xrFrames, tapY } from './helpers';
 
 /** The game stops when it loses the mouse, and asks for the mouse again at every key and click while it is played. */
 async function open(page: Page, profile: boolean): Promise<void> {
@@ -92,8 +92,6 @@ test('an unknown game that has the mouse is paused with Y', async ({ page }) => 
   await expect.poll(() => xrFrames(page)).toBeGreaterThan(20);
   await page.waitForTimeout(500);
   expect(await pauses(page)).toBe(0);
-  await button(page, 'y-button', 1, 'left');
-  await page.waitForTimeout(150);
-  await button(page, 'y-button', 0, 'left');
+  await tapY(page);
   await expect.poll(() => pauses(page)).toBe(1);
 });

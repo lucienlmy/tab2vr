@@ -93,6 +93,14 @@ type Hand = 'left' | 'right';
 export const button = (page: Page, id: string, value: number, hand: Hand = 'right') =>
   page.evaluate(([h, i, v]) => window.__xrDevice.controllers[h]!.updateButtonValue(i, v), [hand, id, value] as const);
 
+/** A short press of Y. The page lets go of it by itself: on a busy machine a word from here takes half a second, and that is no short press any more. */
+export const tapY = (page: Page): Promise<void> => page.evaluate(async () => {
+  const c = window.__xrDevice.controllers.left!, t = window.__tab2vr, from = t.frameStats.frames, start = performance.now(), took = () => performance.now() - start;
+  c.updateButtonValue('y-button', 1);
+  while (took() < 100 || (t.presenting && t.frameStats.frames >= from && t.frameStats.frames < from + 2 && took() < 5000)) await new Promise((done) => setTimeout(done, 5));
+  c.updateButtonValue('y-button', 0);
+});
+
 /** Aims a controller at a point of the page, as it is shown on the screen in VR. The head must look straight ahead; it may stand anywhere. */
 export async function aim(page: Page, x: number, y: number, hand: Hand = 'right'): Promise<void> {
   await page.evaluate(([h, px, py]) => {
