@@ -67,6 +67,22 @@ describe('MouseAim', () => {
     g.run(60, { yaw: 0.6, pitch: 0 });
     expect(g.view.yaw).toBeCloseTo(0.6, 2);
   });
+  it('a page that has just shown it follows the mouse again is brought to the hand at once, however far that is', () => {
+    let now = 0, deaf = false;
+    const view = { yaw: 0, pitch: 0 };
+    const aim = new MouseAim({ turn: 0.002 }, (x, y) => { if (!deaf) { view.yaw -= x * 0.003; view.pitch -= y * 0.003; } }); // it turns more than is known
+    const run = (frames: number, yaw: number) => { for (let i = 0; i < frames; i++) aim.poll({ ...view }, { yaw, pitch: 0 }, { x: 0, y: 0 }, true, now += 1000 / 72, 0); };
+    run(60, 0);
+    deaf = true;
+    run(120, 1.7); // in a scene the hand goes its way alone
+    aim.waits = true; deaf = false;
+    run(30, 1.7);
+    aim.waits = false;
+    run(12, 1.7);
+    expect(Math.abs(view.yaw - 1.7)).toBeLessThan(0.1);
+    run(100, 1.7);
+    expect(view.yaw).toBeCloseTo(1.7, 2);
+  });
   it('the stick turns the body once for each push', () => {
     const g = game();
     const ray = { yaw: 0, pitch: 0 };

@@ -207,7 +207,7 @@ export class MouseAim {
     const aimed = this.aimed(view, now, sight);
     this.turn(stick, now, Math.min(LONGEST, dt));
     if (!ray) return this.letGo();
-    if (this.waits) { this.pulls = pullsAnew(); return; }
+    if (this.waits) { this.pulls = pullsAnew(); this.pulls.yaw.trust(); this.pulls.pitch.trust(); return; }
     const held = this.steady.poll(ray, dt, steady, sight); // the hand only: a turn of the body is sharp
     const to = bend({ yaw: this.heading + held.yaw, pitch: Math.max(-MAX_PITCH, Math.min(MAX_PITCH, held.pitch)) }, this.heading, this.level);
     const from = this.hand ?? to;

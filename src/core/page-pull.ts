@@ -35,6 +35,7 @@ const AHEAD = 6, MOST = 12; // frames that say it is another one than was though
 const SHORT = 8; // frames that show whether the view turns alike both ways
 const FAR = 0.17, THERE = 0.05; // radians from the hand: only then the aim has to be brought back at once; and until it is so near
 const HASTE = 0.45; // of the way in a frame, in two frames of four
+const SOON = 0.3; // the same when nobody knows yet how late the camera follows
 const LOUD = 0.006; // radians, to and fro, while the aim is nowhere near the hand: it has to show soon when the mouse works again
 const TRAILS = 20, NEAR = 4; // frames that show a camera which follows late, and how many of its moves it is behind at most
 
@@ -78,6 +79,8 @@ export class PagePull {
   held = false;
   /** The aim is far from the hand, and it is known that it is where the camera looks. */
   free = false;
+  /** That is known from a question alone, and not how late the camera follows. */
+  private fresh = false;
   /** For so many frames the page has had its camera pulled aside the other way; more than `SHORT`: and this way it has answered since. */
   private heard = 0;
   /** how much of a move the view does just now, both ways */
@@ -85,8 +88,11 @@ export class PagePull {
   /** how far the hand was from the aim the last time */
   private away = 0;
 
+  /** It has just been seen that the page follows the mouse: its camera is where it aims, however far the hand has gone from there meanwhile. */
+  trust(): void { this.free = this.fresh = true; this.away = Infinity; }
+
   /** The hand was away, or the player took aim. How much the camera turns usually is as it was. */
-  reset(): void { this.free = false; this.away = 0; this.last = null; this.rows = []; this.line = []; this.calm(); }
+  reset(): void { this.free = this.fresh = false; this.away = 0; this.last = null; this.rows = []; this.line = []; this.calm(); }
 
   /** Once a frame. `view`: where the page's camera looks; `sent`: how far the mouse was to turn it since the last time. Returns where the page aims. */
   poll(view: number, sent: number, now: number): number {
@@ -112,6 +118,7 @@ export class PagePull {
       const alike = this.bothWays();
       if (this.free ? alike === false || Math.abs(this.away) < THERE : alike) {
         this.free = !this.free;
+        this.fresh = false;
         this.calm();
       }
       if (this.free) return this.meant = view;
@@ -164,7 +171,7 @@ export class PagePull {
   send(away: number, share: number): number {
     const now = this.count & 2, back = away * share;
     this.away = away;
-    if (this.free) return now ? (HASTE * away) / this.part : 0;
+    if (this.free) return now ? ((this.fresh ? SOON : HASTE) * away) / this.part : 0;
     const { other } = this, lost = other && (this.held ? other.held : Math.abs(away) < FAR && (Math.abs(other.away) > FAR || (other.held && this.heard <= SHORT)));
     if (!other?.held) this.heard = 0;
     else if (this.heard < SHORT) this.heard++;
