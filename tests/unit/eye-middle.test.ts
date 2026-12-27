@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { aboutAhead, aboutMiddle, MIDDLE, ownCorners } from '../../src/core/eye-middle';
+import type { Matrix4, Object3D } from 'three';
+import { aboutAhead, aboutMiddle, aheadOf, MIDDLE, ownCorners, watchMiddles } from '../../src/core/eye-middle';
 
 const step = (body: string, more = '') => `uniform sampler2D map; varying vec2 vUv;\n${more}\nvoid main() { ${body} }`;
 const declared = (s: string) => s.replace('varying vec2 vUv;', `varying vec2 vUv; uniform highp vec2 ${MIDDLE};`);
@@ -75,6 +76,22 @@ describe('steps that count from the middle of the picture', () => {
     for (const as of ['uniform float uTan;', 'varying vec2 uTan;']) { const t = s.replace('uniform vec2 uTan;', as); expect(aboutAhead(t)).toBe(t); }
     const world = 'void main() { gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }';
     expect(aboutAhead(world)).toBe(world);
+  });
+  it('that slit is moved in a picture of any size, a step over the whole picture only in one as large as the page has it', () => {
+    const told: number[][] = [], own = (..._: unknown[]): void => {}, gl = { texStorage2D: own, shaderSource: own, attachShader: own, useProgram: own, getUniformLocation: () => 1, uniform2f: (_: unknown, x: number, y: number) => told.push([x, y]) };
+    watchMiddles(gl as unknown as RenderingContext);
+    const made = (source: string): object => { const shader = {}, program = {}; gl.shaderSource(shader, source); gl.attachShader(program, shader); return program; };
+    const slit = made('uniform vec2 uTan;\nvoid main() { vec2 p = position.xy; gl_Position = vec4(p / uTan, -1., 1.); }');
+    const lens = { elements: [0.5, 0, 0, 0, 0, 0.8, 0, 0, 0.25, -0.2] } as unknown as Matrix4;
+    const scene = (x: number): Object3D => ({ traverseVisible: (f: (o: unknown) => void) => f({ material: { uniforms: { uTan: { value: { isVector2: true, x, y: 1.25 } } } } }) }) as unknown as Object3D;
+    const drawn = (width: number, height: number, x = 2): number[] | undefined => {
+      told.length = 0;
+      aheadOf(gl, lens, [1000, 1100], { scene: scene(x), camera: { isPerspectiveCamera: true } as never, target: { width, height } as never, toScreen: false }, () => gl.useProgram(slit));
+      return told[0];
+    };
+    expect(drawn(1000, 1100)).toEqual([-0.125, 0.1]);
+    expect(drawn(1280, 720)).toEqual([-0.125, 0.1]);
+    expect(drawn(1280, 720, 3)).toBeUndefined(); // the reach of another lens
   });
 
   it('a step whose shader makes its corners out of their number, whatever the shape says', () => {

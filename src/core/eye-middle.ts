@@ -262,9 +262,10 @@ function knowsReach(scene: Object3D, e: ArrayLike<number>): boolean {
 export function aheadOf(gl: object, lens: Matrix4, size: readonly [number, number], step: { scene: Object3D; camera: FlatCamera; target: WebGLRenderTarget | null; toScreen: boolean }, draw: () => void): void {
   const m = watched.get(gl), { scene, camera, target, toScreen } = step, e = lens.elements;
   const whole = toScreen || (!!target && ofPicture(target, size));
-  if (!m || !whole || (!e[8] && !e[9])) return draw();
-  // What is worn may be drawn with the camera of the world: its corners do not ask that. A step over the whole picture never is.
-  const steps = !(camera as { isPerspectiveCamera?: boolean }).isPerspectiveCamera && (onlyCovers(scene, camera) || ownCorners(scene));
+  if (!m || (!whole && !m.wears) || (!e[8] && !e[9])) return draw();
+  // What is worn may be drawn with the camera of the world: its corners do not ask that. A step over the whole picture never is. What is worn sits
+  // where it does in a picture of any size, too: for a moment the page may draw at the size of its canvas.
+  const steps = whole && !(camera as { isPerspectiveCamera?: boolean }).isPerspectiveCamera && (onlyCovers(scene, camera) || ownCorners(scene));
   if (!steps && !(m.wears && knowsReach(scene, e))) return draw();
   m.during(-e[8]! / 2, -e[9]! / 2, steps, draw);
 }
