@@ -196,6 +196,8 @@ interface View {
   scenes: number;
   /** What the page draws now, with all that is drawn from inside it, goes to the screen. */
   toScreen: boolean;
+  /** The world that the page has last drawn by itself in VR, and not from inside a pipeline. When it is gone, it is really gone. */
+  open: Scene | null;
   device: object | null;
   /** any render target of the page */
   sample: WebGLRenderTarget | null;
@@ -634,7 +636,7 @@ export class Tab2VR {
     const v: View = {
       renderer, gpu, render: gpu ? turnedMirrors(renderer.render) : renderer.render, setAnimationLoop: renderer.setAnimationLoop,
       pageLoop: (how === 'late' && gpu?.getAnimationLoop?.()) || null, still: null, finished: null, xrLoop: null, selector: new SceneSelector(), plain: new WeakSet(), cameras: new CameraSelector(), reflections: new WeakSet(), camera: null,
-      canvasWidth: renderer.domElement.width, shape: 1, warmedUp: null, buffered: false, inside: false, copied: false, chain: gpu || !this.picksPicture ? null : new ViewChain(), finish: gpu ? null : new PageFinish(this.win, renderer.domElement), warm: false, sample: null, flat: false, window: null, drawnAt: -Infinity, foundAt: 0, depth: 0, scenes: 0, toScreen: false, device: null, lost: false, dropped: false, adapting: false, graphics: new Graphics(renderer),
+      canvasWidth: renderer.domElement.width, shape: 1, warmedUp: null, buffered: false, inside: false, copied: false, chain: gpu || !this.picksPicture ? null : new ViewChain(), finish: gpu ? null : new PageFinish(this.win, renderer.domElement), warm: false, sample: null, flat: false, window: null, drawnAt: -Infinity, foundAt: 0, depth: 0, scenes: 0, toScreen: false, open: null, device: null, lost: false, dropped: false, adapting: false, graphics: new Graphics(renderer),
     };
     this.views.push(v);
     this.log.info('renderer #' + ++this.found + ' found (' + how + '), ' + (gpu ? 'WebGPU, ' : '') + 'three r' + threeRevision(this.win));
@@ -801,6 +803,7 @@ export class Tab2VR {
     // The world is on the screen already, and this goes into a buffer of its own: a layer over it. Drawn as the world, it would need other shaders than the page has.
     const layer = this.picksPicture && !v.gpu && !this.eyeFrames && this.mainDrawn && !info.toScreen;
     if (candidate && !layer && (info.isMainScene = this.noteCandidate(v, scene, camera, width, null, !!v.gpu && v.depth === 1 && info.toScreen)) && !v.gpu && this.picksPicture) v.buffered = target !== null && target !== this.xrTarget;
+    if (info.isMainScene) v.open = scene;
     const inset = v.depth === 1 && info.toScreen && !info.isMainScene ? this.inset(v) : null;
     if (inset) {
       this.stats.aux++;
@@ -1751,7 +1754,7 @@ export class Tab2VR {
     const passes = this.scenePasses.of(quad);
     let mask = 0;
     for (const p of passes) if (this.noteCandidate(v, p.scene, p.camera, v.canvasWidth, null, true)) mask |= p.mask;
-    if (mask) v.inside = true; else if (!passes.length) v.selector.stays(this.win.performance.now());
+    if (mask) v.inside = true; else if (!passes.length && v.open !== v.selector.main) v.selector.stays(this.win.performance.now());
     return mask;
   }
 
@@ -1793,11 +1796,11 @@ export class Tab2VR {
 
   private windowed(v: View): boolean { return !!v.window && !!v.camera && this.win.performance.now() - v.window.at < WINDOW_AGE; }
 
-  /** A game may open its window, or close it, in the middle of a session: from one of its levels to the next. */
+  /** A game may open its window, or close it, in the middle of a session: from one of its levels to the next. The next one may also have a camera of its own. */
   private changeWindow(v: View, gpu: GpuRenderer): void {
     if (this.eyePipeline || !this.auto || !v.camera) return;
     const { frameSteps } = this, now = this.windowed(v), was = !!frameSteps?.window;
-    if (now === was && (!now || (frameSteps!.window!.scene === v.window!.scene && frameSteps!.window!.camera === v.window!.camera))) return;
+    if (now === was && (now ? frameSteps!.window!.scene === v.window!.scene && frameSteps!.window!.camera === v.window!.camera : !frameSteps || frameSteps.camera === v.camera)) return;
     // The page has only stopped for a while: a menu, a level that loads.
     if (!now && this.win.performance.now() - v.drawnAt > WINDOW_AGE) return;
     const next = choosePicture({ gpu: true, buffered: v.buffered, inside: v.inside, window: now, page: !v.window?.camera }, this.settings.fullPicture, this.autoTrouble);
@@ -2430,6 +2433,8 @@ export class Tab2VR {
       this.giveUp();
     } finally {
       this.inXrFrame = false;
+      // Between two frames a page may make its next level, and its steps then read the buffer of its canvas: three.js would give it the headset's.
+      if (this.frameSteps) v.gpu?.setOutputRenderTarget(null); // it is set anew before each frame
       this.evenBack?.();
       this.evenBack = null;
       this.wentOn = [];

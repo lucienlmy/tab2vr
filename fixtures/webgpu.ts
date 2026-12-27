@@ -17,6 +17,7 @@
 //   ?sheet                              with steps: one quad for all of them, which gets another material each time
 //   ?drop                               with steps: the page finishes its picture with a drop of light blue on the glass, right in the middle of its pixels
 //   ?start                              with window: the player has not moved yet, and stands in the middle of the world
+//                                       `__next(<color>, <x>)`: the next level, on land, with a scene, a camera and steps of its own; again: one more
 //   ?inner                              with steps: the world goes into the buffer that three.js itself has for the canvas, asked for in every frame
 //   ?tunes                              with steps: the page works its size out from its window, and does it again in the frame after `__tune = <pixels to a px>`, or at once on `__retune(<pixels to a px>)`
 //   ?pixels                             the last step of the pipeline, or of the steps, takes its picture pixel by pixel, as sharpening does
@@ -360,6 +361,23 @@ if (mode === 'window') { // a drop of water: the player's red box with a flat ca
     renderer.render(deep, depth);
     renderer.setRenderTarget(null);
     renderer.render(top, lens);
+  };
+  // Through the water and up to the land: a world of its own, with its own camera, drawn into the buffer that three.js has for the canvas. It is
+  // made whenever that is asked for, also between two frames, and its last step goes on reading what was there then.
+  (window as unknown as { __next(color: number, x: number): void }).__next = (color, x) => {
+    const land = new THREE.Scene(), eye = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.1, 100), inner = () => (renderer as unknown as { _getFrameBufferTarget(): THREE.RenderTarget })._getFrameBufferTarget();
+    const box = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.6, 0.6), new THREE.MeshBasicNodeMaterial({ color }));
+    land.background = new THREE.Color(0x000040);
+    eye.position.set(x, 1.6, 0);
+    box.position.set(x, 1.6, -3);
+    land.add(box, ...[-1, 0, 1].map((i) => { const m = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, 0.1), new THREE.MeshBasicNodeMaterial({ color: 0x00a0a0 })); m.position.set(x + i, 0.6, -3); return m; }));
+    const shown = new THREE.RenderPipeline(renderer, texture(inner().texture));
+    steps = () => {
+      renderer.setRenderTarget(inner());
+      renderer.render(land, eye);
+      renderer.setRenderTarget(null);
+      shown.render();
+    };
   };
 }
 if (mode === 'cards') { // a menu: a red picture and a magenta one stand under the page's cyan words, px by px, and a yellow box is far behind them. The camera carries them, or (&still) stands before them

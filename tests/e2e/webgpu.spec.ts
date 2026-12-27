@@ -693,6 +693,26 @@ for (const [when, query] of [['', ''], [', before the player has moved', '&start
   expect(errors).toEqual([]);
 });
 
+test('from a world behind a window to the next level, made in the middle of VR and with a camera of its own, and on to one more', async ({ page }, info) => {
+  const errors = await open(page, 'mode=window&start');
+  await expect.poll(async () => (await eyes(page, 'red')).left.count, { message: 'the page before VR', timeout: 20_000 }).toBeGreaterThan(100);
+  await enterVr(page);
+  await page.waitForTimeout(1000);
+  const next = (color: number, x: number) => page.evaluate(([c, x]) => { (window as unknown as { __next(c: number, x: number): void }).__next(c!, x!); }, [color, x]); // between two frames
+  for (const [color, name, x] of [[0xa0a000, 'yellow', 0], [0xa00000, 'red', 40]] as const) {
+    await next(color, x);
+    await expect.poll(async () => { const e = await eyes(page, name); return Math.min(e.left.count, e.right.count); }, { message: `the ${name} level is there`, timeout: 15_000 }).toBeGreaterThan(100);
+    await info.attach(name, { body: await page.screenshot(), contentType: 'image/png' });
+    const at = await eyes(page, name);
+    expect(at.left.x - at.right.x, 'each eye sees it from its own place').toBeGreaterThan(0.008);
+    await page.evaluate(() => { window.__xrDevice.position.set(0.3, 1.6, 0); });
+    await expect.poll(async () => (await eyes(page, name)).left.x, 'the head moves in it').toBeLessThan(at.left.x - 0.03);
+    await page.evaluate(() => { window.__xrDevice.position.set(0, 1.6, 0); });
+  }
+  expect((await report(page)).log.filter((l) => /error/i.test(l))).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
 for (const [how, query] of [['its camera carries', ''], ['stand before its camera', '&still']] as const) test(`pictures of a menu that ${how}, laid out by the px of its words: they stay at them in VR`, async ({ page }, info) => {
   const errors = await open(page, 'mode=cards&ui=menu' + query);
   await expect.poll(async () => (await eyes(page, 'red')).left.count, { message: 'the page before VR', timeout: 20_000 }).toBeGreaterThan(100);

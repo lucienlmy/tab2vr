@@ -173,7 +173,7 @@ export class FrameSteps {
   /** `place`: puts the rig where the page's camera is, and tells what the eyes see from there. */
   constructor(
     private readonly win: Window, private readonly renderer: WebGLRenderer, private readonly gpu: GpuRenderer, private readonly render: WebGLRenderer['render'],
-    private readonly camera: PerspectiveCamera, private readonly world: () => Scene | null, private readonly place: (what?: 'world' | 'again') => readonly Eye[], private readonly scale: () => number,
+    readonly camera: PerspectiveCamera, private readonly world: () => Scene | null, private readonly place: (what?: 'world' | 'again') => readonly Eye[], private readonly scale: () => number,
     /** The page's own lens, see `HeadCamera.ownLens`. */
     private readonly ownLens: () => number,
     private readonly middle: LensMiddle,
