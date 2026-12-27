@@ -481,6 +481,9 @@ export class Tab2VR {
       this.ui.solid = (c) => { const v = by(c); return !!v && (!seesThrough(v) || v.renderer.getContext?.()?.getContextAttributes?.()?.alpha === false); };
       this.ui.game = (c) => { const v = by(c); return !!v && (!this.active || v === this.active); };
     }
+    // A profile that doesn't say what the page's menus are: many texts during play are no menu, and with one the ray would take the triggers from a game
+    // that has them for itself. Where the profile puts the sticks on keys the ray stays: the page's own buttons are pressed with it during play.
+    if (this.own && !this.own.menus && !this.own.keys?.['left-stick-up']) this.ui.guess = (l) => guessMenu(win, l);
     this.pointer = new LaserPointer(win, this.gamepad.gate, { close: () => this.closeScreen(), changed: () => { if (this.ui.state === 'menu') this.ui.hurry(); else this.ui.refreshSoon(); }, barShift: () => this.ui.barShift, onBar: (x, y) => this.ui.onBar(x, y), sheet: (el) => this.ui.isSheet(el), shown: (x, y) => this.ui.shows(x, y), miss: (el) => this.pressAnywhere(el) });
     this.log.onLine((line) => {
       if (!line.startsWith(ADVICE) && isOutOfMemory(line)) this.setTrouble(OUT_OF_MEMORY);

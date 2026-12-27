@@ -603,3 +603,38 @@ for (const elsewhere of [false, true]) for (const closed of ['', '&faded']) test
   await expect.poll(() => mode(page)).toBe('off');
   expect(await errors(page)).toEqual([]);
 });
+
+test('a game with a gamepad of its own and a profile that says nothing of its menus: a race with many texts around it is no menu, a screen in front of it is', async ({ page, baseURL }) => {
+  const site = 'https://ridgeline-mtb.vercel.app/'; // its profile stands for all of these
+  await page.route(site + '**', async (route) => route.fulfill({ response: await route.fetch({ url: baseURL + '/' + route.request().url().slice(site.length) }) }));
+  await page.addInitScript({ path: 'dist/test/emulator.js' });
+  await page.addInitScript({ path: 'dist/tab2vr.user.js' });
+  await page.goto(site + '?three=three&ui=none');
+  await expect.poll(() => frames(page)).toBeGreaterThan(5);
+  await page.evaluate(() => {
+    const texts = ['LAP 1/3', 'POS 4/8', 'TIME 00:41', 'BEST 00:39', '56 KM/H', 'NITRO 60%', 'ANNA', 'BORIS', 'CLARA', 'DAVID', 'EMMA', 'FELIX'];
+    document.body.insertAdjacentHTML('beforeend', `<div id="race">${texts.map((t, i) => `<p style="position:fixed;z-index:2147483000;margin:0;left:${i % 2 ? 1080 : 40}px;top:${120 + (i >> 1) * 80}px">${t}</p>`).join('')}
+      <button id="pause" style="position:fixed;z-index:2147483000;left:940px;top:120px;width:90px;height:60px">Pause</button></div>
+      <div id="paused" hidden style="position:fixed;inset:0;z-index:2147483001;background:#000a"><button id="resume" style="position:absolute;left:540px;top:330px;width:200px;height:60px">Resume</button></div>`);
+    const paused = document.getElementById('paused')!;
+    document.getElementById('pause')!.onclick = () => { paused.hidden = false; };
+    document.getElementById('resume')!.onclick = () => { paused.hidden = true; };
+  });
+  await enterVr(page);
+  await page.waitForTimeout(4000); // the mouse has just been used
+  expect(await mode(page), 'the race has the controllers').toBe('off');
+  await aimAt(page, page.locator('#pause'));
+  await button(page, 'trigger', 1);
+  await expect.poll(() => pressed(page), 'the gas, with the hand towards a button of the page').toContain(7);
+  await button(page, 'trigger', 0);
+  await page.waitForTimeout(300);
+  await expect(page.locator('#paused'), 'the race goes on').toBeHidden();
+  await page.evaluate(() => { document.getElementById('paused')!.hidden = false; });
+  await expect.poll(() => mode(page)).toBe('menu');
+  await page.waitForTimeout(300); // the screen comes to its place
+  await aimAt(page, page.locator('#resume'));
+  await pull(page);
+  await expect(page.locator('#paused')).toBeHidden();
+  await expect.poll(() => mode(page), 'and it is a race again').toBe('off');
+  expect(await errors(page)).toEqual([]);
+});
