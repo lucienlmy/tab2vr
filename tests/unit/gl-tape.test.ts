@@ -269,6 +269,22 @@ describe('the second eye on WebGL', () => {
     expect(w.frame(3).turns, 'said again').toBe(1);
   });
 
+  it.each(['a map of shadows', 'a thing'])('%s that is drawn in every other picture does not keep the eyes being compared for ever', (what) => {
+    const home = 0x8d40, maps = [{}, {}], blinks = { numbers: new Map<object, number[]>(), names: new Map<object, string>() };
+    let t = 0, eye = 0;
+    const w = world({ rows: (gl) => {
+      const call = (n: string, ...a: unknown[]): unknown => (gl[n] as (...a: unknown[]) => unknown)(...a);
+      if (what === 'a thing') { if (t % 2) return; w.renderer.state.useProgram(blinks); } else if (eye) return; else call('bindFramebuffer', home, maps[t % 2]);
+      (gl.count as () => void)(); call('drawElements', 4, 3, 5123, 0);
+      if (what !== 'a thing') call('bindFramebuffer', home, w.buffers[0]);
+    } });
+    w.renderer.info.programs.push({ program: blinks, getUniforms: () => ({ seq: [] }) } as never);
+    for (; t < 100; t++) w.frame(t * 0.01, (i) => { eye = i; });
+    expect(w.tape.stats.why).toBe('');
+    expect(w.tape.stats.played).toBeGreaterThan(80);
+    for (; t < 102; t++) { const { second, turns } = w.frame(t * 0.01, (i) => { eye = i; }); expect(turns, 'said again').toBe(1); alike(second, w.truth()); }
+  });
+
   it('nor do things that have come in another order for one eye, but always another order does', () => {
     const shapes = [{}, {}], run = (from: number, to: number): ReturnType<typeof world> => {
       const w = world();
