@@ -791,6 +791,32 @@ test('a pause menu over most of the window hides the HUD behind it, filled or of
   await expect.poll(texts, 'two of them').toEqual(['Resume']);
 });
 
+test('a screen or a window of the page that has the focus itself hides what is under it, a button with the focus is still the chosen one', async ({ page }) => {
+  await open(page, 'mode=composer');
+  await page.evaluate(() => document.body.insertAdjacentHTML('beforeend', `<b style="position:fixed;left:600px;top:340px;font-size:30px;z-index:10">Speed</b><div id="room" tabindex="-1" style="position:fixed;z-index:20"><button>Garage</button></div>`));
+  await enterVr(page);
+  const seen = () => page.evaluate(() => {
+    const { items, boxes } = (window.__tab2vr as unknown as { ui: { last: { items: Array<{ text: string }>; boxes: Array<{ kind: string; own: boolean }> } } }).ui.last;
+    return [items.map((i) => i.text).filter((t) => /Speed|Garage/.test(t)).sort().join(), boxes.filter((b) => !b.own && b.kind === 'selected').length];
+  });
+  const show = (css: string, focus: string, name = '') => page.evaluate(([css, focus, name]) => {
+    const room = document.getElementById('room')!;
+    room.style.cssText = 'position:fixed;z-index:20;' + css; room.className = name!;
+    (document.activeElement as HTMLElement | null)?.blur();
+    if (focus) document.querySelector<HTMLElement>(focus)!.focus();
+  }, [css, focus, name]);
+  const all = 'inset:0;', part = 'left:440px;top:200px;width:400px;height:320px;', shaded = 'background:radial-gradient(#234, #012)';
+  for (const [css, focus, name, want] of [
+    [all + shaded, '', '', ['Garage', 0]], [all + shaded, '#room', '', ['Garage', 0]], [all + shaded, '', 'selected', ['Garage', 0]], [all + shaded, '#room button', '', ['Garage', 1]],
+    [all, '#room', '', ['Garage,Speed', 0]], [part + 'background:#123', '#room', '', ['Garage', 1]], [part, '#room', '', ['Garage,Speed', 1]],
+  ] as const) {
+    await show(all, '#room button'); // another picture between two of them, or the last reading would do for the next one
+    await expect.poll(seen).toEqual(['Garage,Speed', 1]);
+    await show(css, focus, name);
+    await expect.poll(seen, `${css} ${focus} ${name}`).toEqual(want);
+  }
+});
+
 test('a menu lies on its own panel in VR, however large: filled, thin or of frosted glass; what is under the canvas of the game and a clear middle stay out of it', async ({ page }) => {
   await open(page, 'mode=composer');
   await page.evaluate(() => document.body.insertAdjacentHTML('beforeend', `<div style="position:fixed;inset:0;z-index:-1;background:#a00"></div>

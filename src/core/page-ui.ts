@@ -398,10 +398,12 @@ export function* readingPageUi(win: Window & typeof globalThis, cover?: string, 
     const button = tag === 'button' || el.getAttribute('role') === 'button' || (input && /^(button|submit|reset)$/.test(input.type));
     const full = bars && !own && el.matches(bars) ? el.firstElementChild : null;
     const plate = !!plates && !own && el.matches(plates);
-    const selected = own ? el.hasAttribute(LIT) : el.matches(SELECTED) || el === doc.activeElement;
+    const chosen = own ? el.hasAttribute(LIT) : el.matches(SELECTED) || el === doc.activeElement, room = chosen && coloured && !own && !button && !input ? roomOf(el, width * height, win) : undefined;
+    const selected = chosen && room !== 'screen';
     // Many pages make the shade under a window a button, so that a click beside the window closes it.
     const shade = button && !input && !el.textContent?.trim() && el instanceof win.HTMLElement && el.offsetWidth * el.offsetHeight > width * height * 0.8;
     if (coloured && !own && (!button || shade) && !selected && !input && el instanceof win.HTMLElement) { readPlate(el); if (!el.firstChild) readHung(el); readTold(el); return; }
+    if (room === 'window') readPlate(el as HTMLElement); // the light around it tells that this is a menu, but it is a window all the same
     if (!button && !selected && !plate && !full && !input && tag !== 'select' && tag !== 'textarea') return;
     const r = el.getBoundingClientRect();
     const { opacity, clip, linear } = inherited(el);
@@ -582,6 +584,14 @@ export function isWhole(cs: Pick<CSSStyleDeclaration, 'backgroundColor' | 'backg
 const FAINT = 0.3; // a thinner layer counts for nothing
 const LEFT = 0.3; // of the light of what is under several layers: less can hardly be read on a monitor
 const UNREADABLE = 4; // px: letters behind it are only a smear
+
+/** Pages put the focus on a whole screen or window, so that keys work in it, or call a screen selected. It is not a chosen thing in a menu but what the menu stands on, and it hides what is under it. */
+function roomOf(el: Element, area: number, win: Window & typeof globalThis): 'screen' | 'window' | undefined {
+  if (!(el instanceof win.HTMLElement) || el === el.ownerDocument.body) return;
+  const { width, height } = el.getBoundingClientRect();
+  if (width * height >= area * 0.5) return 'screen';
+  return el.tabIndex < 0 && (el.matches('dialog,[role="dialog"],[role="alertdialog"]') || el.querySelector('button,input,select,textarea,a[href],[role="button"]')) ? 'window' : undefined;
+}
 
 /** The dialog that has the rest of the page out of reach: only what is in it is read, and the pictures and drawings of the rest go with their texts. */
 export function modalOf(doc: Document): HTMLDialogElement | undefined { return [...doc.getElementsByTagName('dialog')].filter((d) => d.open && d.matches(':modal')).at(-1); }
