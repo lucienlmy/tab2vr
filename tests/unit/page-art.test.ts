@@ -120,3 +120,17 @@ it('what lies on a panel made of a picture is painted over the picture, and the 
   expect(order(false, [{ kind: 'button', x: 5, y: 5, w: 70, h: 70, color: '#00f' } as Box, { kind: 'plate', x: 30, y: 30, w: 10, h: 10, color: '#0f0' } as Box]), 'a badge on a button').toEqual(['#111', '#321', '#f00', '#00f', '#0f0', '#432', 'wood']);
   expect(order(true, [{ kind: 'button', x: 5, y: 5, w: 70, h: 70, color: '#00f' } as Box]), 'the face of a button').toEqual(['#111', '#321', '#f00', '#00f', '#432', 'wood']);
 });
+
+it('dark words on a button of brass stand on something light when the picture is not there, also in a dark window (Survive The Night)', () => {
+  const fills = (brass: boolean) => {
+    const done: string[] = [], ctx = new Proxy({ fillStyle: '' } as Record<string, unknown>, {
+      get: (o, k: string) => k === 'fill' ? () => { done.push(String(o.fillStyle)); } : k === 'drawImage' ? () => { done.push('brass'); } : o[k] ?? (() => {}),
+    }) as unknown as CanvasRenderingContext2D;
+    const at = { x: 20, y: 20, w: 40, h: 20 };
+    const boxes = [{ kind: 'plate', x: 0, y: 0, w: 90, h: 90, color: '#112' }, { kind: 'button', ...at, color: 'rgba(120, 78, 20, 0.27)', edge: '#fd9', paper: true }] as Box[];
+    drawPageUi(ctx, { x: 0, y: 0, w: 100, h: 100 }, { state: 'menu', items: [], boxes, pictures: brass ? [{ ...at, canvas: {} as HTMLImageElement }] : [] }, '', 'none', { width: 100, height: 100 });
+    return done;
+  };
+  expect(fills(false)).toEqual(['#112', 'rgba(255,255,255,0.75)', 'rgba(120, 78, 20, 0.27)']);
+  expect(fills(true)).toEqual(['#112', 'brass', 'rgba(120, 78, 20, 0.27)']);
+});

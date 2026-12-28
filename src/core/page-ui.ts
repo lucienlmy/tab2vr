@@ -67,6 +67,8 @@ export interface Box extends Rect {
   without?: Rect[];
   /** how much of its light comes through what the page has laid over it, see `lightOn` */
   light?: number;
+  /** button: a picture of the page is under its dark words, and `color` is at most a tint over that, see `papered` */
+  paper?: true;
   /** checkbox: 0 / 1; slider and bar: 0…1 */
   value?: number;
   /** plate: it lies over the pictures of a button, under its words, see `readOver` */
@@ -423,7 +425,8 @@ export function* readingPageUi(win: Window & typeof globalThis, cover?: string, 
     if (button && !plate) {
       const plain = coloured ? colorOf(cs) : cs.backgroundColor, back = plain && !coloured ? null : backOf(el, win, !!plain), color = back ? backColor(back) : plain; // of a gradient, its average
       const filled = !!color && alphaOf(color) > 0.1, line = coloured && !own && parseFloat(cs.borderTopWidth) && parseFloat(cs.borderBottomWidth) && cs.borderTopStyle !== 'none' && alphaOf(cs.borderTopColor) > 0.1 && r.width * r.height <= width * height * 0.35;
-      if ((filled || line) && cutOf(cs.clipPath, r.width, r.height) >= MOST && !(art && hasCut(cs))) box('button', { ...(filled && { color }), ...(line && { edge: cs.borderTopColor }), round: roundOf(cs, el, r), ...(coloured && !own && el instanceof win.HTMLElement && shapeOf(el, cs, r, linear, plain ? null : back)), ...(filled && coloured && !own && (!plain || color === plain) && (gaugeOf(cs, r, r.left, r.top, 1) ?? fadeOf(cs, r, r.left, r.top, 1))) });
+      const paper = coloured && !own && !back && papered(cs);
+      if ((filled || line || paper) && cutOf(cs.clipPath, r.width, r.height) >= MOST && !(art && hasCut(cs))) box('button', { ...(filled && { color }), ...(line && { edge: cs.borderTopColor }), ...(paper && { paper }), round: roundOf(cs, el, r), ...(coloured && !own && el instanceof win.HTMLElement && shapeOf(el, cs, r, linear, plain ? null : back)), ...(filled && coloured && !own && (!plain || color === plain) && (gaugeOf(cs, r, r.left, r.top, 1) ?? fadeOf(cs, r, r.left, r.top, 1))) });
       if (shaped && coloured && !own && el.childElementCount && el instanceof win.HTMLElement && r.width * r.height <= width * height * 0.35) readOver(el, r, back, opacity);
     }
     if (input) {
@@ -659,6 +662,8 @@ export function cutOf(clipPath: string, w: number, h: number): number {
   const twice = at.reduce((sum, [x, y], i) => { const [nx, ny] = at[(i + 1) % at.length]!; return sum + x * ny - nx * y; }, 0);
   return Math.min(1, Math.abs(twice) / 2 / (w * h));
 }
+/** Dark words on a picture of the page, brass or paper, with at most a tint over it. Without the picture they would be dark on dark. */
+const papered = (cs: CSSStyleDeclaration): true | undefined => (cs.backgroundImage.includes('url(') && alphaOf(cs.backgroundColor) <= 0.1 && !solidOf(cs) && isDark(cs.color)) || undefined;
 const MOST = 0.7; // of its box: cut corners and slanted sides are still a button
 
 /** Nothing but a shadow that fades away, in a corner or along an edge: one colour all over would be a pane in front of the game. */
@@ -1485,7 +1490,10 @@ export function drawPageUi(
     const [x, y, w, h] = [b.x * s, b.y * s, b.w * s, b.h * s];
     const value = Math.max(0, Math.min(1, b.value ?? 0));
     if (b.kind === 'button') { shapeBox(b, 8);
-      if (!frames.includes(b)) fillBox({ ...b, color: b.color ?? '#444' });
+      if (b.paper) { // its picture is there, or something as light has to be
+        if (!content.pictures?.some((p) => inside(b, p) && p.w * p.h < b.w * b.h * 2)) { ctx.fillStyle = LIGHT; ctx.fill(); }
+        if (b.color) fillBox(b);
+      } else if (!frames.includes(b)) fillBox({ ...b, color: b.color ?? '#444' });
       else if (backdrop !== 'solid' && !stands(b)) {
         const words = content.items.filter((t) => inside(t, b)), first = words[0]?.color ?? '', grey = quiet(first);
         if (grey) for (const t of words) lighter.set(t, grey);
