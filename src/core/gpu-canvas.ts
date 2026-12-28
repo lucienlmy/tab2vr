@@ -5,6 +5,7 @@ import type { GpuRenderer } from './webgpu';
 import type { Material, Mesh, Object3D, WebGLRenderer, WebGLRenderTarget } from './three';
 import { baseCtor } from './three';
 import type { Bend } from './lens-grid';
+import { eyeBehind } from './old-gpu';
 
 interface Drawn { object?: Object3D; getNodeBuilderState?(): { fragmentShader?: string | null } }
 export interface Backend { device: GPUDevice; get(of: object): { texture?: GPUTexture }; draw(object: Drawn, ...rest: unknown[]): void }
@@ -96,10 +97,12 @@ export class GpuCanvas {
 
   /** `paint` draws the whole picture, `width` x `height`; it, or a part of it, then fills layer `i` of `screen`. With `corners` it hangs there, and all around it is dark. */
   draw(screen: WebGLRenderTarget, i: number, width: number, height: number, paint: (canvas: WebGLRenderTarget) => void, part: Part = WHOLE, corners: readonly number[] | null = null, bent: Bent | null = null): void {
-    const { renderer: r, backend } = this, from = this.picture(screen, i, width, height, paint), to = backend.get(screen.texture).texture;
+    const { renderer: r, backend } = this, from = this.picture(screen, i, width, height, paint), alone = eyeBehind(screen, i);
+    if (alone) r.clear(); // three.js makes its texture only when it draws there itself, and here only the card does
+    const to = backend.get((alone ?? screen).texture).texture;
     if (!from || !to) return;
     const { device } = backend, encoder = device.createCommandEncoder();
-    const view = to.createView({ dimension: '2d', baseArrayLayer: i, arrayLayerCount: 1, baseMipLevel: 0, mipLevelCount: 1 });
+    const view = to.createView({ dimension: '2d', baseArrayLayer: alone ? 0 : i, arrayLayerCount: 1, baseMipLevel: 0, mipLevelCount: 1 });
     const pass = encoder.beginRenderPass({ colorAttachments: [{ view, loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 1] }] });
     if (corners) {
       const hang = this.hang ??= this.hanging(device, to.format), buffer = hang.buffers[i] ??= device.createBuffer({ size: 64, usage: 0x40 | 0x8 });

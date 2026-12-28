@@ -89,7 +89,7 @@ test('a pipeline that bends its picture like the lens of a camera: with the lens
     await page.waitForTimeout(2000);
     if (!bends) expect(await log()).not.toContain('bends it');
     const red = await eyes(page, 'red');
-    await info.attach('vr' + query, { body: await page.screenshot(), contentType: 'image/png' });
+    await info.attach('vr' + query, { path: await page.screenshot({ path: info.outputPath(`vr${bends ? '-bent' : ''}.png`) }).then(() => info.outputPath(`vr${bends ? '-bent' : ''}.png`)), contentType: 'image/png' });
     expect(errors).toEqual([]);
     return red;
   };

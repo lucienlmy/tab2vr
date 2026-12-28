@@ -138,6 +138,8 @@ export class EyePipeline {
   private readonly canvas: GpuCanvas;
   /** Does the page bend its picture? */
   private readonly lensOf: GpuLens;
+  /** The page's last step as it was then. */
+  private lensFor: { output: unknown; version: number } | null = null;
   /** How many times as large as the eye's its picture is then. */
   private grow: readonly [number, number] = [1, 1];
   private held: HeldPicture;
@@ -181,6 +183,8 @@ export class EyePipeline {
     if (this.held.ready) this.release();
     this.skipped = 0;
     this.drawQuad(quad, quadCamera, camera, eyes, target);
+    const made = this.madeOf(quad);
+    if (made.output !== this.lensFor?.output || made.version !== this.lensFor?.version) { this.lensFor = made; this.lensOf.news.changed(); }
     if (this.lensOf.news.due()) this.lookAtLens(quad, quadCamera, camera, eyes, target);
   }
 

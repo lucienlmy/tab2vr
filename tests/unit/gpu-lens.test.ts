@@ -47,4 +47,18 @@ describe('a page on WebGPU that bends its picture', () => {
     expect(news.take(none)).toBe(true);
     expect(news.bend).toBeNull();
   });
+
+  it('is not looked for again and again where there is none', () => {
+    const news = new LensNews(), looks = (frames: number, shown: typeof none | null) => { let n = 0; for (let i = 0; i < frames; i++) if (news.due()) { n++; news.sent(); news.take(shown); } return n; };
+    expect(looks(10_000, none)).toBe(1);
+    news.changed();
+    expect(looks(10_000, none)).toBe(1);
+    news.again(); // its menu has been open
+    expect(looks(10_000, none)).toBe(1);
+    news.again();
+    expect(looks(100_000, null)).toBeLessThan(9);
+    news.again();
+    expect(looks(100, bulge)).toBe(3); // two to believe it, and one with the new lenses
+    expect(looks(10_000, bulge)).toBeGreaterThan(3); // the page may set it otherwise
+  });
 });

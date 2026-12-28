@@ -37,6 +37,11 @@ export function canLearn(renderer: GpuRenderer): boolean {
 }
 
 const known = new WeakMap<object, OldGpu>();
+/** The headset's target as everybody knows it, and the two that three.js draws to. */
+const behind = new WeakMap<object, readonly Target[]>();
+
+/** Where the picture of eye `i` really lies, for what goes there past three.js. Null: in its layer of `screen`. */
+export const eyeBehind = (screen: Target, i: number): Target | null => behind.get(screen)?.[i] ?? null;
 
 /** three.js's own draw. In a session of ours, what goes to the headset is drawn once for each eye. */
 export function eyeByEye(render: Render): Render {
@@ -126,6 +131,7 @@ export class OldGpu {
     const make = () => { const t = new TargetC(width, height, { depthBuffer: true, samples: 0, generateMipmaps: false }); t.texture.name = 'headset'; return t; };
     this.front = make();
     this.targets = [make(), make()];
+    behind.set(this.front, this.targets);
     this.put(xr, 'getBaseLayer', () => ({ textureWidth: width, textureHeight: height, constructor: { name: eyes.layerName } }));
     this.stand();
     loop.stop();

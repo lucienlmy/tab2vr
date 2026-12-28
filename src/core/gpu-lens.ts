@@ -54,24 +54,31 @@ export class LensNews {
   private doubt: Lens | null = null;
   private waits = SOON;
   private vain = 0;
+  /** The page leaves its picture as it is, or never shows the spots. Every look goes through all its effects, and one that measures how bright the world is sees a dark one: no more of them without a reason. */
+  private rests = false;
+  private reason = false;
 
   /** A frame has been drawn. Is it time for a look? */
-  due(): boolean { return --this.waits <= 0; }
+  due(): boolean { return --this.waits <= 0 && (!this.rests || this.reason); }
+
+  /** The page's last step is another one now. Some change it all the time: no reason to look at once. */
+  changed(): void { this.reason = true; }
 
   /** Something may be different now: the page's menu was open, or its picture has another shape. */
-  again(waits = LATER): void { this.waits = Math.min(Math.max(this.waits, 1), waits); this.vain = 0; }
+  again(waits = LATER): void { this.waits = Math.min(Math.max(this.waits, 1), waits); this.vain = 0; this.rests = false; }
 
   /** On its way: no other one until it is here. */
-  sent(): void { this.waits = Infinity; }
+  sent(): void { this.waits = Infinity; this.reason = false; }
 
   /** Null: no spots to be seen, something was in the way. Returns whether another lens is known now. */
   take(lens: Lens | null): boolean {
-    if (!lens) { this.waits = Math.min(LONG, LATER * 2 ** ++this.vain); return false; }
+    if (!lens) { this.waits = Math.min(LONG, LATER * 2 ** ++this.vain); this.rests = this.waits === LONG; return false; }
     this.vain = 0;
+    this.rests = false;
     const known = this.doubt;
     this.doubt = lens;
     const now = lens.strength ? lens.bend : null;
-    if (!differ(now, this.bend, LEAST)) { this.doubt = null; this.waits = LONG; return false; }
+    if (!differ(now, this.bend, LEAST)) { this.doubt = null; this.waits = LONG; this.rests = !this.bend; return false; }
     if (!known || differ(now, known.strength ? known.bend : null, ALIKE)) { this.waits = LATER; return false; }
     this.doubt = null;
     this.bend = now;
