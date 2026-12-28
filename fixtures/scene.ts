@@ -60,6 +60,7 @@
 //   ?call=on | resized                  composer: a world of its own, all magenta, over an HTML element high on the right: it asks for the place of that in every
 //                                               frame. resized: and it sets the size of its canvas by its window, in a frame, whenever it has another one
 //   ?flat=on | corner                   raf: draws two marks over its world with a flat camera, sprites without a mesh; corner: only into a small part of its picture
+//   ?slant=on | up | map                raf, composer: a camera without perspective shows its world, at a slant from the side; up: straight ahead, as gauges are drawn; map: straight down
 //   ?trail=on                           composer: what has been seen fades out over the next frames
 //   ?drive=walk | steps | car | plane | board | above | range     game: W, A, S and D walk, drive a car, or steer what flies by itself
 //   ?cull=own                           looks up, and leaves out the red box itself when that is not in view
@@ -123,6 +124,13 @@ above.position.y = 20;
 above.lookAt(0, 0, 0);
 camera.position.set(0, 1.6, 3);
 let foot = 0.05;
+const tall = 2, slant = params.has('slant') ? new THREE.OrthographicCamera((-tall * innerWidth) / innerHeight / 2, (tall * innerWidth) / innerHeight / 2, tall / 2, -tall / 2, 0.1, 60) : null;
+if (slant) {
+  const how = params.get('slant');
+  if (how === 'map') slant.up.set(0, 0, -1);
+  slant.position.set(how === 'on' ? 8 : 0, how === 'up' ? 1.6 : 11.6, how === 'map' ? 1.8 : 11.8);
+  slant.lookAt(0, 1.6, 1.8);
+}
 scene.add(new THREE.HemisphereLight(0xffffff, 0x404040, finished ? (mode === 'raf' && Number(THREE.REVISION) >= 152 ? 0.15 : mode === 'raf' ? 0.6 : 1) : 3)); // the others leave out the curve of the screen, which makes them darker
 
 const box = (color: number, x: number, y: number, z: number) => {
@@ -263,7 +271,7 @@ if (layer) layer.pane.material = new THREE.MeshBasicMaterial({ map: layer.buffer
 if (over || layer) held.position.set(0.1, -0.08, -0.6);
 if (mode === 'composer' || mode === 'normals' || mode === 'game' || shooter) {
   composer = params.has('mask') ? new EffectComposer(renderer, new THREE.WebGLRenderTarget(innerWidth, innerHeight, { stencilBuffer: true, type: THREE.HalfFloatType })) : params.has('samples') ? new EffectComposer(renderer, Object.assign(new THREE.WebGLRenderTarget(innerWidth, innerHeight, { samples: Number(params.get('samples')), type: THREE.HalfFloatType }), { storeMultisampledDepthBuffer: false })) : new EffectComposer(renderer);
-  const world = new RenderPass(scene, camera);
+  const world = new RenderPass(scene, slant ?? camera);
   if (turns) { const { render } = world; world.render = function (...a) { turned(() => render.apply(this, a)); }; }
   composer.addPass(world);
   if (shooter) {
@@ -1208,7 +1216,7 @@ function frame(time = 0): void {
     if (inset) { renderer.setClearColor(0x203040, 1); renderer.setViewport(0, 0, innerWidth, innerHeight); }
     shine?.update(renderer, scene);
     if (face?.drawn) drawFace(face); // only when somebody asks for a new one
-    renderer.render(scene, camera);
+    renderer.render(scene, slant ?? camera);
     inset?.();
   }
   wetAfter?.();
