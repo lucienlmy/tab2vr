@@ -2,53 +2,113 @@
 // depth like any other, only that camera has no place to stand in: everything in its picture is equally near. So the player gets one that has. It looks
 // the same way at the same middle, from as far as makes what lies there just as large in the picture. The page goes on with its own camera: outside VR
 // nothing changes, and what it looks up under the mouse is still what is seen there.
+//
+// How far off that middle is, the page's picture does not say: it would be the same with everything twice as near. The camera may even stand in the
+// midst of its world, and see what is behind it. So rays go down from all over the picture, and tell how high the things lie that it shows. That
+// height stays while the page moves its camera about: a player who went up and down with every roof under the middle would get sick.
 import type { OrthographicCamera, PerspectiveCamera, Scene } from 'three';
+import { meets } from './from-above';
 import { baseCtor, type WebGLRenderer } from './three';
 
 type Numbers = { elements: ArrayLike<number> };
+type V3 = [number, number, number];
+interface Flat { matrixWorld: Numbers; projectionMatrix: Numbers; near: number; far: number }
 /** In units of the page. `middle`: what is in the middle of the picture; `away`: how far from it the player's camera is. */
-export interface Stand { middle: [number, number, number]; away: number; width: number; height: number }
+export interface Stand { middle: V3; away: number; width: number; height: number }
 
 const HALF = Math.tan((25 * Math.PI) / 180); // of the lens: about as much as a window on the PC is of what somebody sees
 /** The sine of how steeply it looks down. Gauges, menus and games on a plane look straight ahead, a map straight down. */
 const LEAST = 0.15, MOST = 0.985;
 const GUESS = 2; // heights of the picture: a camera that looks down at no ground
+/** Where the rays go down, in halves of the picture. */
+const SPOTS = [[0, 0], [-0.5, 0], [0.5, 0], [0, 0.5], [0, -0.5], [-0.4, 0.4], [0.4, -0.4]] as const;
+/** Of the way to the player: what stands up from the middle may come so near to him. */
+const ROOM = 0.6;
+const EVERY = 1000, LEAST_MS = 1, APART = 5; // ms: between two looks, of a frame for a look, between two bites of it
+/** Of the way to the middle: so much nearer or further is another place, and not only another roof; and two looks that say the same. */
+const ELSEWHERE = 0.5, SAME = 0.15;
+
+/** What the rays have found, in units of the page. `level`: how high the things lie; `top`: how high in the middle of the picture something would be that
+ * is as near as the nearest of them. */
+export interface Ground { level: number; top: number }
+/** `higher`: how much higher than the middle of the picture the spot is where it is seen. */
+export function groundOf(met: readonly { height: number; higher: number }[]): Ground | null {
+  if (!met.length) return null;
+  const sorted = met.map((m) => m.height).sort((a, b) => a - b), level = sorted[sorted.length >> 1]!;
+  return { level, top: Math.max(level, ...met.map((m) => m.height - Math.max(0, m.higher))) }; // the ground itself comes nearer further down
+}
 
 /** Null: this camera shows no world at a slant, or not one for a picture of this `shape`, as a lamp's view of its shadows. */
-export function standOf(camera: { matrixWorld: Numbers; projectionMatrix: Numbers }, shape: number): Stand | null {
+export function standOf(camera: Flat, shape: number, ground: Ground = { level: 0, top: 0 }): Stand | null {
   const e = camera.matrixWorld.elements, p = camera.projectionMatrix.elements, down = e[9]!;
   if (p[15] !== 1 || !(down > LEAST && down < MOST) || e[5]! <= 0) return null;
   const width = 2 / p[0]!, height = 2 / p[5]!;
   if (!(width > 0 && height > 0) || Math.abs(width / height / shape - 1) > 0.02) return null;
-  const x = (-p[12]! * width) / 2, y = (-p[13]! * height) / 2;
-  const from = [0, 1, 2].map((k) => e[12 + k]! + e[k]! * x + e[4 + k]! * y), ground = from[1]! / down;
-  const far = ground > 0 && ground < (1 - p[14]!) / -p[10]! ? ground : height * GUESS;
-  return { middle: [0, 1, 2].map((k) => from[k]! - e[8 + k]! * far) as [number, number, number], away: height / 2 / HALF, width, height };
+  const from = placeIn(camera, 0, 0), way = (from[1] - ground.level) / down;
+  const far = way > camera.near && way < camera.far ? way : Math.max(camera.near, 0) + height * GUESS;
+  return { middle: from.map((v, k) => v - e[8 + k]! * far) as V3, away: Math.max(height / 2 / HALF, (ground.top - ground.level) / down / ROOM), width, height };
 }
 
+/** Where the camera's plane is that a spot of its picture, -1..1, looks from. */
+function placeIn(camera: Flat, x: number, y: number): V3 {
+  const e = camera.matrixWorld.elements, p = camera.projectionMatrix.elements, right = (x - p[12]!) / p[0]!, up = (y - p[13]!) / p[5]!;
+  return [0, 1, 2].map((k) => e[12 + k]! + e[k]! * right + e[4 + k]! * up) as V3;
+}
+
+interface Known { own: PerspectiveCamera; stand: Stand | null; scene: Scene | null; ground: Ground | null; next: Ground | null; job: Generator<void, Ground | null> | null; seen: number; at: number; bite: number }
+
 export class SlantWorlds {
-  private readonly made = new WeakMap<OrthographicCamera, PerspectiveCamera>();
-  private readonly ours = new WeakSet<object>();
+  private readonly made = new WeakMap<OrthographicCamera, Known>();
+  private readonly ours = new WeakMap<object, OrthographicCamera>();
   private Camera: (new () => PerspectiveCamera) | null | undefined;
-  constructor(private readonly renderer: WebGLRenderer) {}
+  constructor(private readonly renderer: WebGLRenderer, private readonly now: () => number = () => performance.now()) {}
 
   /** Is it one of these cameras? */
   has(camera: object | null): boolean { return !!camera && this.ours.has(camera); }
+
+  /** The page looks up what is under its mouse with its own camera, and there a place of the picture is a line along the look, and no way that
+   * leads off from the player. `hand`, `dir`: what he points with, in the world. Gives the way through his camera's picture to the place where the
+   * page has what he points at. */
+  wayTo(camera: object, hand: Readonly<V3>, dir: Readonly<V3>): V3 | null {
+    const at = this.stood(camera);
+    if (!at) return null;
+    const { e, away, middle, level } = at, fall = (level - hand[1]) / dir[1], far = fall > 0 && fall < away * 6 ? fall : away * 6;
+    const off = hand.map((v, i) => v + dir[i]! * far - middle[i]!), back = off[0]! * e[8]! + off[1]! * e[9]! + off[2]! * e[10]!;
+    return off.map((v, i) => v - e[8 + i]! * (back + away)) as V3;
+  }
+
+  /** The other way round: where the player sees what the page has at a place of its picture, -1..1, and how far ahead that is. */
+  seenAt(camera: object, x: number, y: number): { x: number; y: number; far: number } | null {
+    const at = this.stood(camera);
+    if (!at) return null;
+    const { e, away, level, page, own } = at, from = placeIn(page, x, y), lens = own.projectionMatrix.elements, way = (from[1] - level) / e[9]!;
+    const off = from.map((v, i) => v - e[8 + i]! * way - own.matrixWorld.elements[12 + i]!), along = (k: number) => off[0]! * e[k]! + off[1]! * e[k + 1]! + off[2]! * e[k + 2]!;
+    const far = -along(8);
+    return far > away * 0.05 ? { x: (lens[0]! * along(0)) / far, y: (lens[5]! * along(4)) / far, far } : null;
+  }
+
+  private stood(camera: object) {
+    const page = this.ours.get(camera), known = page && this.made.get(page), stand = known?.stand;
+    return stand ? { page: page!, own: known!.own, e: page!.matrixWorld.elements, ...stand, level: stand.middle[1] } : null;
+  }
 
   /** The player's camera for this view of the world, where it is now. */
   of(scene: Scene, camera: OrthographicCamera, shape: number): PerspectiveCamera | null {
     if (!scene?.isScene || !camera?.isOrthographicCamera || scene.children.length <= 2) return null;
     if (!camera.parent && camera.matrixWorldAutoUpdate !== false) camera.updateMatrixWorld();
-    const stand = standOf(camera, shape);
-    if (!stand) return null;
-    let own = this.made.get(camera);
-    if (!own) {
+    if (!standOf(camera, shape)) return null;
+    let known = this.made.get(camera);
+    if (!known) {
       const C = this.Camera ??= this.find(camera);
       if (!C) return null;
-      own = new C();
-      this.made.set(camera, own);
-      this.ours.add(own);
+      known = { own: new C(), stand: null, scene: null, ground: null, next: null, job: null, seen: 0, at: -Infinity, bite: -Infinity };
+      this.made.set(camera, known);
+      this.ours.set(known.own, camera);
     }
+    if (known.scene !== scene) Object.assign(known, { scene, ground: null, next: null, job: null, seen: 0, at: -Infinity });
+    this.look(known, scene, camera);
+    const { own } = known, stand = standOf(camera, shape, known.ground ?? undefined)!;
+    known.stand = stand;
     const { middle, away, width, height } = stand, e = camera.matrixWorld.elements;
     camera.matrixWorld.decompose(own.position, own.quaternion, own.scale);
     own.scale.set(1, 1, 1);
@@ -63,12 +123,52 @@ export class SlantWorlds {
     return own;
   }
 
+  /** Looks a little further into how high the things lie that the page shows. */
+  private look(known: Known, scene: Scene, camera: OrthographicCamera): void {
+    const now = this.now();
+    if (known.seen++ < 2 || now - known.bite < APART) return; // before its first picture the things of a page are not yet in their places
+    known.bite = now;
+    if (!known.job) {
+      if (now - known.at < EVERY) return;
+      known.job = heights(scene, camera);
+    }
+    for (;;) {
+      const step = known.job.next();
+      if (step.done) { known.job = null; known.at = now; this.found(known, step.value, camera); return; }
+      if (this.now() - now >= LEAST_MS) return;
+    }
+  }
+
+  /** The first look counts at once. Later the player stays where he is, unless two looks in a row say that all lies elsewhere now. */
+  private found(known: Known, ground: Ground | null, camera: OrthographicCamera): void {
+    if (!ground) return;
+    const { ground: was, next } = known, away = 1 / camera.projectionMatrix.elements[5]! / HALF, down = camera.matrixWorld.elements[9]!;
+    const apart = (a: Ground, b: Ground) => Math.max(Math.abs(a.level - b.level), Math.max(0, a.top - b.top)) / down / away;
+    if (!was || (next && apart(ground, was) > ELSEWHERE && apart(ground, next) < SAME)) { known.ground = ground; known.next = null; }
+    else known.next = ground;
+  }
+
   /** A page like this may have no such camera, but three.js itself has: those of its headset. */
   private find(camera: OrthographicCamera): (new () => PerspectiveCamera) | null {
     try {
-      const { xr } = this.renderer, eyes = (xr.getCamera as (c?: unknown) => object).call(xr, camera);
+      // An older three.js moves the camera it is asked with to where the headset is, and tells the session how near and far it sees: one that is not
+      // there yet. So it is asked with one that nobody draws with, and that sees as near and far as was told last: nothing.
+      const { position, quaternion, scale, matrix, matrixWorld, projectionMatrix, projectionMatrixInverse } = (camera.clone as (deep?: boolean) => OrthographicCamera).call(camera, false);
+      const nobody = { position, quaternion, scale, matrix, matrixWorld, projectionMatrix, projectionMatrixInverse, near: null, far: null, parent: null, children: [] };
+      const { xr } = this.renderer, eyes = (xr.getCamera as (c?: unknown) => object).call(xr, nobody);
       const C = baseCtor(eyes, 4) as (new () => PerspectiveCamera) | null; // ArrayCamera → PerspectiveCamera → Camera → Object3D → EventDispatcher
       return C && new C().isPerspectiveCamera ? C : null;
     } catch { return null; }
   }
+}
+
+function* heights(scene: Scene, camera: OrthographicCamera): Generator<void, Ground | null> {
+  const e = [...camera.matrixWorld.elements], dir: V3 = [-e[8]!, -e[9]!, -e[10]!], { near, far } = camera, found: { height: number; higher: number }[] = [], middle = placeIn(camera, 0, 0)[1];
+  // All from one moment: the page's camera moves on.
+  const starts = SPOTS.map(([x, y]) => placeIn(camera, x, y)).map((at) => ({ from: at.map((v, k) => v + dir[k]! * near) as V3, higher: at[1] - middle }));
+  for (const { from, higher } of starts) {
+    const met = yield* meets(scene, from, dir, far - near, true, camera.layers.mask, camera.position.constructor as never);
+    if (met) found.push({ height: met[1], higher });
+  }
+  return groundOf(found);
 }

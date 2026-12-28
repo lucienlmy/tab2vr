@@ -1533,6 +1533,8 @@ export class Tab2VR {
   private pointedFrom(camera: NonNullable<View['camera']>, ray: Ray): Vec {
     const m = this.rig!.pointing(ray, camera.matrixWorld.clone()).elements, dir: Vec = [-m[8]!, -m[9]!, -m[10]!], at = camera.matrixWorld.elements;
     const { x, y, z } = camera.position.clone().set(...ray.origin).multiplyScalar(this.rig!.meter).applyMatrix4(this.rig!.world);
+    const flat = this.active?.slant?.wayTo(camera, [x, y, z], dir);
+    if (flat) return flat;
     const { round } = this.rig!, way = this.above?.wayTo(round.inner([x, y, z]), round.inward(dir), round.inner([at[12]!, at[13]!, at[14]!]));
     return way ? round.outward(way) : dir;
   }
@@ -2869,8 +2871,15 @@ export class Tab2VR {
     const cursor = this.controls?.cursor.point, area = this.cursorArea?.area ?? { x: 0, y: 0, w, h };
     // Who does not stand where the page's camera is sees a mark over its hero only if it is as far away as he is.
     const ground = (x: number, y: number) => this.above?.depth(((x - area.x) / area.w) * 2 - 1, 1 - ((y - area.y) / area.h) * 2, own, (this.rig?.within(camera.matrixWorld) ?? camera.matrixWorld).elements) ?? null;
-    places.forEach((at, i) => { far[i] ||= ground(at[4], at[5]) ?? 0; });
-    return { marks, places, far, sight, page, point: !this.ui.pointed ? null : this.pick.world ? this.handPoint(this.pick.world, w / 2, h / 2) : cursor ? { ...cursor, far: ground(cursor.x, cursor.y) } : null };
+    const slant = this.active?.slant, seenAt = (x: number, y: number) => {
+      const at = slant?.has(camera) ? slant.seenAt(camera, ((x - area.x) / area.w) * 2 - 1, 1 - ((y - area.y) / area.h) * 2) : null;
+      return at && { x: area.x + ((at.x + 1) / 2) * area.w, y: area.y + ((1 - at.y) / 2) * area.h, far: at.far };
+    };
+    places.forEach((at, i) => {
+      const own = seenAt(at[4], at[5]);
+      if (own) { places[i] = [at[0], at[1], at[2], at[3], own.x, own.y]; far[i] = own.far; } else far[i] ||= ground(at[4], at[5]) ?? 0;
+    });
+    return { marks, places, far, sight, page, point: !this.ui.pointed ? null : this.pick.world ? this.handPoint(this.pick.world, w / 2, h / 2) : cursor ? seenAt(cursor.x, cursor.y) ?? { ...cursor, far: ground(cursor.x, cursor.y) } : null };
   }
 
   // ------------------------------------------------------------- diagnostics
