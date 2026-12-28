@@ -56,6 +56,7 @@ const scene = (three) => build({
 });
 
 await Promise.all([
+  ...[['swap', 'three'], ['swap-r150', 'three-r150']].map(([name, three]) => build({ ...common, entryPoints: ['fixtures/swap.ts'], outfile: `dist/test/${name}.js`, format: 'esm', alias: { three } })),
   build({ ...common, entryPoints: ['fixtures/webgpu.ts'], outfile: 'dist/test/webgpu.js', format: 'esm', target: 'chrome140' }),
   build({ ...common, entryPoints: ['fixtures/webgpu.ts'], outfile: 'dist/test/webgpu-r185.js', format: 'esm', target: 'chrome140', alias: { three: 'three-r185' } }),
   build({ ...common, entryPoints: ['fixtures/old-gpu.ts'], outfile: 'dist/test/webgpu-r180.js', format: 'esm', target: 'chrome140', alias: { three: 'three-r180' } }),

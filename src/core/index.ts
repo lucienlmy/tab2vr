@@ -146,6 +146,7 @@ const USED_MS = 2500; // the door of a car takes its time
 const ASK_MS = 250; // a start screen that has heard the click is gone by then
 const LOOK = 1.8; // radians a second: the stick, where it turns the page's view
 const ADVICE = 'advice: '; // marks our own words in the log
+const LEFT_MS = 700; // ms: a page that has gone from one canvas to another draws the old one no more
 const RECENT = 1000; // ms: a page that has drawn its scene this lately is still showing it
 const QUIET = 2000; // ms: one that has drawn nothing for so long has finished, and waits for the player
 const ASLEEP_MS = 1000; // ms
@@ -200,6 +201,8 @@ interface View {
   warm: boolean;
   /** when the page last drew its main scene */
   drawnAt: number;
+  /** When the page itself last drew anything with this renderer, ms. */
+  usedAt: number;
   /** when that scene became the main one */
   foundAt: number;
   /** render() calls we are inside of, and how many of them draw scenes */
@@ -662,7 +665,7 @@ export class Tab2VR {
     const v: View = {
       renderer, gpu, render: gpu ? eyeByEye(turnedMirrors(renderer.render)) : renderer.render, setAnimationLoop: renderer.setAnimationLoop,
       pageLoop: (how === 'late' && gpu?.getAnimationLoop?.()) || null, still: null, finished: null, xrLoop: null, selector: new SceneSelector(), plain: new WeakSet(), cameras: new CameraSelector(), slant: new SlantWorlds(renderer), reflections: new WeakSet(), camera: null,
-      canvasWidth: renderer.domElement.width, shape: 1, warmedUp: null, buffered: false, inside: false, copied: false, chain: gpu || !this.picksPicture ? null : new ViewChain(), finish: gpu ? null : new PageFinish(this.win, renderer.domElement), warm: false, sample: null, flat: false, window: null, drawnAt: -Infinity, foundAt: 0, depth: 0, scenes: 0, toScreen: false, open: null, device: null, lost: false, dropped: false, adapting: false, graphics: new Graphics(renderer),
+      canvasWidth: renderer.domElement.width, usedAt: 0, shape: 1, warmedUp: null, buffered: false, inside: false, copied: false, chain: gpu || !this.picksPicture ? null : new ViewChain(), finish: gpu ? null : new PageFinish(this.win, renderer.domElement), warm: false, sample: null, flat: false, window: null, drawnAt: -Infinity, foundAt: 0, depth: 0, scenes: 0, toScreen: false, open: null, device: null, lost: false, dropped: false, adapting: false, graphics: new Graphics(renderer),
     };
     this.views.push(v);
     this.log.info('renderer #' + ++this.found + ' found (' + how + '), ' + (gpu ? 'WebGPU, ' : '') + 'three r' + threeRevision(this.win));
@@ -717,13 +720,14 @@ export class Tab2VR {
       return run();
     };
 
-    const self = this;
+    const self = this, { win } = this;
     const render: RenderFn = function (this: WebGLRenderer, ...args) {
       const scenes = (args[0] as Scene)?.isScene ? 1 : 0;
       v.depth++;
       v.scenes += scenes;
       try { if (self.quiet && self.active === v) self.quiet.draw(() => self.onRender(v, args)); else self.onRender(v, args); } finally { v.depth--; v.scenes -= scenes; }
       if (self.active && self.active !== v && !v.depth) self.ui.drewBeside(renderer.domElement);
+      if (!v.depth) { v.usedAt = win.performance.now(); self.seeNext(v); }
     };
     const setAnimationLoop: WebGLRenderer['setAnimationLoop'] = (cb) => {
       if (cb || (v.pageLoop && this.active !== v)) this.dropStill(v);
@@ -2051,16 +2055,28 @@ export class Tab2VR {
     v.camera = v.warmedUp = this.pageQuad = null;
   }
 
+  /**
+   * A title may have a renderer and a canvas of its own, and the game brings others: the page hides the title and leaves it alone, but never closes it.
+   * The world is then where the page draws now, `v`. A game that only stands still keeps its canvas in the window, and stays.
+   */
+  private seeNext(v: View): void {
+    const { active } = this, now = this.win.performance.now();
+    if (!active || active === v || !this.session || this.changing || this.exitReason || !!active.gpu !== !!v.gpu) return;
+    if (now - active.usedAt < LEFT_MS || !v.selector.main || !v.camera || now - v.drawnAt > RECENT || isLost(v)) return;
+    if (inWindow(active) || inWindow(v) < (this.win.innerWidth * this.win.innerHeight) / 2) return;
+    this.win.setTimeout(() => { if (this.active === active && !this.changing) void this.changeRenderer(active, 'the page has gone on in another 3D view'); }); // the page is in the middle of a frame
+  }
+
   /** The game starts again: its renderers would keep the old world on the graphics card. */
   private discardViews(): void {
     for (const v of [...this.views]) if (!v.gpu) { v.renderer.forceContextLoss(); v.renderer.domElement.remove(); }
   }
 
   /** Games do that between a menu and a race. The session stays, and goes on with the page's next renderer. */
-  private async changeRenderer(v: View): Promise<void> {
+  private async changeRenderer(v: View, why = 'the page has closed its 3D view'): Promise<void> {
     const { session, limits } = this;
     if (!session || this.exitReason) return;
-    this.log.info('the page has closed its 3D view: VR waits for the next one');
+    this.log.info(why + ': VR waits for the next one');
     this.changing?.cancel('the page has closed the next one, too');
     this.disconnect(v);
     const entry = this.changing = new Entry(this.win);
@@ -2932,6 +2948,8 @@ function endOf(session: XRSession): () => boolean {
   session.addEventListener('end', () => { ended = true; });
   return () => ended;
 }
+/** How much of the window its canvas takes, px². 0: the page has hidden it, or taken it out. */
+function inWindow({ renderer: { domElement: c } }: View): number { return Math.min(c.clientWidth ?? 0, innerWidth) * Math.min(c.clientHeight ?? 0, innerHeight); }
 /** three.js can't draw with it until the browser gives its context back. A WebGPU page says itself what is wrong. */
 /** Does the page show through its canvas? three.js asks for a canvas with alpha also when the page wants none, and only fills it: the canvas itself does not tell. */
 function seesThrough({ selector, renderer }: View): boolean {
@@ -2941,7 +2959,7 @@ function seesThrough({ selector, renderer }: View): boolean {
  * pixels, when the game has made its own picture smaller to be quicker. One that nobody sees, and that the page no longer draws, waits for a part
  * of the page that is not open: a globe in a closed dialog. A game may hide the canvas that it draws, and show the picture on another. */
 function goesBefore(v: View, best: View): boolean {
-  const area = ({ renderer: { domElement: c } }: View) => Math.min(c.clientWidth ?? 0, innerWidth) * Math.min(c.clientHeight ?? 0, innerHeight);
+  const area = inWindow;
   const asleep = (x: View, other: View) => !area(x) && !!area(other) && other.drawnAt - x.drawnAt > ASLEEP_MS;
   if (asleep(v, best) || asleep(best, v)) return asleep(best, v);
   const [a, b] = [seesThrough(v), seesThrough(best)];
