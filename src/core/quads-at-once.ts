@@ -8,9 +8,11 @@ export interface Builder { createRenderPipeline?(drawn: Drawn, promises?: unknow
 export function quadsAtOnce(backend: Builder, ours: () => boolean): () => void {
   const own = Object.getOwnPropertyDescriptor(backend, 'createRenderPipeline'), { createRenderPipeline: build } = backend;
   if (!build) return () => {};
+  // A page may have put its own in place of three.js's, which waits whatever it is told.
+  const three = (Object.getPrototypeOf(backend) as Builder | null)?.createRenderPipeline ?? build;
   let over = false;
   const mine: Builder['createRenderPipeline'] = function (this: Builder, drawn, promises) {
-    return build.call(this, drawn, !over && drawn.object?.isQuadMesh && ours() ? null : promises);
+    return !over && drawn.object?.isQuadMesh && ours() ? three.call(this, drawn, null) : build.call(this, drawn, promises);
   };
   backend.createRenderPipeline = mine;
   return () => {
