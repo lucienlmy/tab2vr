@@ -204,7 +204,7 @@ Many other three.js games work too, also with the controllers: see [Games that a
 
 1. Connect the headset to the PC (Virtual Desktop, Link, SteamVR).
 2. Open a site, click the tab2vr icon and press **VR on this site**. The page reloads.
-3. Start the game and press **Enter VR** at the top of the page. If the game is in a frame of the page, see [Games inside a frame](#games-inside-a-frame).
+3. Start the game and press **Enter VR** at the top of the page. You can also press it on the title of a game: VR then opens with the press that starts the game, or with the next one if the world is still loading. If the game is in a frame of the page, see [Games inside a frame](#games-inside-a-frame).
 
 | Action | Keyboard | Controllers |
 |---|---|---|
@@ -334,7 +334,7 @@ reg delete "HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\kernel" /v Glo
 - To enter VR, you have to aim at **Enter VR** on the PC desktop shown in the headset. The browser requires a click on the page.
 - Not every game runs smoothly, even on an RTX 4090. Skybreak drops some frames. In London Rush a street full of people runs at less than 40 frames a second. Bike NYC draws only about 30 new pictures of the street a second, on a flat screen too. In other games that stutter, try a lower **Resolution** in the settings.
 - In games that are not on the list, some buttons may do the wrong thing, and there is no screen to change them yet.
-- Enter VR when the game has loaded. While some games load, the headset shows only black, without the loading bar.
+- Best enter VR when the game has loaded. While some games load, the headset shows only black, without the loading bar.
 - In some shooters the weapon in your hand is not visible in VR, though it shoots.
 - In some games parts of the HUD, pictures in menus or the glow around lights are missing, or hints still name keyboard keys.
 - WebGPU games need [a browser flag](#sites-that-draw-with-webgpu).
