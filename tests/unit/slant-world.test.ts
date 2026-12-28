@@ -1,6 +1,7 @@
 import { BoxGeometry, Mesh, MeshBasicMaterial, OrthographicCamera, PerspectiveCamera, Scene, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import { groundOf, SlantWorlds, standOf } from '../../src/core/slant-world';
+import { WorldUp } from '../../src/core/world-up';
 
 const slanted = (from: [number, number, number], at: [number, number, number], high = 10, shape = 16 / 9) => {
   const c = new OrthographicCamera((-high * shape) / 2, (high * shape) / 2, high / 2, -high / 2, 0.1, 500);
@@ -25,6 +26,18 @@ describe('standOf', () => {
     const c = slanted([40, 30, 45], [10, 0, 15]), before = standOf(c, [16 / 9])!.away;
     c.zoom = 2; c.updateProjectionMatrix();
     expect(standOf(c, [16 / 9])!.away).toBeCloseTo(before / 2, 5);
+  });
+  it('is the same world with z up, from every side', () => {
+    for (const [x, z] of [[40, 45], [0, 40], [0, -40], [40, 0], [-30, 5]] as const) {
+      const y = slanted([x, 30, z], [0, 0, 0]), other = slanted([x, 30, z], [0, 0, 0]);
+      other.up.set(0, 0, 1); other.position.set(x, -z, 30); other.lookAt(0, 0, 0); other.updateMatrixWorld();
+      const a = standOf(y, [16 / 9], { level: 4, top: 7 })!, b = standOf(other, [16 / 9], { level: 4, top: 7 })!;
+      [a.middle[0], -a.middle[2], a.middle[1], a.away].forEach((n, k) => expect([...b.middle, b.away][k]).toBeCloseTo(n, 4));
+    }
+  });
+  it('a map from above, whose camera is told that its up is z as it looks along y, is no world with z up', () => {
+    const c = slanted([0, 50, 0], [0, 0, 0]);
+    for (const [z, at] of [[1, 0], [-1, 0], [1, 3], [-1, 3]] as const) { c.up.set(0, 0, z); c.position.set(0, 50, 0); c.lookAt(0, 0, at); c.updateMatrixWorld(); expect(standOf(c, [16 / 9])).toBeNull(); }
   });
   it('is still that world when the page gives its camera the shape of an eye, and no other shape', () => {
     const wide = slanted([40, 30, 45], [10, 0, 15]), eye = slanted([40, 30, 45], [10, 0, 15], 10, 0.9), shapes = [16 / 9, 0.9];
@@ -121,5 +134,20 @@ describe('how high the things lie', () => {
     expect(groundOf(of(30, 30, 31, 30), 0, 1)!.level).toBe(30);
     expect(groundOf(of(44, 0, 0, 44, 0, 44, 44), 44, 1)!.level).toBe(0);
     expect(groundOf([])).toBeNull();
+  });
+  it('with z up: stands over the floor, points at the same place, and tells the body which way is up', () => {
+    let now = 0;
+    const slants = new SlantWorlds({ xr: { getCamera: () => new (class extends PerspectiveCamera {})() } } as never, () => now), c = slanted([0, 0, 0], [1, 1, 1]);
+    c.up.set(0, 0, 1); c.position.set(0, -40, 50); c.lookAt(0, 0, 20); c.updateMatrixWorld();
+    const floor = new Mesh(new BoxGeometry(300, 300, 2), new MeshBasicMaterial()); floor.position.z = 19; floor.updateMatrixWorld();
+    let own!: PerspectiveCamera;
+    const all = scene(floor);
+    for (let i = 0; i < 9; i++) { now += 16; own = slants.of(all, c, [16 / 9])!; }
+    expect(own.up.toArray()).toEqual([0, 0, 1]);
+    expect(new WorldUp().see(own as never, own as never)).toBe(true);
+    expect(own.position.z).toBeCloseTo(20 + (5 / Math.tan((25 * Math.PI) / 180)) * 0.6, 1);
+    const place = new Vector3(3, -4, 20), hand = new Vector3(2, -12, 27), dir = place.clone().sub(hand).normalize(), page = place.clone().project(c);
+    const cursor = own.position.clone().add(new Vector3(...slants.wayTo(own, hand.toArray(), dir.toArray())!)).project(own), at = slants.seenAt(own, page.x, page.y)!, seen = place.clone().project(own);
+    for (const [a, b] of [[cursor, page], [at, seen]] as const) { expect(a.x).toBeCloseTo(b.x, 4); expect(a.y).toBeCloseTo(b.y, 4); }
   });
 });

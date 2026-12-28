@@ -43,8 +43,31 @@ for (const slant of ['up', 'map']) test(`no world to step into: a camera without
   await expect(page.locator('.bar span')).toContainText('without depth');
 });
 
-test('a game about building whose camera takes the shape of an eye goes on in VR, and the trigger builds where the right hand points', async ({ page }) => {
-  const errors = await open(page, 'mode=composer&pad=off&slant=build');
+for (const [mode, picture] of [['raf', 'simple'], ['composer', 'full']] as const) test(`${mode}: a world at a slant with z up is seen as the same one with y up, also with the head raised`, async ({ page, context }) => {
+  const look = async (p: Page, query: string) => {
+    const errors = await open(p, `mode=${mode}&slant=on${query}`);
+    await enterVr(p);
+    await world(p);
+    await settled(p);
+    const still = await eyes(p, 'red');
+    await p.evaluate(() => { const { position } = window.__xrDevice; position.set(position.x, position.y + 0.2, position.z); });
+    await p.waitForTimeout(500);
+    const raised = await eyes(p, 'red'), r = await report(p);
+    expect(r.picture!.mode).toBe(picture);
+    expect(errors).toEqual([]);
+    return { still, raised };
+  };
+  const y = await look(page, ''), z = await look(await context.newPage(), '&zup');
+  expect(Math.abs(y.raised.left.y - y.still.left.y), 'a raised head sees the box elsewhere').toBeGreaterThan(0.01);
+  for (const at of ['still', 'raised'] as const) for (const eye of ['left', 'right'] as const) {
+    expect(Math.abs(z[at][eye].x - y[at][eye].x), `${at}, ${eye}, x`).toBeLessThan(0.02);
+    expect(Math.abs(z[at][eye].y - y[at][eye].y), `${at}, ${eye}, y`).toBeLessThan(0.02);
+    expect(z[at][eye].count / y[at][eye].count, `${at}, ${eye}, size`).toBeCloseTo(1, 1);
+  }
+});
+
+for (const up of ['y', 'z']) test(`${up} up: a game about building whose camera takes the shape of an eye goes on in VR, and the trigger builds where the right hand points`, async ({ page }) => {
+  const errors = await open(page, `mode=composer&pad=off&slant=build${up === 'z' ? '&zup' : ''}`);
   await enterVr(page);
   const shape = () => page.evaluate(() => { const c = (window as unknown as { __slant: { left: number; right: number; top: number; bottom: number } }).__slant; return (c.right - c.left) / (c.top - c.bottom); });
   await expect.poll(shape, { message: 'the page was told another shape' }).toBeLessThan(1.5);
@@ -52,7 +75,7 @@ test('a game about building whose camera takes the shape of an eye goes on in VR
   const cyan = async () => { const { left, right } = await eyes(page, 'cyan'); return Math.min(left.count, right.count); };
   expect(await cyan()).toBe(0);
   for (const [n, place] of ([[1.5, 0, 1], [-1.2, 0, 2.6]] as const).entries()) {
-    await pointAt(page, place);
+    await pointAt(page, up === 'z' ? [place[0], -place[2], place[1]] : place);
     await pass(page, 1200, 30);
     await pull(page);
     const built = () => page.evaluate(() => (window as unknown as { __built: number[][] }).__built);

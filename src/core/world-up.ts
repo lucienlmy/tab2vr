@@ -24,7 +24,7 @@ export class WorldUp {
   }
 }
 
-const isZ = ({ up }: Object3D): boolean => !!up && up.z > 0.9999 && Math.abs(up.x) < 1e-3 && Math.abs(up.y) < 1e-3;
+export const isZ = ({ up }: { up: { x: number; y: number; z: number } }): boolean => !!up && up.z > 0.9999 && Math.abs(up.x) < 1e-3 && Math.abs(up.y) < 1e-3;
 
 /** Where the page itself has put its camera now, also when three.js has not worked that out yet. */
 function worldOf(c: PerspectiveCamera): Matrix4 {

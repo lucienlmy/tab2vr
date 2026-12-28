@@ -1311,7 +1311,7 @@ export class Tab2VR {
     this.rig = new Rig(v.camera!, this.profile?.followPitch);
     this.rig.up = (camera) => {
       const { worldUp } = this, was = worldUp.z;
-      worldUp.see(camera, v.selector.main);
+      worldUp.see(camera, v.slant?.has(camera) ? camera : v.selector.main); // a camera of `slant` has been looked at already: it is told of z only if that is up
       if (worldUp.z !== was) this.log.note(`the page's world has ${worldUp.z ? 'z' : 'y'} up`);
       return worldUp.z;
     };
@@ -2478,7 +2478,7 @@ export class Tab2VR {
       if (this.menuPresses.poll(hands, this.ui.state === 'menu')) this.ui.hurry();
       this.placeEyes(v, frame);
       try { this.pollLaser(v.renderer.xr.getReferenceSpace(), frame); } catch (e) { this.log.error('controller pointer', e); }
-      const seen = v.camera && placeOf(v.camera, this.worldUp.see(v.camera, v.selector.main));
+      const seen = v.camera && placeOf(v.camera, this.worldUp.see(v.camera, v.slant?.has(v.camera) ? v.camera : v.selector.main));
       if (seen && this.rig) this.watchPlanet(v, seen, now());
       const place = seen && (this.rig?.placeWithin(seen) ?? seen);
       if (place && this.rig) this.watchSwing(v, place, now());

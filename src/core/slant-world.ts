@@ -9,10 +9,11 @@
 import type { OrthographicCamera, PerspectiveCamera, Scene } from 'three';
 import { meets } from './from-above';
 import { baseCtor, type WebGLRenderer } from './three';
+import { isZ } from './world-up';
 
 type Numbers = { elements: ArrayLike<number> };
 type V3 = [number, number, number];
-interface Flat { matrixWorld: Numbers; projectionMatrix: Numbers; near: number; far: number }
+interface Flat { matrixWorld: Numbers; projectionMatrix: Numbers; near: number; far: number; up?: { x: number; y: number; z: number } }
 /** In units of the page. `middle`: what is in the middle of the picture; `away`: how far from it the player's camera is. */
 export interface Stand { middle: V3; away: number; width: number; height: number }
 
@@ -45,13 +46,17 @@ export function groundOf(met: readonly Met[], was = Infinity, about = 0): Ground
   return { level, top: Math.max(level, met.find((m) => m.middle)?.height ?? level) };
 }
 
+/** Which way is up in the world of this camera: 1, y, or 2, z. A camera that is told of z, and stands upright and looks down that way, can't do so with y
+ * up: there it would be upside down, or look up. */
+export function tallOf({ up, matrixWorld: { elements: e } }: Pick<Flat, 'up' | 'matrixWorld'>): 1 | 2 { return up && isZ({ up }) && e[6]! > 0 && e[10]! > LEAST ? 2 : 1; }
+
 /** Null: this camera shows no world at a slant, or not one for a picture of these `shapes`, as a lamp's view of its shadows. */
 export function standOf(camera: Flat, shapes: readonly number[], ground: Ground = { level: 0, top: 0 }): Stand | null {
-  const e = camera.matrixWorld.elements, p = camera.projectionMatrix.elements, down = e[9]!;
-  if (p[15] !== 1 || !(down > LEAST && down < MOST) || e[5]! <= 0) return null;
+  const e = camera.matrixWorld.elements, p = camera.projectionMatrix.elements, tall = tallOf(camera), down = e[8 + tall]!;
+  if (p[15] !== 1 || !(down > LEAST && down < MOST) || e[4 + tall]! <= 0) return null;
   const width = 2 / p[0]!, height = 2 / p[5]!;
   if (!(width > 0 && height > 0) || !shapes.some((s) => Math.abs(width / height / s - 1) <= 0.02)) return null;
-  const from = placeIn(camera, 0, 0), way = (from[1] - ground.level) / down;
+  const from = placeIn(camera, 0, 0), way = (from[tall] - ground.level) / down;
   const far = way > camera.near && way < camera.far ? way : Math.max(camera.near, 0) + height * GUESS;
   return { middle: from.map((v, k) => v - e[8 + k]! * far) as V3, away: Math.max(height / 2 / HALF, (ground.top - ground.level) / down / ROOM), width, height };
 }
@@ -82,7 +87,7 @@ export class SlantWorlds {
   wayTo(camera: object, hand: Readonly<V3>, dir: Readonly<V3>): V3 | null {
     const at = this.stood(camera);
     if (!at) return null;
-    const { e, away, middle, level } = at, fall = (level - hand[1]) / dir[1], far = fall > 0 && fall < away * 6 ? fall : away * 6;
+    const { e, tall, away, middle, level } = at, fall = (level - hand[tall]) / dir[tall], far = fall > 0 && fall < away * 6 ? fall : away * 6;
     const off = hand.map((v, i) => v + dir[i]! * far - middle[i]!), back = off[0]! * e[8]! + off[1]! * e[9]! + off[2]! * e[10]!;
     return off.map((v, i) => v - e[8 + i]! * (back + away)) as V3;
   }
@@ -91,7 +96,7 @@ export class SlantWorlds {
   seenAt(camera: object, x: number, y: number): { x: number; y: number; far: number } | null {
     const at = this.stood(camera);
     if (!at) return null;
-    const { e, away, level, page, own } = at, from = placeIn(page, x, y), lens = own.projectionMatrix.elements, way = (from[1] - level) / e[9]!;
+    const { e, tall, away, level, page, own } = at, from = placeIn(page, x, y), lens = own.projectionMatrix.elements, way = (from[tall] - level) / e[8 + tall]!;
     const off = from.map((v, i) => v - e[8 + i]! * way - own.matrixWorld.elements[12 + i]!), along = (k: number) => off[0]! * e[k]! + off[1]! * e[k + 1]! + off[2]! * e[k + 2]!;
     const far = -along(8);
     return far > away * 0.05 ? { x: (lens[0]! * along(0)) / far, y: (lens[5]! * along(4)) / far, far } : null;
@@ -99,7 +104,9 @@ export class SlantWorlds {
 
   private stood(camera: object) {
     const page = this.ours.get(camera), known = page && this.made.get(page), stand = known?.stand;
-    return stand ? { page: page!, own: known!.own, e: page!.matrixWorld.elements, ...stand, level: stand.middle[1] } : null;
+    if (!stand) return null;
+    const tall = tallOf(page!);
+    return { page: page!, own: known!.own, e: page!.matrixWorld.elements, tall, ...stand, level: stand.middle[tall] };
   }
 
   /** The player's camera for this view of the world, where it is now. `shapes`: of the picture that the page draws. In VR that is told to be the one of
@@ -123,6 +130,7 @@ export class SlantWorlds {
     const { middle, away, width, height } = stand, e = camera.matrixWorld.elements;
     camera.matrixWorld.decompose(own.position, own.quaternion, own.scale);
     own.scale.set(1, 1, 1);
+    own.up.set(0, 0, 0).setComponent(tallOf(camera), 1);
     own.position.set(middle[0] + e[8]! * away, middle[1] + e[9]! * away, middle[2] + e[10]! * away);
     own.layers.mask = camera.layers.mask;
     const lens = [(Math.atan(HALF) * 360) / Math.PI, width / height, away * 0.01, away + Math.max(camera.far, away * 4)] as const;
@@ -152,17 +160,17 @@ export class SlantWorlds {
 
   /** The first look counts at once. Later the player stays where he is, unless several looks in a row say that all lies elsewhere now. */
   private found(known: Known, met: readonly Met[], camera: OrthographicCamera): void {
-    const { ground: was, next, last } = known, e = camera.matrixWorld.elements, unit = e[9]! / camera.projectionMatrix.elements[5]! / HALF; // heights are told in it
+    const { ground: was, next, last } = known, e = camera.matrixWorld.elements, tall = tallOf(camera), unit = e[8 + tall]! / camera.projectionMatrix.elements[5]! / HALF; // heights are told in it
     const ground = groundOf(met, was?.level, SAME * unit), at: V3 = [e[12]!, e[13]!, e[14]!];
     if (!ground) return;
     const stays = !!last && Math.hypot(...at.map((v, k) => v - last[k]!)) < SAME * unit;
     if (!stays) known.last = at;
-    const take = () => { Object.assign(known, { ground, next: null, high: at[1] }); };
+    const take = () => { Object.assign(known, { ground, next: null, high: at[tall]! }); };
     if (!was) { take(); return; }
     const up = (ground.level - was.level) / unit, taller = (ground.top - ground.level - was.top + was.level) / unit;
     const elsewhere = Math.abs(up) > ELSEWHERE, way = elsewhere ? Math.sign(up) : Math.abs(taller) > ELSEWHERE ? 2 * Math.sign(taller) : 0;
     if (!way) { known.next = null; return; }
-    const sure = elsewhere && (up < 0 || Math.abs(at[1] - known.high - up * unit) < SAME * unit) && !!next && Math.abs(next.level - ground.level) < SAME * unit;
+    const sure = elsewhere && (up < 0 || Math.abs(at[tall]! - known.high - up * unit) < SAME * unit) && !!next && Math.abs(next.level - ground.level) < SAME * unit;
     known.looks = next && way === known.way ? known.looks + (stays && !sure ? AGAIN : 1) : 1;
     if (known.looks >= (sure ? SOON : LATE)) take();
     else Object.assign(known, { next: ground, way });
@@ -183,12 +191,12 @@ export class SlantWorlds {
 }
 
 function* heights(scene: Scene, camera: OrthographicCamera): Generator<void, Met[]> {
-  const e = [...camera.matrixWorld.elements], dir: V3 = [-e[8]!, -e[9]!, -e[10]!], { near, far } = camera, found: Met[] = [];
+  const tall = tallOf(camera), e = [...camera.matrixWorld.elements], dir: V3 = [-e[8]!, -e[9]!, -e[10]!], { near, far } = camera, found: Met[] = [];
   // All from one moment: the page's camera moves on.
   const starts = SPOTS.map(([x, y]) => ({ from: placeIn(camera, x, y).map((v, k) => v + dir[k]! * near) as V3, middle: !x && !y }));
   for (const { from, middle } of starts) {
     const met = yield* meets(scene, from, dir, far - near, true, camera.layers.mask, camera.position.constructor as never);
-    if (met) found.push({ height: met[1], middle });
+    if (met) found.push({ height: met[tall], middle });
   }
   return found;
 }

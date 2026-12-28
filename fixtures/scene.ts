@@ -150,6 +150,7 @@ if (slant && builds) {
     mouse.setFromCamera(new THREE.Vector2((e.clientX / innerWidth) * 2 - 1, 1 - (e.clientY / innerHeight) * 2), slant);
     const at = mouse.intersectObject(floor)[0]?.point;
     if (!at) return;
+    scene.worldToLocal(at);
     built.push(at.toArray());
     const block = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.6, 0.6), new THREE.MeshBasicMaterial({ color: 0x00ffff }));
     block.position.copy(at);
@@ -852,6 +853,7 @@ if (params.get('hang') === 'on') handScene.add(handCamera.add(held));
 if (params.get('hand') === 'hung') { scene.add(camera.add(held)); held.position.set(0, 0, -0.6); held.material.color.set(0x00ffff); }
 if (params.has('zup')) { // the same place in a world with z up
   for (const [world, eye] of [[scene, camera], [handScene, handCamera]] as const) { world.rotation.x = Math.PI / 2; world.up.set(0, 0, 1); world.add(eye); eye.up.set(0, 0, 1); }
+  if (slant) { scene.add(slant); slant.up.set(0, 0, 1); }
 }
 const look = { clock: 0, yaw: 0, pitch: 0, shots: 0, skipped: 0, fire: 0 };
 if (shooter) {
