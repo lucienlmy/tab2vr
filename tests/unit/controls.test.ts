@@ -150,6 +150,7 @@ describe('what a page is played with', () => {
     for (let i = 0; i < 400; i++) c.cursor.put({ x: 100 + i * 2, y: 300 });
     run(200, { slants: true });
     expect(c.points).toBe(true);
+    expect(c.cursor.point, 'the click goes there, also when the page looks only then').toEqual({ x: 898, y: 300 });
     run(5, { slants: false });
     expect(c.points, 'another world, seen as others are').toBe(false);
   });

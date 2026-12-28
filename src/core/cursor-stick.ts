@@ -135,8 +135,10 @@ export class CursorStick {
   get still(): boolean { return !this.steers && (this.deaf || this.stays || this.mute); }
   /** It has not been found out yet whether anybody listens. */
   get asks(): boolean { return this.reads < 3; }
+  /** The hand points at a place in the world, and a click is meant for that place: also on pages that look where the mouse is only when it is pressed. */
+  places = false;
   /** Where the cursor is, if it is ours. */
-  get point(): Point | null { return this.heard ? this.at : null; }
+  get point(): Point | null { return this.heard || this.places ? this.at : null; }
   read(): void { this.reads++; }
   /** The hand has pointed about for long, and nobody has looked. */
   get unheard(): boolean { return !this.heard && this.sent >= UNHEARD; }

@@ -897,7 +897,7 @@ export class ControlChoice {
     const state = () => [this.channel, this.person, this.arrows, this.menu, this.wheel, this.flies, this.rolls, this.keysFly, this.locked, this.cares, this.deafMouse, this.tries < TRIES, this.cursor.steers, this.points, this.strolls, this.side.sidles, this.smooth].join(), before = state(), news = this.news;
     this.news = false;
     this.menu = f.menu;
-    this.slants = !!f.slants;
+    this.slants = this.cursor.places = !!f.slants;
     this.locked = f.locked;
     this.cares = f.cares;
     if (f.fires && !this.pulls && this.channel === 'gamepad' && !f.menu && !f.locked) this.tries++;
