@@ -725,6 +725,25 @@ test('from a world behind a window to the next level, made in the middle of VR a
   expect(errors).toEqual([]);
 });
 
+for (const [menu, query] of [['laid out under its words', 'mode=cards&ui=menu'], ['drawn straight to the screen', 'mode=raf']] as const) for (const how of ['steps', 'pipeline'] as const) {
+  test(`VR begins in a menu ${menu}, and the player goes on to a level that the page finishes itself (${how}): it is seen finished`, async ({ page }, info) => {
+    const errors = await open(page, query);
+    await expect.poll(async () => (await eyes(page, 'red')).left.count, { message: 'the page before VR', timeout: 20_000 }).toBeGreaterThan(100);
+    await enterVr(page);
+    await page.waitForTimeout(1000);
+    await page.evaluate((h) => { (window as unknown as { __level(h: string): void }).__level(h); }, how); // between two frames
+    await expect.poll(async () => { const e = await eyes(page, 'yellow'); return Math.min(e.left.count, e.right.count); }, { message: 'the finished level', timeout: 20_000 }).toBeGreaterThan(100);
+    await info.attach('level', { body: await page.screenshot(), contentType: 'image/png' });
+    await expect.poll(async () => { const e = await eyes(page, 'yellow'); return e.left.x - e.right.x; }, 'each eye sees it from its own place').toBeGreaterThan(0.008);
+    expect((await report(page) as Report & { picture: { mode: string } }).picture.mode).toBe('full');
+    const at = await eyes(page, 'yellow');
+    await page.evaluate(() => { window.__xrDevice.position.set(0.3, 1.6, 0); });
+    await expect.poll(async () => (await eyes(page, 'yellow')).left.x, 'the head moves in it').toBeLessThan(at.left.x - 0.03);
+    expect((await report(page)).log.filter((l) => /error/i.test(l))).toEqual([]);
+    expect(errors).toEqual([]);
+  });
+}
+
 for (const [how, query] of [['its camera carries', ''], ['stand before its camera', '&still']] as const) test(`pictures of a menu that ${how}, laid out by the px of its words: they stay at them in VR`, async ({ page }, info) => {
   const errors = await open(page, 'mode=cards&ui=menu' + query);
   await expect.poll(async () => (await eyes(page, 'red')).left.count, { message: 'the page before VR', timeout: 20_000 }).toBeGreaterThan(100);
@@ -1146,6 +1165,35 @@ for (const mode of ['pipeline', 'closed']) test(`a page that draws the world abo
   await expect.poll(async () => { const e = await eyes(page, 'red'); return Math.min(e.left.count, e.right.count) > 100 ? e.left.x - e.right.x : 0; }, { message: 'both eyes have a view of their own', timeout: 60_000 }).toBeGreaterThan(0.01);
   const lens = () => page.evaluate(() => (window.__tab2vr as unknown as { active: { camera: { fov: number } } }).active.camera.fov);
   for (let i = 0; i < 10; i++) { expect(await lens()).not.toBe(142); await page.waitForTimeout(200); }
+  expect(errors).toEqual([]);
+});
+
+for (const mode of ['pipeline', 'steps']) test(`a headset whose format is not the one three.js gives its own pictures (${mode}): what is one kind of target to three.js is of one format, also when the sharpness changes`, async ({ page }) => {
+  await page.addInitScript(() => { GPU.prototype.getPreferredCanvasFormat = () => 'bgra8unorm'; });
+  const errors = await open(page, `mode=${mode}&pixels`);
+  if (mode === 'steps') await page.evaluate(() => { (window.__tab2vr as { profile: unknown }).profile = { id: 'test', match: [], frameSteps: true }; });
+  await expect.poll(async () => (await eyes(page, 'red')).left.count, 'the page without VR').toBeGreaterThan(100);
+  await page.evaluate(() => {
+    type Drawn = { object: { isQuadMesh?: boolean }; context: { textures: object[] | null } };
+    type Backend = { draw(o: Drawn, ...rest: unknown[]): void; get(of: object): { texture?: GPUTexture } };
+    const { backend } = (window.__tab2vr as unknown as { views: Array<{ renderer: { backend: Backend } }> }).views[0]!.renderer, { draw } = backend, kinds = new Map<object, Set<string>>();
+    backend.draw = function (o, ...rest) {
+      if (o.object.isQuadMesh && o.context.textures) (kinds.get(o.context) ?? kinds.set(o.context, new Set()).get(o.context)!).add(o.context.textures.map((t) => this.get(t).texture?.format).join());
+      draw.call(this, o, ...rest);
+    };
+    (window as unknown as { formats(): string[] }).formats = () => [...kinds.values()].map((k) => [...k].join(' and '));
+  });
+  await enterVr(page);
+  for (const scale of [1, 0.8, 0.5]) {
+    await page.evaluate((k) => {
+      const { detail } = window.__tab2vr as unknown as { detail: { frame(): boolean; told: { scale: number; free: boolean } } };
+      detail.frame = () => false; detail.told = { scale: k, free: false };
+    }, scale);
+    await page.waitForTimeout(700);
+  }
+  const formats = await page.evaluate(() => (window as unknown as { formats(): string[] }).formats());
+  expect(formats).toContain('bgra8unorm');
+  expect(formats.filter((f) => f.includes(' and '))).toEqual([]);
   expect(errors).toEqual([]);
 });
 

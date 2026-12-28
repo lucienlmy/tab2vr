@@ -123,11 +123,18 @@ export class GpuCanvas {
     this.canvas = this.pipeline = this.source = null;
   }
 
+  /**
+   * Of the headset's own format, which three.js's names do not tell apart: to it both are one kind of target, and the quads of the page are drawn
+   * into either. A page that shows a thing as it was before, while its new shader is built, would do so with the shader of the other.
+   */
   private fit(screen: WebGLRenderTarget, width: number, height: number): WebGLRenderTarget {
+    const internalFormat = this.backend.get(screen.texture).texture?.format ?? null;
+    if (this.canvas && internalFormat && (this.canvas.texture.internalFormat as string | null) !== internalFormat) { this.canvas.dispose(); this.canvas = null; }
     if (!this.canvas) {
       // XRRenderTarget → RenderTarget → EventDispatcher → Object
       const TargetC = baseCtor(screen, 2) as new (w: number, h: number, o: object) => WebGLRenderTarget, { type, format, colorSpace } = screen.texture;
       this.canvas = new TargetC(width, height, { type, format, colorSpace, depthBuffer: false, generateMipmaps: false });
+      Object.assign(this.canvas.texture, { internalFormat });
     }
     this.canvas.setSize(width, height);
     return this.canvas;
