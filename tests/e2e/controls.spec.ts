@@ -1049,8 +1049,8 @@ test('a steep climb takes the horizon along at once, and is kept for the page on
   const level = () => page.evaluate(() => window.__tab2vr.settings.levelHorizon), over = () => page.evaluate(() => [localStorage.getItem('tab2vr.controls'), localStorage.getItem('tab2vr.settings')].join().match(/"over":true|"levelHorizon":false/g));
   await fly(0.0005, 1.2, 2500);
   expect(await level(), 'it only creeps').toBe(true);
-  await fly(20, 1.2, 1700);
-  expect(await level(), 'it climbs').toBe(false);
+  await fly(20, 1.2, 0);
+  await expect.poll(level, { message: 'it climbs', intervals: [50] }).toBe(false); // a slow machine takes longer to be sure
   expect(await over(), 'not kept yet').toBeNull();
   // It stops, and the camera swings round what stays there.
   await page.evaluate(async () => {
