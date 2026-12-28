@@ -130,8 +130,11 @@ if (!shared) xr.requestSession = async (sessionMode, options) => {
   session.addEventListener('end', () => Object.defineProperty(XRView.prototype, 'projectionMatrix', lens));
 
   let layer: Layer | null = null, mirror: Mirror | null = null;
-  // The emulator runs frames only for a WebGL layer: give it one that nobody draws to.
+  // The emulator runs frames only for a WebGL layer: give it one that nobody draws to. It hangs that, on its next frame, in front of the page, where a headset has nothing: clicks go through.
   const gl = Object.assign(document.createElement('canvas'), { width: innerWidth, height: innerHeight }).getContext('webgl2')!;
+  const through = Object.assign(document.createElement('style'), { textContent: '[data-webxr_runtime] { pointer-events: none; }' });
+  document.head.append(through);
+  session.addEventListener('end', () => through.remove());
   const updateRenderState = session.updateRenderState.bind(session);
   session.updateRenderState = async ({ layers, ...rest } = {}) => {
     if (layers) {

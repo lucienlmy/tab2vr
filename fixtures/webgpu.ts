@@ -47,6 +47,9 @@
 //                                       a flat canvas (icon), then once more with another size; and the canvas as a whole, once drawn, into one as large as the window (whole)
 //   ?studio                             a window of the page's own covers its canvas, as large as the page and not to be seen through, and the world is shown on a flat canvas in it
 //   ?slant                              raf, pipeline: a camera without perspective shows its world, at a slant from the side
+//   ?slant=build                        such a world with flat ground, whose camera takes the shape of the window again whenever that changes; a click puts a magenta
+//                                       block where the mouse is
+//   ?pad=off                            never asks for a gamepad
 //   ?webgl                              WebGPURenderer without WebGPU
 import * as THREE from 'three/webgpu';
 import { Fn, cameraPosition, float, getViewPosition, ivec2, length, mix, modelWorldMatrix, mrt, normalize, output, velocity, pass, positionView, reflector, rtt, screenCoordinate, screenSize, screenUV, texture, uniform, uv, vec2, vec4 } from 'three/tsl';
@@ -78,9 +81,10 @@ const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x4060a0);
 const camera = new THREE.PerspectiveCamera(params.has('blurred') ? 25 : 70, innerWidth / innerHeight, 0.1, 100);
 camera.position.set(0, 1.6, 3);
-const slant = params.has('slant') ? new THREE.OrthographicCamera(-innerWidth / innerHeight, innerWidth / innerHeight, 1, -1, 0.1, 100) : null;
-slant?.position.set(8, 11.6, 11.8);
-slant?.lookAt(0, 1.6, 1.8);
+const builds = params.get('slant') === 'build', tall = builds ? 8 : 2, across = () => (tall * innerWidth) / innerHeight / 2;
+const slant = params.has('slant') ? new THREE.OrthographicCamera(-across(), across(), tall / 2, -tall / 2, 0.1, 100) : null;
+slant?.position.set(8, builds ? 10 : 11.6, 11.8);
+slant?.lookAt(0, builds ? 0 : 1.6, 1.8);
 
 const box = (color: number, x: number, y: number, z: number) => {
   const m = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.5, 0.5), new THREE.MeshBasicMaterial({ color }));
@@ -186,6 +190,26 @@ if (params.has('told')) {
 }
 
 let table: (() => void) | null = null;
+if (slant && builds) {
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(60, 60), new THREE.MeshBasicMaterial({ color: 0x406040 })), built: number[][] = [], mouse = new THREE.Raycaster();
+  floor.rotation.x = -Math.PI / 2;
+  scene.add(floor);
+  addEventListener('resize', () => {
+    renderer.setSize(innerWidth, innerHeight);
+    Object.assign(slant, { left: -across(), right: across() });
+    slant.updateProjectionMatrix();
+  });
+  renderer.domElement.addEventListener('click', (e) => {
+    mouse.setFromCamera(new THREE.Vector2((e.clientX / innerWidth) * 2 - 1, 1 - (e.clientY / innerHeight) * 2), slant);
+    const at = mouse.intersectObject(floor)[0]?.point;
+    if (!at) return;
+    built.push(at.toArray());
+    const block = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.6, 0.6), new THREE.MeshBasicMaterial({ color: 0xd000d0 }));
+    block.position.copy(at);
+    scene.add(block);
+  });
+  Object.assign(window, { __built: built, __slant: slant });
+}
 if (params.has('table')) {
   scene.remove(red);
   const HIGH = 0.9, half = { type: THREE.HalfFloatType } as const, below = new THREE.PerspectiveCamera(), shown = new THREE.RenderTarget(640, 640, half), copy = new THREE.RenderTarget(320, 320, half);
@@ -474,7 +498,7 @@ state.trail = (much: number) => { trail.value = much; };
 function frame(time?: number): void {
   state.frames++;
   if (typeof time !== 'number') state.events.push('a frame without a time');
-  readPad(state);
+  if (params.get('pad') !== 'off') readPad(state);
   if (state.loading) return;
   spinner.rotation.y += 0.02;
   if (director) camera.copy(director, false);
