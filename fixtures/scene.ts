@@ -155,6 +155,16 @@ if (slant && builds) {
   });
   Object.assign(window, { __built: built, __slant: slant });
 }
+if (params.has('dots')) { // a point beside a plane of about the same width: of three.js, or of the page's own shader with a number for this window or with the height of the picture
+  const kind = params.get('dots'), height = { value: 0 }, size = new THREE.Vector2();
+  const plane = new THREE.Mesh(new THREE.PlaneGeometry(0.3, 0.3), new THREE.MeshBasicMaterial({ color: 0xffff00, toneMapped: false }));
+  plane.position.set(0, 2.35, 0.5);
+  const own = kind === 'height' ? '0.15 * height * projectionMatrix[1][1]' : (0.15 * innerHeight / Math.tan(35 * Math.PI / 180)).toFixed(1);
+  const dot = new THREE.Points(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array([0.6, 2.35, 0.5]), 3)), kind === 'three' ? new THREE.PointsMaterial({ color: 0x00ffff, size: 0.4, toneMapped: false })
+    : new THREE.ShaderMaterial({ uniforms: { height }, vertexShader: `uniform float height; void main() { vec4 p = modelViewMatrix * vec4(position, 1.0); gl_PointSize = ${own} / -p.z; gl_Position = projectionMatrix * p; }`, fragmentShader: 'void main() { gl_FragColor = vec4(0.0, 1.0, 1.0, 1.0); }' }));
+  dot.onBeforeRender = () => { height.value = renderer.getDrawingBufferSize(size).y; };
+  scene.add(plane, dot);
+}
 scene.add(new THREE.HemisphereLight(0xffffff, 0x404040, finished ? (mode === 'raf' && Number(THREE.REVISION) >= 152 ? 0.15 : mode === 'raf' ? 0.6 : 1) : 3)); // the others leave out the curve of the screen, which makes them darker
 
 const box = (color: number, x: number, y: number, z: number) => {

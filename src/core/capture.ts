@@ -4,6 +4,7 @@ import { noteCanvas } from './page-canvases';
 import { noteGl } from './start-advice';
 import { noteTextures } from './slanted';
 import { keepGlowClear } from './clear-glow';
+import { watchDots } from './dots';
 import { watchMiddles } from './eye-middle';
 import { keepVertexShadows } from './vertex-shadows';
 import type { Scene, WebGLRenderer } from './three';
@@ -44,6 +45,7 @@ export function installCapture({ win, antialias, onRenderer, onScene }: CaptureO
     keepVertexShadows(gl);
     keepGlowClear(gl);
     watchMiddles(gl);
+    watchDots(gl);
     if (gl) noteGl(this, gl);
     noteCanvas(this, type, gl);
     return gl;

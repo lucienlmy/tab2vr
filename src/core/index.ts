@@ -43,6 +43,7 @@ import { HandPick } from './hand-pick';
 import { Stroll } from './stroll';
 import { CursorHand, CursorRay, CursorSender, type Area } from './cursor-stick';
 import { DragSender } from './drag-turn';
+import { dotsOf, lensPower } from './dots';
 import { isWheel, KeySender } from './keys';
 import { keepOver } from './kept-hooks';
 import { LaserPointer, rayOf, type Laser, type LaserMode, pulse } from './laser';
@@ -1298,6 +1299,7 @@ export class Tab2VR {
     const canvas = { width: v.renderer.domElement.width, height: v.renderer.domElement.height, ratio: v.renderer.getPixelRatio() }; // three.js gives it the size of the headset's picture
     const { limits } = this;
     const ended = endOf(session);
+    if (!v.gpu) this.attempt('dots', () => dotsOf(v.renderer.getContext())?.before(v.renderer.getPixelRatio()));
     if (!v.gpu) await entry.wait(this.adapt(v), limits.connect, `the graphics card was not ready in ${limits.connect / 1000} s`);
     if (this.picksPicture) {
       this.finish = v.finish?.find() ?? null;
@@ -2414,6 +2416,7 @@ export class Tab2VR {
     this.attempt('graphics', () => v.graphics.restore());
     this.quick = 0;
     this.attempt('textures', () => { texturesOf(v.renderer.getContext())?.turn(false); });
+    this.attempt('dots', () => { if (!v.gpu) dotsOf(v.renderer.getContext())?.rest(); });
     this.attempt('xr', () => { v.renderer.xr.enabled = false; });
     this.attempt('xr loop', () => restoreXrLoop?.());
     this.attempt('old three.js', () => restoreOldXr?.());
@@ -2741,7 +2744,8 @@ export class Tab2VR {
     const prev = r.getRenderTarget();
     r.setRenderTarget(this.xrTarget);
     v.depth++; // whatever the scene renders from inside (mirrors) is a helper pass
-    const film = this.filmFor(v, scene);
+    const film = this.filmFor(v, scene), [first] = v.gpu ? [] : r.xr.getCamera().cameras;
+    if (first && this.xrInfo) dotsOf(r.getContext())?.sees(this.xrInfo.height, 1, first.projectionMatrix.elements[5]!, lensPower(camera));
     try {
       const world = () => v.graphics.draw(this.frameStats.frames, settings, () => withEyeLayers(scene, layers, () => {
         const draw = () => { v.render.call(r, scene, rig.eye); };

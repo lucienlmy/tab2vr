@@ -13,6 +13,7 @@ import { reflectsBelow } from './passes';
 import type { LastPicture } from './last-picture';
 import { drawAim, drawMarks, type Mark } from './marks';
 import type { V3 } from './orbit';
+import { dotsOf, lensPower } from './dots';
 import { aheadOf } from './eye-middle';
 import type { FlatCamera } from './overlays';
 import { onlyCovers } from './headset-layer';
@@ -943,6 +944,7 @@ export class EyeFrames {
     this.toEye(1);
     this.given.pos.copy(c.position);
     this.given.quat.copy(c.quaternion);
+    if (!this.index && this.eye) dotsOf(this.renderer.getContext())?.sees(this.told[1], this.density, this.eye.projectionMatrix.elements[5]!, lensPower(c));
     if (this.lens) {
       this.lenses = {
         own: { fov: c.fov, aspect: c.aspect, view: c.view },
