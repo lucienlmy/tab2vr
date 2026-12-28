@@ -32,6 +32,24 @@ it('knows a planet that is seen from above, wherever the camera goes over it', (
   expect(tells((s) => over(s * 0.2, 0))).toBeLessThan(2);
 });
 
+/** The same over hills: the camera goes up to `most` of its way to the middle higher and lower. */
+const hilly = (cam: PerspectiveCamera, s: number, most: number) => { cam.position.multiplyScalar(1 + (most / 2) * Math.sin(s * 2.3) + (most / 4) * Math.sin(s * 5.1)); cam.updateMatrixWorld(true); return cam; };
+
+it('knows it by its hills, too, and where its middle is', () => {
+  for (const [ahead, aside, yaw] of [[0.2, 0, 0], [0, 0.2, 0], [0.15, 0.15, 2]] as const) for (const start of [0, 0.7, 1.9]) {
+    const w = new PlanetWatch();
+    let first: number | null = null;
+    for (let i = 0; i <= 4 * 72; i++) {
+      const s = i / 72, cam = hilly(over(0.3 + s * ahead, 0.3 + s * aside, 0.9, yaw), s + start, 0.05), middle = w.poll(pose(cam), s * 1000, 50);
+      if (!middle) continue;
+      first ??= s;
+      expect(new Vector3(...middle).length(), `${ahead} ${aside} from ${start} at ${s}`).toBeLessThan(0.3 * cam.position.length());
+    }
+    expect(first, `${ahead} ${aside} from ${start}`).not.toBeNull();
+    expect(first!).toBeLessThan(2.5);
+  }
+});
+
 it('not a camera that stands, goes round its hero, flies on or falls', () => {
   const orbit = (yaw: number, down: number, off: number) => { const c = new PerspectiveCamera(), q = about(Y, yaw).multiply(about(X, -down)); c.quaternion.copy(q); c.position.set(0, off, 12).applyQuaternion(q); c.updateMatrixWorld(true); return c; };
   expect(tells(() => over(0.5, 0.5))).toBeNull();
