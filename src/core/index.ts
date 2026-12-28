@@ -805,7 +805,7 @@ export class Tab2VR {
     }
     // The world is on the screen already, and this goes into a buffer of its own: a layer over it. Drawn as the world, it would need other shaders than the page has.
     const layer = this.picksPicture && !v.gpu && !this.eyeFrames && this.mainDrawn && !info.toScreen;
-    if (candidate && !layer && (info.isMainScene = this.noteCandidate(v, scene, camera, width, null, !!v.gpu && v.depth === 1 && info.toScreen)) && !v.gpu && this.picksPicture) v.buffered = target !== null && target !== this.xrTarget;
+    if (candidate && !layer && (info.isMainScene = this.noteCandidate(v, scene, camera, width, null, !!v.gpu && v.depth === 1 && info.toScreen)) && this.picksPicture) v.buffered = target !== null && target !== this.xrTarget;
     if (info.isMainScene) v.open = scene;
     const inset = v.depth === 1 && info.toScreen && !info.isMainScene ? this.inset(v) : null;
     if (inset) {
@@ -815,6 +815,8 @@ export class Tab2VR {
       try { this.drawHud(v, () => { v.render.apply(r, args); }, inset); } finally { shadowMap.autoUpdate = autoUpdate; }
       return;
     }
+    // A menu needed no more than the simple way. What the player goes to from there may have a pipeline.
+    if (this.simpleSoFar && info.toScreen && !info.isScene && v.depth === 1 && !v.inside) this.seePipeline(v, scene);
     if (this.frameSteps?.running) {
       if (info.toScreen && !info.isScene && v.depth === 1 && !v.inside) this.seePipeline(v, scene);
       this.drawingEyes = true;
@@ -1826,11 +1828,14 @@ export class Tab2VR {
 
   private windowed(v: View): boolean { return !!v.window && !!v.camera && this.win.performance.now() - v.window.at < WINDOW_AGE; }
 
+  /** WebGPU: the page is drawn the simple way because it asked for no more so far. Not when the player wants it so, or the other way has failed. */
+  private get simpleSoFar(): boolean { return this.picksPicture && !!this.active?.gpu && !!this.auto && !this.auto.profile && this.settings.fullPicture && !this.autoTrouble; }
+
   /** A game may open its window, or close it, in the middle of a session: from one of its levels to the next. The next one may also have a camera of its own. */
   private changeWindow(v: View, gpu: GpuRenderer): void {
     if (this.eyePipeline || !this.auto || !v.camera) return;
     const { frameSteps } = this, now = this.windowed(v), was = !!frameSteps?.window;
-    if (now === was && (now ? frameSteps!.window!.scene === v.window!.scene && frameSteps!.window!.camera === v.window!.camera : !frameSteps || frameSteps.camera === v.camera)) return;
+    if (now === was && !(this.simpleSoFar && v.buffered) && (now ? frameSteps!.window!.scene === v.window!.scene && frameSteps!.window!.camera === v.window!.camera : !frameSteps || frameSteps.camera === v.camera)) return;
     // The page has only stopped for a while: a menu, a level that loads.
     if (!now && this.win.performance.now() - v.drawnAt > WINDOW_AGE) return;
     const next = choosePicture({ gpu: true, buffered: v.buffered, inside: v.inside, window: now, page: !v.window?.camera }, this.settings.fullPicture, this.autoTrouble);

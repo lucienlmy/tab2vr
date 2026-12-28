@@ -714,6 +714,25 @@ test('from a world behind a window to the next level, made in the middle of VR a
   expect(errors).toEqual([]);
 });
 
+for (const [menu, query] of [['laid out under its words', 'mode=cards&ui=menu'], ['drawn straight to the screen', 'mode=raf']] as const) for (const how of ['steps', 'pipeline'] as const) {
+  test(`VR begins in a menu ${menu}, and the player goes on to a level that the page finishes itself (${how}): it is seen finished`, async ({ page }, info) => {
+    const errors = await open(page, query);
+    await expect.poll(async () => (await eyes(page, 'red')).left.count, { message: 'the page before VR', timeout: 20_000 }).toBeGreaterThan(100);
+    await enterVr(page);
+    await page.waitForTimeout(1000);
+    await page.evaluate((h) => { (window as unknown as { __level(h: string): void }).__level(h); }, how); // between two frames
+    await expect.poll(async () => { const e = await eyes(page, 'yellow'); return Math.min(e.left.count, e.right.count); }, { message: 'the finished level', timeout: 20_000 }).toBeGreaterThan(100);
+    await info.attach('level', { body: await page.screenshot(), contentType: 'image/png' });
+    await expect.poll(async () => { const e = await eyes(page, 'yellow'); return e.left.x - e.right.x; }, 'each eye sees it from its own place').toBeGreaterThan(0.008);
+    expect((await report(page) as Report & { picture: { mode: string } }).picture.mode).toBe('full');
+    const at = await eyes(page, 'yellow');
+    await page.evaluate(() => { window.__xrDevice.position.set(0.3, 1.6, 0); });
+    await expect.poll(async () => (await eyes(page, 'yellow')).left.x, 'the head moves in it').toBeLessThan(at.left.x - 0.03);
+    expect((await report(page)).log.filter((l) => /error/i.test(l))).toEqual([]);
+    expect(errors).toEqual([]);
+  });
+}
+
 for (const [how, query] of [['its camera carries', ''], ['stand before its camera', '&still']] as const) test(`pictures of a menu that ${how}, laid out by the px of its words: they stay at them in VR`, async ({ page }, info) => {
   const errors = await open(page, 'mode=cards&ui=menu' + query);
   await expect.poll(async () => (await eyes(page, 'red')).left.count, { message: 'the page before VR', timeout: 20_000 }).toBeGreaterThan(100);

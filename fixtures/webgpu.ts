@@ -19,6 +19,7 @@
 //   ?start                              with window: the player has not moved yet, and stands in the middle of the world
 //                                       `__next(<color>, <x>)`: the next level, on land, with a scene, a camera and steps of its own; again: one more
 //   ?inner                              with steps: the world goes into the buffer that three.js itself has for the canvas, asked for in every frame
+//   `__level('steps' | 'pipeline')`     any mode: from the menu to a level that the page finishes itself
 //   ?tunes                              with steps: the page works its size out from its window, and does it again in the frame after `__tune = <pixels to a px>`, or at once on `__retune(<pixels to a px>)`
 //   ?pixels                             the last step of the pipeline, or of the steps, takes its picture pixel by pixel, as sharpening does
 //   ?blurred                            with a pipeline: a narrow lens, and the whole picture is blurred, as pages do with what is far
@@ -393,6 +394,29 @@ if (mode === 'cards') { // a menu: a red picture and a magenta one stand under t
   if (!params.has('still')) { lens.add(held); held.position.z = -away; lens.rotation.y = 0.05; }
   steps = () => { renderer.render(world, lens); };
 }
+// From the menu to a level, whenever it is asked for: a scene and a camera of its own, and the page finishes its picture itself. It makes the red
+// box yellow on the way to the screen, by a buffer of its own and a square over the canvas (steps), or by a pipeline that draws the world, too.
+Object.assign(window, { __level: (how: 'steps' | 'pipeline') => {
+  const land = new THREE.Scene(), eye = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.1, 100);
+  land.background = new THREE.Color(0x000040);
+  eye.position.set(0, 1.6, 0);
+  const box = (size: number, color: number, x: number, y: number) => { const m = new THREE.Mesh(new THREE.BoxGeometry(size, size, size), new THREE.MeshBasicNodeMaterial({ color })); m.position.set(x, y, -3); land.add(m); };
+  box(0.6, 0xa00000, 0, 1.6);
+  for (const x of [-1, 0, 1]) box(0.1, 0x202020, x, 0.6);
+  if (how === 'pipeline') {
+    const world = pass(land, eye), shown = new THREE.RenderPipeline(renderer, vec4(world.r, world.r, world.g, 1));
+    steps = () => { shown.render(); };
+    return;
+  }
+  const seen = new THREE.RenderTarget(1, 1, { type: THREE.HalfFloatType }), look = texture(seen.texture), quad = new THREE.QuadMesh(new THREE.MeshBasicNodeMaterial({ colorNode: vec4(look.r, look.r, look.g, 1) }));
+  steps = () => {
+    seen.setSize(renderer.domElement.width, renderer.domElement.height);
+    renderer.setRenderTarget(seen);
+    renderer.render(land, eye);
+    renderer.setRenderTarget(null);
+    quad.render(renderer);
+  };
+} });
 if (mode === 'closed') {
   scene.background = null;
   renderer.setClearColor(0, 0);
