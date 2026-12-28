@@ -2,6 +2,7 @@
 // second eye right after the first one, they do nothing, and that eye would stay black. So what the page has drawn last is noted, call
 // by call, and drawn again for an eye that got nothing: the same moment of the game, seen from where that eye is now.
 import { BufferLocks, type Locks } from './buffer-locks';
+import { ClearColor, type Cleared } from './clear-color';
 import { ownDepth, turnDepth, type OwnDepth } from './reversed-depth';
 import type { InstancedMesh, Matrix4, Texture, Vector2, Vector3, Vector4 } from 'three';
 import { type Drawn, giveNumbers, noteNumbers, shared } from './draw-numbers';
@@ -194,11 +195,6 @@ function shifted({ projectionMatrix: p, projectionMatrixInverse: inverse }: Pers
 function texturesOf({ texture, textures }: WebGLRenderTarget): Texture[] { return textures ?? [texture].flat(); }
 const isFlat = (t: WebGLRenderTarget): boolean => !(t as { isWebGLCubeRenderTarget?: boolean }).isWebGLCubeRenderTarget && !(t.depth > 1);
 
-type Cleared = readonly [number, number, number, number];
-function clearedWith(r: WebGLRenderer): Cleared | null {
-  const gl = r.getContext?.() as WebGL2RenderingContext | undefined, now = gl?.getParameter?.(gl.COLOR_CLEAR_VALUE) as ArrayLike<number> | null | undefined;
-  return now?.length === 4 ? [now[0]!, now[1]!, now[2]!, now[3]!] : null;
-}
 function clearWith(r: WebGLRenderer, color: Cleared | null): void { if (color) r.state.buffers.color.setClear(...color, false); }
 
 /** How far the page has taken its camera away from there. Null: not at all. */
@@ -457,6 +453,7 @@ export class LastPicture {
   private readonly mirrors = new Mirrors();
   private readonly shift: MirrorShift;
   private readonly locks: BufferLocks;
+  private readonly clearColor: ClearColor;
   /** Where the page has its camera, when that is somewhere else than what it draws for. */
   pagePlace: (() => Matrix4 | null) | null = null;
   /** Buffers with what the water shows, and those of them that something in the world shows in a way that is understood: the second eye gets its own. */
@@ -469,9 +466,10 @@ export class LastPicture {
   constructor(private readonly renderer: WebGLRenderer, private readonly camera: PerspectiveCamera, private readonly drawing: () => boolean) {
     this.shift = new MirrorShift(renderer);
     this.locks = new BufferLocks(renderer);
+    this.clearColor = new ClearColor(renderer.getContext?.() as WebGL2RenderingContext | undefined);
     const own = Object.getOwnPropertyDescriptor(renderer, 'clear'), { clear } = renderer, self = this;
     const mine: WebGLRenderer['clear'] = function (this: WebGLRenderer, ...args) {
-      if (self.noted && !self.playing && !drawing() && renderer.getRenderTarget()) self.noted.push({ ...self.call(null, args, false), cleared: clearedWith(renderer) });
+      if (self.noted && !self.playing && !drawing() && renderer.getRenderTarget()) self.noted.push({ ...self.call(null, args, false), cleared: self.clearColor.now() });
       clear.apply(this, args);
     };
     renderer.clear = mine;
@@ -481,6 +479,7 @@ export class LastPicture {
       unrange();
       uncopy();
       this.locks.dispose();
+      this.clearColor.dispose();
       if (renderer.clear !== mine) return;
       if (own) Object.defineProperty(renderer, 'clear', own); else delete (renderer as Partial<WebGLRenderer>).clear;
     };
@@ -645,7 +644,7 @@ export class LastPicture {
    * `apart`: this eye is always drawn like this, and the page itself draws the other one. */
   play(stand: (camera: PerspectiveCamera, draw: () => void, away: Matrix4 | null) => void, eye = 0, apart = false): void {
     this.eye = eye;
-    const r = this.renderer, now = this.call(null, [], false), cleared = clearedWith(r);
+    const r = this.renderer, now = this.call(null, [], false), cleared = this.clearColor.now();
     if (!apart) this.poses.rest();
     this.playing = true;
     this.stands = this.stood && new Stands(this.stood, () => { this.poses.draws(); });
