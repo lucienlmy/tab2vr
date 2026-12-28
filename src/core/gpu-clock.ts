@@ -33,9 +33,10 @@ export class GpuClock {
   /** on: a frame is being measured, waiting: the card has not told yet */
   private state: 'idle' | 'on' | 'waiting' | 'over' = 'idle';
   private menu = false;
+  private asked = 0;
 
-  /** `note`: gets the ms of a frame, and whether it showed a menu. */
-  constructor(win: Window & typeof globalThis, private readonly device: GPUDevice, private readonly note: (ms: number, menu: boolean) => void) {
+  /** `note`: gets the ms of a frame, whether it showed a menu, and how many ms after the start of that frame the card was done with it: where it can't keep up, frames wait in line, and that is seen here first. */
+  constructor(win: Window & typeof globalThis, private readonly device: GPUDevice, private readonly note: (ms: number, menu: boolean, after: number) => void) {
     const raw = win.GPUQueue && raws.get(win.GPUQueue);
     if (!raw || !device.features?.has('timestamp-query')) return;
     this.raw = raw;
@@ -49,6 +50,7 @@ export class GpuClock {
   begin(menu: boolean, eager = false): void {
     if (!this.times || this.state !== 'idle' || ++this.frame % (eager ? OFTEN : EVERY)) return;
     this.menu = menu;
+    this.asked = performance.now();
     this.parts = 0;
     this.state = 'on';
   }
@@ -73,13 +75,14 @@ export class GpuClock {
     encoder.copyBufferToBuffer(found, 0, read, 0, parts * 16);
     raw.submit.call(device.queue, [raw.finish.call(encoder)]);
     read.mapAsync(GPUMapMode.READ).then(() => {
+      const after = performance.now() - this.asked;
       if (this.state === 'over') return;
       const at = new BigUint64Array(read.getMappedRange());
       let ms = 0, right = true;
       for (let i = 0; i < parts * 2; i += 2) { const one = Number(at[i + 1]! - at[i]!) / 1e6; ms += one; if (one < 0) right = false; }
       read.unmap();
       this.state = 'idle';
-      if (right && ms > 0 && ms < 1000) this.note(ms, this.menu); // the card may have changed its pace meanwhile, and then the number means nothing
+      if (right && ms > 0 && ms < 1000) this.note(ms, this.menu, after); // the card may have changed its pace meanwhile, and then the number means nothing
     }, () => { if (this.state === 'waiting') this.state = 'over'; }); // the device is lost
   }
 
