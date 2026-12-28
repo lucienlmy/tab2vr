@@ -19,6 +19,8 @@ interface Drawn { pipeline?: object | null; context?: object; getBindings(): rea
 interface Sets { attributes: object; bindingGroups: unknown[]; pipeline: null; index: null }
 interface Pass { currentPass?: GPURenderPassEncoder | null; currentSets?: Sets; bundleGPU?: GPURenderBundle; group?: object; bundleEncoders?: unknown }
 interface Backend {
+  /** three.js before r185 remembers here which shader a pass has, and doesn't tell the pass the same one twice. */
+  pipelineUtils?: { _activePipelines?: WeakMap<object, unknown> };
   get(of: object): Pass;
   draw(object: Drawn, info: unknown): void;
   beginRender(context: object): void;
@@ -423,8 +425,9 @@ export class SecondEye {
   }
 
   private execute(now: Now, bundle: GPURenderBundle): void {
-    const data = this.backend.get(now.context!);
-    data.currentPass!.executeBundles([bundle]);
+    const data = this.backend.get(now.context!), pass = data.currentPass!;
+    pass.executeBundles([bundle]);
+    this.backend.pipelineUtils?._activePipelines?.delete(pass);
     data.currentSets = { attributes: {}, bindingGroups: [], pipeline: null, index: null }; // a pass forgets everything after a bundle
   }
 

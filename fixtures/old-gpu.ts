@@ -1,6 +1,7 @@
 // The scene of webgpu.ts, smaller, on a three.js from before it could give a WebGPU picture to a headset.
 //   ?mode=raf | pipeline   the world goes straight to the screen, or through a pipeline of the page
 //   ?ceiling               the ceiling is a mirror: before the player's picture the page draws the world as seen from above it, as large
+//   ?own                   two boxes with one shader have work of their own before they are drawn, and the floor is drawn between them
 //   ?ui=menu | hud         HTML interface over the canvas
 // Red is straight ahead and near, yellow is behind the player, a green one throws a shadow on the floor.
 // `__fixture.shadows`: how often the lamp has drawn its shadows.
@@ -25,7 +26,7 @@ const box = (color: number, x: number, y: number, z: number) => {
   scene.add(m);
   return m;
 };
-box(0xc00000, 0, 1.6, 1.8);
+const red = box(0xc00000, 0, 1.6, 1.8);
 box(0xa0a000, 0, 1.6, 4.5);
 const spinner = box(0x00c000, -1.5, 1.6, 0);
 spinner.castShadow = true;
@@ -38,6 +39,7 @@ const floor = new THREE.Mesh(new THREE.PlaneGeometry(6, 6), new THREE.MeshStanda
 floor.rotation.x = -Math.PI / 2;
 floor.receiveShadow = true;
 scene.add(floor);
+if (params.has('own')) [red, floor, box(0x00a0a0, 1, 1.6, 0.8)].forEach((m, i) => { m.renderOrder = i + 1; if (m !== floor) m.onBeforeRender = () => { m.userData.drawn = true; }; });
 
 const state = mountPage(params) as ReturnType<typeof mountPage> & { shadows: number };
 state.shadows = 0;

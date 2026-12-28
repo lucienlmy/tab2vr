@@ -63,3 +63,12 @@ test('an old three.js with a pipeline, under a ceiling that is a mirror: the pla
   await expect.poll(async () => { const red = await eyes(page, 'red'); return Math.min(red.left.count, red.right.count) > 100 ? red.left.x - red.right.x : 0; }, { timeout: 30_000 }).toBeGreaterThan(0.01);
   expect(errors).toEqual([]);
 });
+
+test('an old three.js with a pipeline: what is drawn after a recorded piece of the world has its shader', async ({ page }) => {
+  const errors = await open(page, 'mode=pipeline&own');
+  await enterVr(page);
+  await expect.poll(async () => { const red = await eyes(page, 'red'); return Math.min(red.left.count, red.right.count) > 100 ? red.left.x - red.right.x : 0; }, { timeout: 30_000 }).toBeGreaterThan(0.01);
+  const before = await xrFrames(page);
+  await expect.poll(() => xrFrames(page), { timeout: 30_000 }).toBeGreaterThan(before + 20);
+  expect(errors).toEqual([]);
+});
