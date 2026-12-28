@@ -30,7 +30,7 @@ const SELDOM = 250; // ms
 const BUDGET = 1; // ms of a frame
 
 /** The page's window before the player: how wide it is by its distance (meters), and what of the canvas is straight ahead of him, in halves of the canvas from its middle, y up. */
-export interface Pane { wide: number; far: number; /** height of the canvas by the width of the window */ tall: number; x: number; y: number }
+export interface Pane { wide: number; far: number; /** height of the canvas by the width of the window */ tall: number; /** its width by that of the window */ across: number; x: number; y: number }
 /** `by`: from the page's camera, as that camera sees it. `share`: how much of all this holds now, 0..1. */
 export interface Along { by: V3; share: number; near: number }
 
@@ -177,6 +177,14 @@ export class FromBelow {
   private aside(cam: PerspectiveCamera, far: number): [number, number] {
     const p = cam.projectionMatrix.elements, w = this.pane();
     return [(((w?.x ?? 0) + p[8]!) / p[0]!) * far, (((w?.y ?? 0) + p[9]!) / p[5]!) * far];
+  }
+
+  /** What the page has behind its canvas belongs to its window, as the thing does: how many times as wide and high as through the page's `lens` it is, and where its middle is, a meter away. */
+  fit([wide, high]: readonly [number, number]): [number, number, number, number] {
+    const w = this.pane(), { share } = this;
+    if (!w) return [1, 1, 0, 0];
+    const x = (w.wide * w.across) / 2 / w.far, y = (w.wide * w.tall) / 2 / w.far;
+    return [(x / wide) ** share, (y / high) ** share, -w.x * x * share, -w.y * y * share];
   }
 
   /** How far along a look from anywhere in the world the thing is: on a plane through its middle that faces the page's camera. */

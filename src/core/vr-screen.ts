@@ -98,6 +98,8 @@ export function drawOver(r: WebGLRenderer, render: WebGLRenderer['render'], scen
  * What the page has behind its canvas, under the finished picture: only where that lets it through, just as the browser puts the two together.
  * So it comes last, and whatever the page has drawn, in however many steps, stays as it is.
  */
+export type Fit = readonly [wide: number, high: number, aside: number, above: number];
+const AS_SEEN: Fit = [1, 1, 0, 0];
 export class UnderPicture {
   private readonly scene: Scene;
   private readonly quad: ReturnType<typeof borrow>['quad'];
@@ -108,8 +110,8 @@ export class UnderPicture {
     this.quad = quad;
   }
 
-  /** `lens`: half of what the page's window sees, a meter away; `up`: how far its middle is above what is straight ahead, radians. */
-  draw(render: WebGLRenderer['render'], rig: Rig, canvas: HTMLCanvasElement, lens: readonly [number, number], up: number): void {
+  /** `lens`: half of what the page's window sees, a meter away; `up`: how far its middle is above what is straight ahead, radians. `fit`: how many times as wide and high it stands there, and where its middle is, a meter away. */
+  draw(render: WebGLRenderer['render'], rig: Rig, canvas: HTMLCanvasElement, lens: readonly [number, number], up: number, [wide, high, aside, above]: Fit = AS_SEEN): void {
     const { now } = this;
     if (!now || now.of !== canvas || lens.some((n, i) => Math.abs(n / now.lens[i]! - 1) > 0.02)) {
       this.drop();
@@ -122,7 +124,10 @@ export class UnderPicture {
     }
     const { mesh } = this.now!, { eye } = rig, b = rig.world.elements, far = Math.min(eye.far / 2, eye.near * 1e5), [c, s] = [Math.cos(up), Math.sin(up)], m = mesh.matrix.elements as number[];
     const axis = (i: number) => { const v = [b[i * 4]!, b[i * 4 + 1]!, b[i * 4 + 2]!], long = Math.hypot(...v) || 1; return v.map((n) => (n / long) * far); }, [x, y, z] = [axis(0), axis(1), axis(2)];
-    for (let i = 0; i < 3; i++) { m[i] = x[i]!; m[4 + i] = y[i]! * c + z[i]! * s; m[8 + i] = z[i]! * c - y[i]! * s; m[12 + i] = eye.matrixWorld.elements[12 + i]!; }
+    for (let i = 0; i < 3; i++) {
+      const tall = y[i]! * c + z[i]! * s;
+      m[i] = x[i]! * wide; m[4 + i] = tall * high; m[8 + i] = z[i]! * c - y[i]! * s - x[i]! * aside - tall * above; m[12 + i] = eye.matrixWorld.elements[12 + i]!;
+    }
     mesh.matrixWorldNeedsUpdate = true;
     drawOver(this.renderer, render, this.scene, rig);
   }

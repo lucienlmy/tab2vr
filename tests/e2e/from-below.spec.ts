@@ -42,6 +42,25 @@ test('a board that the page looks up at is where the page has it, with its butto
   expect((await log(page)).filter((l) => /error/i.test(l) && !/GL error: 0/.test(l))).toEqual([]);
 });
 
+test('what the page has behind that board stays where the page has it, too', async ({ page }) => {
+  await open(page, '&mark');
+  await enterVr(page);
+  await expect.poll(async () => (await log(page)).join('\n'), { timeout: 15_000 }).toContain('looks up at a thing');
+  type Inside = { behind: { page: { shown: object | null; look: () => void } } | null };
+  await expect.poll(() => page.evaluate(() => !!(window.__tab2vr as unknown as Inside).behind?.page.shown), { timeout: 15_000 }).toBe(true);
+  await settled(page);
+  await page.evaluate(() => { // the emulator shows the headset on the page's canvas: the page's own mark would shine through there
+    (window.__tab2vr as unknown as Inside).behind!.page.look = () => {};
+    document.querySelector<HTMLElement>('body > div')!.style.background = '#000';
+  });
+  await page.waitForTimeout(400);
+  const under = 230, mark = await eyes(page, 'cyan', false, under), button = await eyes(page, 'magenta', false, under), red = await eyes(page, 'red', false, under), middle = (b: typeof mark, k: 'x' | 'y') => (b.left[k] + b.right[k]) / 2;
+  for (const b of [mark.left, mark.right]) expect(b.count).toBeGreaterThan(20);
+  const apart = await page.evaluate(() => (window as unknown as { __fixture: { apart: number } }).__fixture.apart);
+  expect(Math.abs(middle(mark, 'y') - middle(button, 'y')), 'as high as the button').toBeLessThan(0.03);
+  expect(Math.abs((middle(button, 'x') - middle(mark, 'x')) / (middle(button, 'x') - middle(red, 'x')) / apart - 1), 'as far from the button as on the page').toBeLessThan(0.05);
+});
+
 test('with a floor below, the horizon stays level', async ({ page }) => {
   await open(page, '&floor');
   await enterVr(page);

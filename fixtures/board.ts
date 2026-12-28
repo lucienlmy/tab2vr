@@ -1,5 +1,5 @@
 // ?three=board: a puzzle. A board of 600 units stands before a camera that is lower and looks up at it. Its canvas is clear and fills a part of the
-// window only; the page has a button beside the red corner of the board. &floor: the board stands in a room, over a floor that goes on below the camera.
+// window only; the page has a button beside the red corner of the board. &mark: and a cyan mark behind the canvas, left of the board, as high as the button. &floor: the board stands in a room, over a floor that goes on below the camera.
 import * as THREE from 'three';
 
 const params = new URLSearchParams(location.search), TOP = 68, HIGH = 594;
@@ -30,11 +30,14 @@ const button = document.body.appendChild(document.createElement('button')), at =
 button.textContent = '██████';
 button.style.cssText = `position:absolute;left:${at.x - 40}px;top:${at.y - 20}px;width:80px;height:40px;padding:0;border:0;overflow:hidden;color:#f0f;background:#f0f`;
 
+const mark = { x: 180, y: at.y };
+if (params.has('mark')) table.style.background = `linear-gradient(#0ff, #0ff) ${mark.x - 40}px ${mark.y - TOP - 20}px / 80px 40px no-repeat, #123`;
+
 const ray = new THREE.Raycaster(), hits: string[] = [];
 renderer.domElement.addEventListener('pointermove', (e) => {
   ray.setFromCamera(new THREE.Vector2((e.offsetX / innerWidth) * 2 - 1, 1 - (e.offsetY / HIGH) * 2), camera);
   hits.push(ray.intersectObject(red).length ? 'red' : 'none');
 });
-const fixture = { frames: 0, camera, seen, hits };
+const fixture = { frames: 0, camera, seen, hits, apart: (at.x - mark.x) / (at.x - seen(-200, 200).x) };
 Object.assign(window, { __fixture: fixture });
 (function loop() { requestAnimationFrame(loop); fixture.frames++; renderer.render(scene, camera); })();

@@ -2745,7 +2745,7 @@ export class Tab2VR {
   private windowBefore(v: View): Pane | null {
     const { innerWidth: w, innerHeight: h } = this.win, r = v.renderer.domElement.getBoundingClientRect?.(), { menuWidth, menuDistance } = this.settings;
     if (!r?.width || !r.height || !w) return null;
-    return { wide: menuWidth, far: menuDistance, tall: r.height / w, x: ((w / 2 - r.left) / r.width) * 2 - 1, y: 1 - ((h / 2 - r.top) / r.height) * 2 + (2 * DOWN * menuDistance * w) / (menuWidth * r.height) };
+    return { wide: menuWidth, far: menuDistance, tall: r.height / w, across: r.width / w, x: ((w / 2 - r.left) / r.width) * 2 - 1, y: 1 - ((h / 2 - r.top) / r.height) * 2 + (2 * DOWN * menuDistance * w) / (menuWidth * r.height) };
   }
 
   /** Units of the page in a meter. */
@@ -2885,15 +2885,16 @@ export class Tab2VR {
       if (!shown) return;
       const p = camera.projectionMatrix.elements, lens = p[11] === -1 && p[0]! > 0 && p[5]! > 0 ? [1 / p[0]!, 1 / p[5]!] as const : [(BEHIND_LENS * this.win.innerWidth) / this.win.innerHeight, BEHIND_LENS] as const;
       // Who looks around with his head would take it along with him: it stays level then.
-      if (look || behind.up === null) {
+      const along = this.below?.share ?? 0;
+      if (look || behind.up === null || along) {
         const e = camera.matrixWorld.elements, b = rig.world.elements, long = (m: ArrayLike<number>, i: number) => Math.hypot(m[i]!, m[i + 1]!, m[i + 2]!) || 1;
         const up = this.headCamera || this.controls?.person === 'first' ? 0 : Math.asin(Math.max(-1, Math.min(1, -(e[8]! * b[4]! + e[9]! * b[5]! + e[10]! * b[6]!) / long(e, 8) / long(b, 4))));
-        if (Number.isFinite(up) && (behind.up === null || Math.abs(up - behind.up) > BEHIND_MOVES)) behind.up = up;
+        if (Number.isFinite(up) && (behind.up === null || along || Math.abs(up - behind.up) > BEHIND_MOVES)) behind.up = up;
       }
       const target = v.gpu?.getOutputRenderTarget() ?? this.xrTarget;
       r.setRenderTarget(target);
       behind.under ??= new UnderPicture(r, v.render, main, target);
-      behind.under.draw(v.render, rig, shown.canvas, lens, behind.up ?? 0);
+      behind.under.draw(v.render, rig, shown.canvas, lens, behind.up ?? 0, along ? this.below!.fit(lens) : undefined);
     } catch (e) { behind.failed = true; this.log.error('what is behind the page\'s canvas', e); } finally {
       v.depth--;
       r.setRenderTarget(prev);

@@ -4,7 +4,7 @@ import { FromBelow, onShow, type Pane } from '../../src/core/from-below';
 import { Rig } from '../../src/core/rig';
 
 const SETTINGS = { levelHorizon: true, up: 0, chase: false, chaseUp: 0, chaseBack: 0, forward: 0, drawDistance: 0 };
-const PANE: Pane = { wide: 2.4, far: 1.6, tall: 720 / 1280, x: 0, y: 0 };
+const PANE: Pane = { wide: 2.4, far: 1.6, tall: 720 / 1280, across: 1, x: 0, y: 0 };
 const box = (w: number, h: number, d: number, x: number, y: number, z: number) => { const m = new Mesh(new BoxGeometry(w, h, d), new MeshBasicMaterial()); m.position.set(x, y, z); return m; };
 /** A board at the middle of the world, `far` away from a camera that looks up at it. */
 const stage = (up: number, far: number, pane = PANE, ...more: Mesh[]) => {
