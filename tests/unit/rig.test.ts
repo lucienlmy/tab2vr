@@ -74,3 +74,12 @@ it('a page camera that looks nowhere leaves the player looking ahead, and the ga
   cam.rotation.set(0, 1, 0);
   expect(follow().every(Number.isFinite)).toBe(true);
 });
+
+it('who looks along with the page\'s camera is not turned to its menu as well', () => {
+  const cam = new PerspectiveCamera(), rig = new Rig(cam as never), front = () => { rig.follow(cam as never, SETTINGS as never); return new Vector3().setFromMatrixColumn(rig.world, 2); };
+  cam.rotation.set(0.4, 0, 0); cam.updateMatrixWorld(true);
+  rig.aside = 0.3;
+  expect(front().x).toBeCloseTo(Math.sin(0.3), 3);
+  rig.below = () => ({ by: [0, 0, 0], share: 1, near: 1 });
+  expect(front().angleTo(new Vector3().setFromMatrixColumn(cam.matrixWorld, 2))).toBeCloseTo(0, 3);
+});

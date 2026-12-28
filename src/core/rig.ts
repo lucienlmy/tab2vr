@@ -109,7 +109,7 @@ export class Rig {
   get centerYaw(): number { return this.eul.setFromQuaternion(this.centerQuat, 'YXZ').y; }
 
   follow(cam: PerspectiveCamera, s: Settings): void {
-    let near = 1;
+    let near = 1, along = 0;
     cam.updateWorldMatrix(true, false);
     if (this.up) this.zUp = this.up(cam);
     cam.matrixWorld.decompose(this.pos, this.quat, this.scl);
@@ -125,12 +125,12 @@ export class Rig {
     else if (s.levelHorizon && this.ship !== 'along') {
       const { x, y, z, w } = this.quat, down = Math.asin(Math.max(-1, Math.min(1, 2 * (w * x - y * z)))) * -1;
       const below = !this.pitch && this.ship === 'level' && !s.chase && this.round.plain ? this.below?.(cam) ?? null : null;
-      if (below) { this.pos.add(this.gap.set(...below.by).applyQuaternion(this.quat).multiplyScalar(below.share)); near = below.near; }
+      if (below) { this.pos.add(this.gap.set(...below.by).applyQuaternion(this.quat).multiplyScalar(below.share)); near = below.near; along = below.share; }
       this.keepYaw(this.ship === 'tilts' ? 1 : below?.share ?? this.pitch);
       if (!below && !this.pitch && this.ship === 'level' && !s.chase && !this.zUp) this.above?.(this.pos, down, { x: -Math.sin(this.eul.y), z: -Math.cos(this.eul.y) }, this.meter, { far: cam.far, layers: cam.layers.mask, ...(cam.fov > 0 && { lens: Math.tan((cam.fov * Math.PI) / 360) / (cam.zoom || 1) }) });
     }
     this.ease(s.levelHorizon ? this.ship : 'along', performance.now());
-    const rest = this.rest(), yaw = this.goneYaw + (this.left?.yaw ?? 0) * rest + this.aside;
+    const rest = this.rest(), yaw = this.goneYaw + (this.left?.yaw ?? 0) * rest + this.aside * (1 - along); // who looks along has the thing at its place on the page already
     if (yaw) this.quat.premultiply(this.turned.setFromEuler(this.eul.set(0, yaw, 0, 'YXZ')));
     if (this.left) this.pos.addScaledVector(this.left.by, rest);
     this.mat.compose(this.stood.copy(this.pos.add(this.gone)), this.quat, this.one);

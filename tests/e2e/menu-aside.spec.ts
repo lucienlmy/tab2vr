@@ -39,3 +39,23 @@ for (const three of ['three', 'three-r150']) {
     for (const page of pages) await page.close();
   });
 }
+
+test('what the page has behind such a canvas goes aside with its world', async ({ page }) => {
+  await page.addInitScript({ path: 'dist/test/emulator.js' });
+  await page.addInitScript({ path: 'dist/tab2vr.user.js' });
+  await page.goto('/?ui=menu&behind=sky');
+  await expect.poll(() => frames(page)).toBeGreaterThan(5);
+  await page.evaluate(() => { document.querySelector('canvas')!.getBoundingClientRect = () => new DOMRect(0, 0, innerWidth / 2, innerHeight); });
+  await enterVr(page);
+  /** Degrees to the left of what is straight ahead: the page's camera, and the middle of what is behind its canvas. */
+  const turned = () => page.evaluate(() => {
+    type M = { elements: number[] };
+    const t = window.__tab2vr as unknown as { rig: { world: M }; active: { camera: { matrixWorld: M } }; behind: { under: { now: { mesh: { matrixWorld: M } } | null } | null } | null }, sky = t.behind?.under?.now?.mesh.matrixWorld.elements;
+    if (!sky) return null;
+    const b = t.rig.world.elements, left = (m: number[]) => { const on = (i: number) => -(m[8]! * b[i]! + m[9]! * b[i + 1]! + m[10]! * b[i + 2]!); return (Math.atan2(-on(0), -on(8)) * 180) / Math.PI; };
+    return { world: left(t.active.camera.matrixWorld.elements), sky: left(sky) };
+  });
+  await expect.poll(async () => (await turned())?.world ?? 0, { timeout: 15_000 }).toBeGreaterThan(15);
+  const { world, sky } = (await turned())!;
+  expect(Math.abs(world - sky), `${world} and ${sky}`).toBeLessThan(1);
+});

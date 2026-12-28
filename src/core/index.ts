@@ -117,7 +117,7 @@ import { HeadsetTarget, modernXr, targetFor } from './old-three';
 import { NO_WEBXR, OtherEngines, mayCome, refusal, startAdvice, watchWorkers, type StartState } from './start-advice';
 import { UiMirror, type ScreenHost } from './ui-mirror';
 import { DOWN, type Ray } from './flat-screen';
-import { UnderPicture, VrScreen, type World, type WorldPoint } from './vr-screen';
+import { UnderPicture, VrScreen, type Fit, type World, type WorldPoint } from './vr-screen';
 import { WorldLabels } from './world-labels';
 import { markPlace, MarkPlaces, type FarMark, type Sight } from './far-marks';
 import { fewerWrites } from './fewer-writes';
@@ -398,6 +398,8 @@ export class Tab2VR {
   private recenterPending = false;
   private menuAside = new MenuAside();
   private asideLook = 0;
+  /** Where the middle of the canvas is on that menu, a meter away: what the page has behind its canvas goes there with the world. */
+  private canvasAside = 0;
   /** until the headset has told for sure where the head is */
   private firstPose: FirstPose | null = null;
   private space: XRReferenceSpace | null = null;
@@ -1338,7 +1340,7 @@ export class Tab2VR {
     { const old = v.gpu ? null : modernXr(v.renderer, v.camera!), past = v.gpu ? null : colorsPastShaders(v.renderer), places = placeEyesInWorld(v.renderer), lens = reverseEyes(v.renderer, v.camera!), colors = v.gpu && finishColors(v.gpu, v.renderer.domElement, () => { v.render.call(v.renderer, v.selector.main!, v.camera!); }), texture = v.gpu && holdTexture(v.gpu, threeRevision(this.win)), lights = v.gpu && lightsForLenses(v.gpu); this.restoreOldXr = () => { lights?.(); texture?.(); colors?.(); lens(); places(); past?.(); old?.(); }; }
     this.rig = new Rig(v.camera!, this.profile?.followPitch);
     this.menuAside = new MenuAside();
-    this.asideLook = 0;
+    this.asideLook = this.canvasAside = 0;
     this.rig.up = (camera) => {
       const { worldUp } = this, was = worldUp.z;
       worldUp.see(camera, v.slant?.has(camera) ? camera : v.selector.main); // a camera of `slant` has been looked at already: it is told of z only if that is up
@@ -1686,6 +1688,7 @@ export class Tab2VR {
       this.log.note(menuAside.now ? `the world is beside the menu, as on the page: ${Math.round((menuAside.now * 180) / Math.PI)}°` : 'the world is straight ahead again');
     }
     rig.aside = menuAside.now;
+    this.canvasAside = menuAside.now && box ? (((box.left + box.width / 2) / this.win.innerWidth - 0.5) * settings.menuWidth) / settings.menuDistance : menuAside.now && this.canvasAside;
   }
 
   /** What of the window the game is drawn on. */
@@ -2912,11 +2915,16 @@ export class Tab2VR {
       const target = v.gpu?.getOutputRenderTarget() ?? this.xrTarget;
       r.setRenderTarget(target);
       behind.under ??= new UnderPicture(r, v.render, main, target);
-      behind.under.draw(v.render, rig, shown.canvas, lens, behind.up ?? 0, along ? this.below!.fit(lens) : undefined);
+      behind.under.draw(v.render, rig, shown.canvas, lens, behind.up ?? 0, along || this.canvasAside ? this.fitBehind(lens, along) : undefined);
     } catch (e) { behind.failed = true; this.log.error('what is behind the page\'s canvas', e); } finally {
       v.depth--;
       r.setRenderTarget(prev);
     }
+  }
+
+  private fitBehind(lens: readonly [number, number], along: number): Fit {
+    const [wide, high, aside, above] = this.below?.fit(lens) ?? [1, 1, 0, 0];
+    return [wide, high, aside + this.canvasAside * (1 - along), above];
   }
 
   /** With the page's whole picture this is done for each eye as it is drawn. */
