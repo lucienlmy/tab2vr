@@ -38,12 +38,12 @@ export function groundOf(met: readonly { height: number; higher: number }[]): Gr
   return { level, top: Math.max(level, ...met.map((m) => m.height - Math.max(0, m.higher))) }; // the ground itself comes nearer further down
 }
 
-/** Null: this camera shows no world at a slant, or not one for a picture of this `shape`, as a lamp's view of its shadows. */
-export function standOf(camera: Flat, shape: number, ground: Ground = { level: 0, top: 0 }): Stand | null {
+/** Null: this camera shows no world at a slant, or not one for a picture of these `shapes`, as a lamp's view of its shadows. */
+export function standOf(camera: Flat, shapes: readonly number[], ground: Ground = { level: 0, top: 0 }): Stand | null {
   const e = camera.matrixWorld.elements, p = camera.projectionMatrix.elements, down = e[9]!;
   if (p[15] !== 1 || !(down > LEAST && down < MOST) || e[5]! <= 0) return null;
   const width = 2 / p[0]!, height = 2 / p[5]!;
-  if (!(width > 0 && height > 0) || Math.abs(width / height / shape - 1) > 0.02) return null;
+  if (!(width > 0 && height > 0) || !shapes.some((s) => Math.abs(width / height / s - 1) <= 0.02)) return null;
   const from = placeIn(camera, 0, 0), way = (from[1] - ground.level) / down;
   const far = way > camera.near && way < camera.far ? way : Math.max(camera.near, 0) + height * GUESS;
   return { middle: from.map((v, k) => v - e[8 + k]! * far) as V3, away: Math.max(height / 2 / HALF, (ground.top - ground.level) / down / ROOM), width, height };
@@ -92,11 +92,12 @@ export class SlantWorlds {
     return stand ? { page: page!, own: known!.own, e: page!.matrixWorld.elements, ...stand, level: stand.middle[1] } : null;
   }
 
-  /** The player's camera for this view of the world, where it is now. */
-  of(scene: Scene, camera: OrthographicCamera, shape: number): PerspectiveCamera | null {
+  /** The player's camera for this view of the world, where it is now. `shapes`: of the picture that the page draws. In VR that is told to be the one of
+   * an eye, and the page gives its camera that shape, sooner or later: a camera that has shown the world does not stop because of it. */
+  of(scene: Scene, camera: OrthographicCamera, shapes: readonly number[]): PerspectiveCamera | null {
     if (!scene?.isScene || !camera?.isOrthographicCamera || scene.children.length <= 2) return null;
     if (!camera.parent && camera.matrixWorldAutoUpdate !== false) camera.updateMatrixWorld();
-    if (!standOf(camera, shape)) return null;
+    if (!standOf(camera, shapes)) return null;
     let known = this.made.get(camera);
     if (!known) {
       const C = this.Camera ??= this.find(camera);
@@ -107,7 +108,7 @@ export class SlantWorlds {
     }
     if (known.scene !== scene) Object.assign(known, { scene, ground: null, next: null, job: null, seen: 0, at: -Infinity });
     this.look(known, scene, camera);
-    const { own } = known, stand = standOf(camera, shape, known.ground ?? undefined)!;
+    const { own } = known, stand = standOf(camera, shapes, known.ground ?? undefined)!;
     known.stand = stand;
     const { middle, away, width, height } = stand, e = camera.matrixWorld.elements;
     camera.matrixWorld.decompose(own.position, own.quaternion, own.scale);

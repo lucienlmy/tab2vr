@@ -10,7 +10,7 @@ const slanted = (from: [number, number, number], at: [number, number, number], h
 
 describe('standOf', () => {
   it('looks at the ground in the middle of the picture, where it is just as large', () => {
-    const c = slanted([40, 30, 45], [10, 0, 15]), s = standOf(c, 16 / 9)!;
+    const c = slanted([40, 30, 45], [10, 0, 15]), s = standOf(c, [16 / 9])!;
     s.middle.forEach((n, k) => expect(n).toBeCloseTo([10, 0, 15][k]!, 4));
     const p = new PerspectiveCamera(50, 16 / 9, 0.1, 1000), back = new Vector3(0, 0, 1).transformDirection(c.matrixWorld);
     p.quaternion.copy(c.quaternion); p.position.set(...s.middle).addScaledVector(back, s.away); p.updateMatrixWorld();
@@ -22,16 +22,16 @@ describe('standOf', () => {
     }
   });
   it('follows the zoom of the page', () => {
-    const c = slanted([40, 30, 45], [10, 0, 15]), before = standOf(c, 16 / 9)!.away;
+    const c = slanted([40, 30, 45], [10, 0, 15]), before = standOf(c, [16 / 9])!.away;
     c.zoom = 2; c.updateProjectionMatrix();
-    expect(standOf(c, 16 / 9)!.away).toBeCloseTo(before / 2, 5);
+    expect(standOf(c, [16 / 9])!.away).toBeCloseTo(before / 2, 5);
   });
   it('is not for gauges, a map from above, a lamp, or a camera with perspective', () => {
-    expect(standOf(slanted([0, 5, 20], [0, 5, 0]), 16 / 9)).toBeNull();
-    expect(standOf(slanted([0, 50, 0.001], [0, 0, 0]), 16 / 9)).toBeNull();
-    expect(standOf(slanted([40, 30, 45], [10, 0, 15], 10, 1), 16 / 9)).toBeNull();
+    expect(standOf(slanted([0, 5, 20], [0, 5, 0]), [16 / 9])).toBeNull();
+    expect(standOf(slanted([0, 50, 0.001], [0, 0, 0]), [16 / 9])).toBeNull();
+    expect(standOf(slanted([40, 30, 45], [10, 0, 15], 10, 1), [16 / 9])).toBeNull();
     const p = new PerspectiveCamera(50, 16 / 9); p.position.set(4, 4, 4); p.lookAt(0, 0, 0); p.updateMatrixWorld();
-    expect(standOf(p, 16 / 9)).toBeNull();
+    expect(standOf(p, [16 / 9])).toBeNull();
   });
 });
 
@@ -41,7 +41,7 @@ describe('how high the things lie', () => {
   const world = (scene: Scene) => {
     let now = 0;
     const slants = new SlantWorlds({ xr: { getCamera: () => new (class extends PerspectiveCamera {})() } } as never, () => now);
-    return (camera: OrthographicCamera, frames = 1) => { let own; for (let i = 0; i < frames; i++) { now += 16; own = slants.of(scene, camera, 16 / 9); } return own!; };
+    return (camera: OrthographicCamera, frames = 1) => { let own; for (let i = 0; i < frames; i++) { now += 16; own = slants.of(scene, camera, [16 / 9]); } return own!; };
   };
   const scene = (...all: Mesh[]) => { const s = new Scene(); s.add(...all, new Mesh(), new Mesh(), new Mesh()); return s; };
 
@@ -67,7 +67,7 @@ describe('how high the things lie', () => {
     let now = 0;
     const slants = new SlantWorlds({ xr: { getCamera: () => new (class extends PerspectiveCamera {})() } } as never, () => now), c = slanted([40, 30, 45], [10, 0, 15]), all = scene(block(0, -1, 0, 300, 2));
     let own!: PerspectiveCamera;
-    for (let i = 0; i < 9; i++) { now += 16; own = slants.of(all, c, 16 / 9)!; }
+    for (let i = 0; i < 9; i++) { now += 16; own = slants.of(all, c, [16 / 9])!; }
     const place = new Vector3(13, 0, 11), hand = new Vector3(14, 6, 20), dir = place.clone().sub(hand).normalize(), page = place.clone().project(c);
     const way = slants.wayTo(own, hand.toArray(), dir.toArray())!, cursor = own.position.clone().add(new Vector3(...way)).project(own);
     expect(cursor.x).toBeCloseTo(page.x, 4); expect(cursor.y).toBeCloseTo(page.y, 4);

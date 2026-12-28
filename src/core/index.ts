@@ -756,7 +756,7 @@ export class Tab2VR {
     const { slant } = v, camera = args[1] as PerspectiveCamera | OrthographicCamera | undefined;
     if (!slant || !(camera as OrthographicCamera | undefined)?.isOrthographicCamera) return args;
     if (v.camera && !slant.has(v.camera) && this.win.performance.now() - v.drawnAt < WORLD_GONE) return args;
-    const own = slant.of(args[0] as Scene, camera as OrthographicCamera, this.active === v ? v.shape : v.renderer.domElement.width / v.renderer.domElement.height);
+    const own = slant.of(args[0] as Scene, camera as OrthographicCamera, this.active === v ? [v.shape, ...(this.eyeFrames?.shapes ?? [])] : [v.renderer.domElement.width / v.renderer.domElement.height]);
     return own ? [args[0], own, ...args.slice(2)] as unknown as Parameters<RenderFn> : args;
   }
 
@@ -1491,7 +1491,7 @@ export class Tab2VR {
     const { channel, person, flies, rolls } = controls, looks = !!controls.mouse, stick = pads.left, free = !gate.all && !gate.hides('left', 'stick');
     const [x, y] = free ? [stick?.axes[2] ?? 0, stick?.axes[3] ?? 0] : [0, 0];
     const changed = controls.poll({
-      now: this.win.performance.now(), locked: !!lock.element, ownLock: lock.ownWay, wanted: lock.wanted, cares: lock.cares, touch: this.touch.there, lent: lock.lent || lock.kept, used: this.usedCar, padReads: this.gamepad.takeReads(), padSticks: this.gamepad.takeSticks(), menu: this.ui.menu && !lock.element,
+      now: this.win.performance.now(), locked: !!lock.element, ownLock: lock.ownWay, wanted: lock.wanted, cares: lock.cares, touch: this.touch.there, lent: lock.lent || lock.kept, used: this.usedCar, padReads: this.gamepad.takeReads(), padSticks: this.gamepad.takeSticks(), slants: !!this.active?.slant?.has(this.active.camera), menu: this.ui.menu && !lock.element,
       ...place, yaw: anglesOfRay(place.dir).yaw, walks: Math.hypot(x, y) > 0.3, forward: y < -0.6, side: x, ahead: -y,
       fires: !gate.all && !gate.hides('right', 0) && !!pads.right?.buttons[0]?.pressed,
       drives: !gate.all && [pads.left, pads.right].some((p) => p?.buttons[0]?.pressed),

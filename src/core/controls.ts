@@ -639,6 +639,8 @@ export interface InputFacts {
   wanted: boolean;
   /** how often the page has read the gamepad since the last time */
   padReads: number;
+  /** The world is seen at a slant without perspective, as in games about building: whoever plays those points at a place. */
+  slants?: boolean;
   /** it has looked at the sticks as well */
   padSticks: boolean;
   menu: boolean;
@@ -712,6 +714,7 @@ export class ControlChoice {
   private padDeaf = false;
   /** The page reads a gamepad, and shoots where the mouse is as well: the hand points better than a stick. */
   private aimed = false;
+  private slants = false;
   /** It was tried, and nobody looked at the cursor. */
   private inVain = false;
   /** It was played with a gamepad before it caught the mouse. */
@@ -792,7 +795,7 @@ export class ControlChoice {
   /** The page does not answer to the left stick: the player may go. */
   get goes(): boolean { return this.strolls && this.own.free; }
   /** The cursor is where the right hand points. */
-  get points(): boolean { return (this.aimed || this.cued) && this.channel === 'keys' && !this.flies && !this.cursor.steers; }
+  get points(): boolean { return this.channel === 'keys' && (this.slants || ((this.aimed || this.cued) && !this.flies && !this.cursor.steers)); }
   /** A cue: the page turns it to where the cursor is, and the shot is a drag from there. */
   private get cued(): boolean { return !this.inVain && this.words.swings && this.words.pulls; }
   get strolls(): boolean { return !this.points && this.canStroll && !this.own.walks && this.channel === 'keys' && !this.flies && !this.cursor.steers && this.words.still; }
@@ -894,6 +897,7 @@ export class ControlChoice {
     const state = () => [this.channel, this.person, this.arrows, this.menu, this.wheel, this.flies, this.rolls, this.keysFly, this.locked, this.cares, this.deafMouse, this.tries < TRIES, this.cursor.steers, this.points, this.strolls, this.side.sidles, this.smooth].join(), before = state(), news = this.news;
     this.news = false;
     this.menu = f.menu;
+    this.slants = !!f.slants;
     this.locked = f.locked;
     this.cares = f.cares;
     if (f.fires && !this.pulls && this.channel === 'gamepad' && !f.menu && !f.locked) this.tries++;
@@ -968,7 +972,7 @@ export class ControlChoice {
     }
     const pad = this.readsPad && !this.padDeaf;
     this.hadLock ||= f.locked;
-    if (this.points && this.cursor.unheard) { this.aimed = false; this.inVain = true; }
+    if (this.points && !this.slants && this.cursor.unheard) { this.aimed = false; this.inVain = true; }
     if (pad && this.counted && !this.inVain && (this.channel === 'gamepad' || this.aimed) && this.aims(f)) { this.aimed = true; return set('keys', 'the page reads a gamepad, and shoots where the cursor is'); }
     // In the first person the hand has to aim, also on pages that could be played with a gamepad. From behind a hero a gamepad is better.
     if (pad && (this.person === 'third' || this.flies) && (f.locked || this.channel === 'mouse')) return set('gamepad', 'the page reads a gamepad and shows its hero');
