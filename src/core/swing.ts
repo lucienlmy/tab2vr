@@ -6,6 +6,7 @@ const PLACES = 8;
 const WHILE = 6000; // ms: older places are of another swing
 const WIDE = 0.35; // radians between the first and the furthest of them
 const EXACT = 0.04; // of the way to what it goes round
+const STAYS = 0.03, AGREE = 3; // the same from one guess to the next, and how many: a plane that stalls stands still for a moment as well
 const BEFORE = 0.8; // cosine: that is in the middle of its picture, more or less
 const RISES = 0.55; // how much of straight up it looks: a camera behind who walks would be under the ground there
 const LOST = 1500; // ms without it in the picture: the page shows something else
@@ -26,9 +27,11 @@ export class SwingWatch {
   private spots: Spot[] = [];
   private middle: Vec | null = null;
   private far = 0;
+  private guess: Vec | null = null;
+  private same = 0;
   private seen = 0;
 
-  forget(): void { this.on = false; this.spots = []; this.middle = null; }
+  forget(): void { this.on = false; this.spots = []; this.middle = this.guess = null; this.same = 0; }
 
   /** `least`: nearer than that it is the player's own head. Returns whether `on` has changed. */
   poll({ pos, dir, up }: { pos: Vec; dir: Vec; up: Vec }, now: number, least: number): boolean {
@@ -36,8 +39,10 @@ export class SwingWatch {
     if (!last || angle(last.dir, dir) > TURN) {
       this.spots = [...spots.filter((s) => now - s.at < WHILE), { pos, dir, up, at: now }].slice(-PLACES);
       const found = this.spots.length > PLACES / 2 ? this.around(least) : null;
-      // Once it is on, a better guess may follow what drifts away slowly.
-      if (found && (on || dir[1] > RISES)) { this.middle = found.middle; this.far = found.far; this.seen = now; this.on = true; }
+      const { guess } = this;
+      this.same = found && guess && Math.hypot(found.middle[0] - guess[0], found.middle[1] - guess[1], found.middle[2] - guess[2]) < found.far * STAYS ? this.same + 1 : 0;
+      this.guess = found && found.middle;
+      if (found && this.same >= AGREE && (on || dir[1] > RISES)) { this.middle = found.middle; this.far = found.far; this.seen = now; this.on = true; }
     }
     if (this.on && this.middle) {
       const to: Vec = [this.middle[0] - pos[0], this.middle[1] - pos[1], this.middle[2] - pos[2]], far = Math.hypot(...to);

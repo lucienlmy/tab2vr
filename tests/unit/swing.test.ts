@@ -40,3 +40,8 @@ it('looked down at from above, a head that turns, and what flies on through its 
   expect(swing(new SwingWatch(), -1, 1.4, t, (a) => behind(a, 0, [0, 0, 0], [0, 0, -0.1]))).toBe(false);
   expect(swing(new SwingWatch(), 0, 1.4, t, (a, i) => behind(a, 0, [0, i * 0.4, -i * 0.4]))).toBe(false);
 });
+
+it('a plane that stalls stands still for a moment, and falls: not that', () => {
+  const w = new SwingWatch(), t = { at: 0 };
+  expect(swing(w, 0, 1.3, t, (a, i) => behind(a, 0, [0, 6 * Math.sin(i / 25), -6 * Math.cos(i / 25)]))).toBe(false);
+});

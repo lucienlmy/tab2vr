@@ -1678,8 +1678,10 @@ export class Tab2VR {
     if (scene !== this.swingIn) { this.swingIn = scene; swing.forget(); }
     if (!this.settings.levelHorizon || !controls?.channel || controls.mouse || this.help?.climbs || rig.round.on) swing.forget();
     else if (!this.ui.menu) swing.poll(place, now, rig.meter);
-    if (rig.tilts === swing.on) return;
-    rig.tilts = swing.on;
+    const over = swing.on ? this.loops.poll(place.dir, place.roll, now) : null;
+    if (over) rig.ship = over === 'jolt' ? 'tilts' : 'along';
+    if ((rig.ship !== 'level') === swing.on) return;
+    rig.ship = swing.on ? 'tilts' : 'level';
     this.log.note(swing.on ? 'the page looks up at a ship that stays in its place: the player looks up and down with it' : 'the ship is gone: the player looks level again');
   }
   private swingIn: object | null = null;
@@ -2412,10 +2414,12 @@ export class Tab2VR {
       const seen = v.camera && placeOf(v.camera, this.worldUp.see(v.camera, v.selector.main));
       if (seen && this.rig) this.watchPlanet(v, seen, now());
       const place = seen && (this.rig?.placeWithin(seen) ?? seen);
-      if (place && (this.settings.levelHorizon || this.loops.open) && !this.ui.menu) this.goOver(this.loops.poll(place.dir, place.roll, now()));
       if (place && this.rig) this.watchSwing(v, place, now());
+      // What follows is kept for the whole page. A ship in its place is only one level of it, and has been seen to already.
+      const ship = this.swing.on;
+      if (place && !ship && (this.settings.levelHorizon || this.loops.open) && !this.ui.menu) this.goOver(this.loops.poll(place.dir, place.roll, now()));
       // Where the hand or the head turns the page's view, a look up is the player's own.
-      if (place && this.settings.levelHorizon && !this.ui.menu && this.controls?.channel && !this.controls.mouse && !this.help?.climbs && [this.rise.poll(place.pos, place.dir, now()), !this.rig?.round.on && !this.planet.guesses && this.globe.poll(place.pos, place.dir, place.up, now())].some(Boolean)) this.goAlong();
+      if (place && !ship && this.settings.levelHorizon && !this.ui.menu && this.controls?.channel && !this.controls.mouse && !this.help?.climbs && [this.rise.poll(place.pos, place.dir, now()), !this.rig?.round.on && !this.planet.guesses && this.globe.poll(place.pos, place.dir, place.up, now())].some(Boolean)) this.goAlong();
       if (this.controls && place) {
         this.watchControls(place, hands);
         this.pollCursor(v, place.dir, hands);
