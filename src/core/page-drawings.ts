@@ -387,7 +387,6 @@ function pathOf(d: string): Path2D {
   return p;
 }
 
-/** One piece of it, `s` pixels for one of its own units; the context is set so that (0, 0) is the corner of its box. */
 /** Arrows are often made of nothing but borders: a box without a size, some of whose sides can't be seen. Each of the others is a triangle. About its middle. */
 export function arrowOf(e: HTMLElement, cs: CSSStyleDeclaration): Array<{ d: string; fill: string }> | null {
   if (e.clientWidth || e.clientHeight || e.firstChild) return null;
@@ -398,6 +397,7 @@ export function arrowOf(e: HTMLElement, cs: CSSStyleDeclaration): Array<{ d: str
   return all.map((s, i) => ({ s, d: `M${[[a, c], [c, d], [d, f], [f, a]][i]!.join('L')}L${tip}Z` })).filter(({ s }) => s.w && alphaOf(s.c) >= FAINT).map(({ s, d }) => ({ d, fill: s.c }));
 }
 
+/** One piece of it, `s` pixels for one of its own units; the context is set so that (0, 0) is the corner of its box. */
 export function paintMark(ctx: CanvasRenderingContext2D, { box, shapes, texts, pictures = [] }: FarMark, s: number, tall = 1): void {
   ctx.save();
   ctx.setTransform(s, 0, 0, s, -box.x * s, -box.y * s);
