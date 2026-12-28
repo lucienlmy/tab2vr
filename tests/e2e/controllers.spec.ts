@@ -541,6 +541,32 @@ test('a game with a profile: a window that opens over its menu covers what is un
   expect(await errors(page)).toEqual([]);
 });
 
+test('a game with a profile: a shade that the page lays over its world beside the menu is no pane of the menu', async ({ page }) => {
+  await page.addInitScript(() => {
+    const find = Array.prototype.find;
+    Array.prototype.find = function (this: Array<{ id?: string }>, ...args: Parameters<typeof find>) {
+      if (!this.some((p) => p?.id === 'ridgeline-mtb')) return find.apply(this, args);
+      Array.prototype.find = find;
+      return { id: 'test', match: [], settings: { hud: true }, menus: '.menu', pictures: '.icon' };
+    } as typeof find;
+  });
+  await open(page, 'three=three');
+  await page.evaluate(() => {
+    const button = (x: number, text: string) => `<button style="position:absolute;left:${x}px;top:600px;width:200px;height:50px">${text}</button>`;
+    document.body.insertAdjacentHTML('beforeend', `<div id="shade" style="position:fixed;inset:0;z-index:-1;pointer-events:none;background:linear-gradient(#0ff0,#0ff0 38%,#0ff 70%,#0ff)"></div>
+      <div class="menu" style="position:fixed;inset:0"><div id="mark" style="position:absolute;left:360px;top:200px;width:300px;height:150px;background:#0ff"></div>${button(300, 'Play')}${button(540, 'Load')}${button(780, 'Options')}</div>`);
+  });
+  await page.evaluate(() => { for (const c of document.querySelectorAll<HTMLElement>('canvas')) for (let e: HTMLElement | null = c; e && e !== document.body; e = e.parentElement) e.style.pointerEvents = 'none'; });
+  const seen = async () => { const { left, right } = await eyes(page, 'cyan'); return Math.min(left.count, right.count); };
+  await expect.poll(seen, 'what the menu has of its own is there').toBeGreaterThan(1000);
+  await page.waitForTimeout(1000);
+  const all = await seen();
+  await page.evaluate(() => { document.getElementById('shade')!.remove(); });
+  await page.waitForTimeout(1500);
+  expect((await seen()) / all, 'without the shade').toBeGreaterThan(0.95);
+  expect(await errors(page)).toEqual([]);
+});
+
 test('a menu that covers the HUD: only it is shown, with its pictures, and a double click works', async ({ page }) => {
   await page.addInitScript(() => {
     const find = Array.prototype.find;

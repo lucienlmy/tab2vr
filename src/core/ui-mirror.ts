@@ -442,7 +442,7 @@ export class UiMirror {
     // A profile picks what is shown of the HUD. An open menu is shown as on any other page: without its plates and shades a window that opens over it lets the menu through.
     const opened = !this.game && !!this.page.menus && anyVisible(this.win.document, this.page.menus);
     let shaped = was === 'menu' || this.first || this.overGame; // what comes over the game is likely a menu
-    const read = () => readingPageUi(this.win, this.page.menusCover ? this.page.menus : undefined, this.hints, this.page.pinned, this.page.bars, this.page.plates, !!this.game || opened, names.length ? [...world, ...names] : world, this.art, this.gameCanvas?.(), shaped);
+    const read = () => readingPageUi(this.win, this.page.menusCover ? this.page.menus : undefined, this.hints, this.page.pinned, this.page.bars, this.page.plates, opened ? this.page.menus! : !!this.game, names.length ? [...world, ...names] : world, this.art, this.gameCanvas?.(), shaped);
     let layout = yield* read();
     yield;
     // While the card still has to hand over what is on them, they are the ones we have found before: without them nobody would need it, and it would be asked for again and again.

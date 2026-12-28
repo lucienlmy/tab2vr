@@ -103,13 +103,14 @@ export function readPageUi(win: Window & typeof globalThis, cover?: string, hint
   for (;;) { const step = reading.next(); if (step.done) return step.value; }
 }
 
-// `coloured`: every element with a colour behind it is shown with that: a bar, the panel under a number.
+// `coloured`: every element with a colour behind it is shown with that: a bar, the panel under a number. A selector: only in the menus it names, what the page lays over its world beside them is not of the menu.
 // `shaped`: what is slanted or cut out keeps its shape, and a button what lies over its picture. Only a menu needs that, and during the game each piece of it would take time from the frames.
 /** The same in small steps: big pages take longer than there is between two frames of the headset. */
-export function* readingPageUi(win: Window & typeof globalThis, cover?: string, hints?: Hints, pinned?: string, bars?: string, plates?: string, coloured = false, without: readonly Element[] = [], art?: PageArt, game?: Element | null, shaped = true): Generator<void, Layout> {
+export function* readingPageUi(win: Window & typeof globalThis, cover?: string, hints?: Hints, pinned?: string, bars?: string, plates?: string, coloured: boolean | string = false, without: readonly Element[] = [], art?: PageArt, game?: Element | null, shaped = true): Generator<void, Layout> {
   const doc = win.document;
   const width = win.innerWidth, height = win.innerHeight;
   const out: Layout = { width, height, items: [], boxes: [], dialog: false };
+  const menus = typeof coloured === 'string' ? [...doc.querySelectorAll(coloured)].filter((el) => el.checkVisibility()) : null;
   const range = doc.createRange();
   const memo = new Map<Element, Inherited>();
   const root: Inherited = { opacity: 1, clip: null, absClip: null, linear: STRAIGHT };
@@ -404,7 +405,7 @@ export function* readingPageUi(win: Window & typeof globalThis, cover?: string, 
     const selected = chosen && room !== 'screen';
     // Many pages make the shade under a window a button, so that a click beside the window closes it.
     const shade = button && !input && !el.textContent?.trim() && el instanceof win.HTMLElement && el.offsetWidth * el.offsetHeight > width * height * 0.8;
-    if (coloured && !own && (!button || shade) && !selected && !input && el instanceof win.HTMLElement) { readPlate(el); if (!el.firstChild) readHung(el); readTold(el); return; }
+    if (coloured && !own && (!button || shade) && !selected && !input && el instanceof win.HTMLElement && (!menus || (!full && menus.some((menu) => menu.contains(el))))) { readPlate(el); if (!el.firstChild) readHung(el); readTold(el); return; }
     if (room === 'window') readPlate(el as HTMLElement); // the light around it tells that this is a menu, but it is a window all the same
     if (!button && !selected && !plate && !full && !input && tag !== 'select' && tag !== 'textarea') return;
     const r = el.getBoundingClientRect();
