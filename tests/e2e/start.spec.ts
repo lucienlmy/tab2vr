@@ -32,7 +32,55 @@ test('a page that has only looked whether there is WebGL may still load three.js
 test('a page without 3D says what is needed', async ({ page }) => {
   await open(page, '/other.html');
   await expect(said(page)).toContainText('No 3D scene on this page yet');
-  await expect(enter(page)).toBeDisabled();
+  await expect(enter(page), 'a world may still come').toBeEnabled();
+});
+
+/** As in a browser: no VR without a press of the player just before. */
+const strict = (page: Page) => page.evaluate(() => {
+  // The questions of a test count as presses for the browser, so the presses are counted here.
+  let pressed = -Infinity;
+  for (const type of ['pointerdown', 'keydown']) addEventListener(type, (e) => { if (e.isTrusted) pressed = performance.now(); }, true);
+  Object.defineProperty(navigator, 'userActivation', { value: { get isActive() { return performance.now() - pressed < 5000; } } });
+  const xr = navigator.xr!, ask = xr.requestSession.bind(xr), w = window as unknown as { __asks: number };
+  w.__asks = 0;
+  xr.requestSession = ((...a: Parameters<typeof ask>) => { w.__asks++; return navigator.userActivation.isActive ? ask(...a) : Promise.reject(new DOMException('no press', 'SecurityError')); }) as typeof ask;
+});
+const inVr = (page: Page) => page.evaluate(() => window.__tab2vr.presenting);
+
+test('VR asked for on a form with a name opens with the press that starts the game', async ({ page }) => {
+  await open(page, '/form.html?after=1500');
+  await strict(page);
+  await enter(page).click();
+  await expect(said(page)).toContainText('VR will open when the 3D world is there');
+  await page.getByPlaceholder('Your name').click();
+  await page.keyboard.type('Den');
+  expect(await inVr(page)).toBe(false);
+  await page.keyboard.press('Enter');
+  await expect.poll(() => inVr(page), { timeout: 20_000 }).toBe(true);
+  expect(await page.evaluate(() => [(window as unknown as { __player: string }).__player, (window as unknown as { __asks: number }).__asks])).toEqual(['Den', 1]);
+});
+
+test('a world that comes long after the last press waits for the next one', async ({ page }) => {
+  await open(page, '/form.html?after=7000');
+  await strict(page);
+  await enter(page).click();
+  await page.getByRole('button', { name: 'Play' }).click();
+  await expect(said(page)).toContainText('click anywhere to open VR', { timeout: 25_000 });
+  expect(await inVr(page)).toBe(false);
+  await page.mouse.click(300, 300);
+  await expect.poll(() => inVr(page)).toBe(true);
+  expect(await page.evaluate(() => (window as unknown as { __asks: number }).__asks)).toBe(1);
+});
+
+test('VR asked for early can be taken back', async ({ page }) => {
+  await open(page, '/form.html');
+  await enter(page).click();
+  await page.waitForTimeout(1100); // the second press of a double click does not count
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  await expect(said(page)).toContainText('No 3D scene on this page yet');
+  await page.getByRole('button', { name: 'Play' }).click();
+  await expect(said(page)).toHaveText('Ready: press Enter VR and put on the headset', { timeout: 20_000 });
+  expect(await inVr(page)).toBe(false);
 });
 
 test('a game that is ready says what to press', async ({ page }) => {

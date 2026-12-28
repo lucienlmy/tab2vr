@@ -74,5 +74,6 @@ await Promise.all([
   cp('fixtures/index.html', 'dist/test/index.html'),
   cp('fixtures/frame.html', 'dist/test/frame.html'),
   cp('fixtures/other.html', 'dist/test/other.html'),
+  cp('fixtures/form.html', 'dist/test/form.html'),
 ]);
 console.log('built tab2vr ' + version);

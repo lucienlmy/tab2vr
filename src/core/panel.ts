@@ -145,8 +145,8 @@ export class Panel {
     const { app } = this;
     if (!app.presenting) app.framed.update();
     this.host.toggleAttribute('quiet', app.framed.quiet && !app.presenting);
-    this.vr.textContent = app.presenting ? 'Exit VR' : app.entering ? 'Cancel' : 'Enter VR';
-    this.vr.disabled = !app.presenting && !app.entering && (!app.ready || app.framed.blocked);
+    this.vr.textContent = app.presenting ? 'Exit VR' : app.entering || app.asksEarly ? 'Cancel' : 'Enter VR';
+    this.vr.disabled = !app.presenting && !app.entering && !app.asksEarly && (app.framed.blocked || (!app.ready && (!app.canAsk || !!app.framed.advice)));
     this.center.hidden = !app.presenting;
     this.host.toggleAttribute('vr', app.presenting);
     if (app.presenting && !this.hint.hidden) this.showHint(false); // there is another one in VR
@@ -165,10 +165,12 @@ export class Panel {
     this.refresh();
   }
 
+  private askedAt = -Infinity;
   private toggle(): void {
     const { app } = this;
     if (app.presenting) app.exit();
-    else if (!app.entering) void app.enter();
+    else if (app.asksEarly && !app.ready) { if (this.win.performance.now() - this.askedAt > DOUBLE_PRESS_MS) app.forgetAsked(); }
+    else if (!app.entering) { this.askedAt = this.win.performance.now(); void app.enter(); }
     else if (app.entering.for > DOUBLE_PRESS_MS) app.exit(); // the second press of a double click must not cancel
   }
 

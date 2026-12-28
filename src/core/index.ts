@@ -111,7 +111,7 @@ import { CanvasCopies } from './canvas-copies';
 import { SmallDraws } from './small-draws';
 import { QuietSession } from './quiet-session';
 import { HeadsetTarget, modernXr, targetFor } from './old-three';
-import { NO_WEBXR, OtherEngines, refusal, startAdvice, watchWorkers, type StartState } from './start-advice';
+import { NO_WEBXR, OtherEngines, mayCome, refusal, startAdvice, watchWorkers, type StartState } from './start-advice';
 import { UiMirror, type ScreenHost } from './ui-mirror';
 import type { Ray } from './flat-screen';
 import { VrScreen, type World, type WorldPoint } from './vr-screen';
@@ -487,7 +487,7 @@ export class Tab2VR {
     installCapture({ win, antialias: this.settings.antialias, onRenderer: (r, how) => this.attach(r, how), onScene: (scene) => { if (this.picksPicture) hookMath(scene); } });
     this.others = new OtherEngines(win);
     this.framed = new GameFrame(win, () => this.views.length > 0 || !!this.direct?.drawing, () => !!this.others.find());
-    this.back = new WayBack(win, () => this.ready && !this.presenting && !this.entering, () => { this.log.info('back into VR after a change of page'); void this.enter(); }, PANEL_TAG); // before the panel: on a page that is already there, it asks at once
+    this.back = new WayBack(win, () => this.ready && !this.presenting && !this.entering, () => { this.log.info('into VR with a press on the page: asked for before'); void this.enter(); }, PANEL_TAG); // before the panel: on a page that is already there, it asks at once
     this.nextPage = new NextPage(win, this.log, {
       session: () => { const { session } = this; return session && !this.exitReason && !this.lent && !this.isDirect ? session : null; },
       pause: () => { void this.pausePage(); },
@@ -604,8 +604,20 @@ export class Tab2VR {
     });
   }
 
+  /** There is no world yet, but one may come: the player can ask for VR now. */
+  get canAsk(): boolean { return !this.session && !this.entering && !this.pickView(true) && mayCome(this.startState); }
+  get asksEarly(): boolean { return this.back.asks; }
+  private askEarly(): void {
+    if (this.back.asks) return;
+    this.asked = false; // not a try yet: what the panel says stays
+    this.log.info('no 3D scene yet: VR opens when there is one');
+    this.back.ask();
+    this.panel.refresh();
+  }
+  forgetAsked(): void { this.back.forget(); this.log.info('VR is not asked for any more'); this.panel.refresh(); }
+
   /** What the panel says until there is a try to enter VR. */
-  get advice(): string | null { return this.session || this.entering ? null : this.refused ?? (this.asked && this.ready ? null : this.back.advice(startAdvice(this.startState))); }
+  get advice(): string | null { return this.session || this.entering ? null : this.refused ?? (this.asked && this.ready && !this.back.asks ? null : this.back.advice(startAdvice(this.startState))); }
 
   /** What the site's profile says, and how its picture is drawn. */
   private both: Profile | null = null;
@@ -1181,7 +1193,8 @@ export class Tab2VR {
     const v = this.pickView();
     if (!v && this.pickView(true)) return this.refuse('WebGL context is lost: wait a few seconds, and reload the page if it does not come back');
     const direct = !v && this.direct?.ready ? this.direct : null;
-    if (!v && !direct) return this.log.info(startAdvice(this.startState));
+    if (!v && !direct) return this.canAsk ? this.askEarly() : this.log.info(startAdvice(this.startState));
+    this.back.forget();
     if (!this.win.navigator.xr) return this.refuse(NO_WEBXR);
     if (v?.renderer.xr.isPresenting) return this.refuse('the page is already in VR on its own');
     const device = direct?.device;

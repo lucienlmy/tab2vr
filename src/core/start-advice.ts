@@ -23,13 +23,16 @@ export const VR_BUSY = 'VR is busy: another tab or program is using the headset.
 export const VR_REFUSED = 'The browser did not allow VR here: press the icon to the left of the address, allow VR for this site, then press Enter VR again';
 export const NO_WEBXR = 'This browser has no VR: open the page in Chrome or Edge on a PC';
 const NOT_SECURE = 'The browser allows VR only on https pages: open the address with https://';
-const NO_SCENE = 'No 3D scene on this page yet: start the game first. tab2vr works with games made with three.js';
-const NOT_STARTED = 'No 3D scene yet: start the game, then press Enter VR';
+const NO_SCENE = 'No 3D scene on this page yet: start the game, or press Enter VR now and VR opens with it. tab2vr works with games made with three.js';
+const NOT_STARTED = 'No 3D scene yet: start the game, or press Enter VR now and VR opens with it';
 const FLAT = 'This view is drawn without depth, so there is nothing to step into: if the game has a 3D view, open it';
 const LATE = 'tab2vr came too late to see this game: reload the page';
 export const READY = 'Ready: press Enter VR and put on the headset';
 
 /** The line of the panel until the player presses Enter VR. */
+/** Nothing to go into yet, and nothing known that would keep the player out once there is. */
+export const mayCome = (s: StartState): boolean => s.secure && s.webxr && s.headset !== false && !s.gpu && !s.ready && (s.views > 0 || !s.other);
+
 export function startAdvice(s: StartState): string {
   if (!s.secure) return NOT_SECURE;
   if (!s.webxr) return NO_WEBXR;
