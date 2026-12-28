@@ -1853,7 +1853,8 @@ export class Tab2VR {
   private useEyePipeline(v: View, gpu: GpuRenderer): void {
     this.copies = new CameraCopies(v.camera!);
     fewerWrites(gpu); // before the others that listen to three.js
-    this.eyePipeline = new EyePipeline(v.renderer, gpu, v.render, () => v.selector.main, this.copies, () => this.settings.framebufferScale * (this.detail?.told.scale ?? 1), (c) => this.ownLens(c));
+    this.eyePipeline = new EyePipeline(v.renderer, gpu, v.render, () => v.selector.main, this.copies, () => this.settings.framebufferScale * (this.detail?.told.scale ?? 1), (c) => this.ownLens(c),
+      (k) => this.log.note(k ? `picture: the page bends it like a lens, x${k.toFixed(3)}: both eyes get even lenses` : 'picture: the page does not bend it any more'));
     this.lateThings(gpu);
     if (v.still) { this.eyePipeline.begin(v.still); v.still = null; }
   }
@@ -1944,6 +1945,7 @@ export class Tab2VR {
   /** Without a profile nobody has said what else the page does: a menu may be drawn otherwise than the game, and with another camera. */
   private adjustPicture(v: View): void {
     if (this.picksPicture && v.gpu) { this.changeToPipeline(v, v.gpu); this.changeWindow(v, v.gpu); }
+    if (this.eyePipeline && this.wasMenu !== this.ui.menu) { this.wasMenu = this.ui.menu; this.eyePipeline.lensAgain(); }
     if (!this.picksPicture || v.gpu || !this.auto || !v.camera) return;
     if (!this.auto.profile && (v.buffered || v.chain?.apart || v.chain?.layered || v.copied)) {
       const next = choosePicture({ gpu: false, buffered: v.buffered, inside: v.inside, apart: v.chain?.apart || v.chain?.layered, copied: v.copied }, this.settings.fullPicture, this.autoTrouble);

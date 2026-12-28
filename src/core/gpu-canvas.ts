@@ -4,6 +4,7 @@
 import type { GpuRenderer } from './webgpu';
 import type { Material, Mesh, Object3D, WebGLRenderer, WebGLRenderTarget } from './three';
 import { baseCtor } from './three';
+import type { Bend } from './lens-grid';
 
 interface Drawn { object?: Object3D; getNodeBuilderState?(): { fragmentShader?: string | null } }
 export interface Backend { device: GPUDevice; get(of: object): { texture?: GPUTexture }; draw(object: Drawn, ...rest: unknown[]): void }
@@ -16,15 +17,30 @@ struct Point { @builtin(position) at: vec4f, @location(0) uv: vec2f }
   let p = vec2f(f32(i & 1u) * 4.0 - 1.0, f32(i >> 1u) * 4.0 - 1.0);
   return Point(vec4f(p, 0.0, 1.0), vec2f(p.x + 1.0, 1.0 - p.y) / 2.0);
 }
-@group(0) @binding(2) var<uniform> part: vec4f;
+struct Shown { part: vec4f, bend: vec4f }
+@group(0) @binding(2) var<uniform> shown: Shown;
 struct Corners { at: array<vec4f, 4> }
 @group(0) @binding(3) var<uniform> corners: Corners;
 @vertex fn hung(@builtin(vertex_index) i: u32) -> Point { return Point(corners.at[i], vec2f(f32(i >> 1u), f32(i & 1u))); }
-@fragment fn show(p: Point) -> @location(0) vec4f { return textureSampleLevel(picture, soft, part.xy + p.uv * part.zw, 0.0); }`;
+@fragment fn show(p: Point) -> @location(0) vec4f {
+  var uv = shown.part.xy + p.uv * shown.part.zw;
+  let b = shown.bend;
+  if (b.w > 0.0) {
+    let want = (uv * 2.0 - 1.0) * b.w;
+    let c = dot(b.yz, want * want);
+    var t = 1.0 / b.x;
+    for (var i = 0; i < 6; i++) { t -= (t * (b.x + c * t * t) - 1.0) / max(b.x + 3.0 * c * t * t, 0.1); }
+    uv = want * t * 0.5 + 0.5;
+  }
+  return textureSampleLevel(picture, soft, uv, 0.0);
+}`;
 
 /** Left, top, width and height of the part of a picture that is shown, each from 0 to 1. */
 export type Part = readonly [number, number, number, number];
 const WHOLE: Part = [0, 0, 1, 1];
+/** The page has bent its picture like this, and has drawn its world with a lens `k` times as strong: it is made straight again. */
+export interface Bent { bend: Bend; k: number }
+const numbersOf = (part: Part, bent: Bent | null): number[] => [...part, ...(bent ? [bent.bend.a, bent.bend.x, bent.bend.y, bent.k] : [0, 0, 0, 0])];
 
 /** Which part of the picture of `evenLens` the uneven lens `eye` shows. */
 export function partOf(eye: { elements: ArrayLike<number> }): Part {
@@ -70,12 +86,17 @@ export class GpuCanvas {
     try { paint(); } finally { if (own) Object.defineProperty(backend, 'draw', own); else delete (backend as Partial<Backend>).draw; }
   }
 
-  /** `paint` draws the whole picture, `width` x `height`; it, or a part of it, then fills layer `i` of `screen`. With `corners` it hangs there, and all around it is dark. */
-  draw(screen: WebGLRenderTarget, i: number, width: number, height: number, paint: (canvas: WebGLRenderTarget) => void, part: Part = WHOLE, corners: readonly number[] | null = null): void {
+  /** What `paint` draws, and nothing on the screen. */
+  picture(screen: WebGLRenderTarget, i: number, width: number, height: number, paint: (canvas: WebGLRenderTarget) => void): GPUTexture | null {
     const { renderer: r, backend } = this, canvas = this.fit(screen, width, height);
     r.setRenderTarget(canvas);
     try { paint(canvas); } finally { r.setRenderTarget(screen, i); }
-    const from = backend.get(canvas.texture).texture, to = backend.get(screen.texture).texture;
+    return backend.get(canvas.texture).texture ?? null;
+  }
+
+  /** `paint` draws the whole picture, `width` x `height`; it, or a part of it, then fills layer `i` of `screen`. With `corners` it hangs there, and all around it is dark. */
+  draw(screen: WebGLRenderTarget, i: number, width: number, height: number, paint: (canvas: WebGLRenderTarget) => void, part: Part = WHOLE, corners: readonly number[] | null = null, bent: Bent | null = null): void {
+    const { renderer: r, backend } = this, from = this.picture(screen, i, width, height, paint), to = backend.get(screen.texture).texture;
     if (!from || !to) return;
     const { device } = backend, encoder = device.createCommandEncoder();
     const view = to.createView({ dimension: '2d', baseArrayLayer: i, arrayLayerCount: 1, baseMipLevel: 0, mipLevelCount: 1 });
@@ -92,7 +113,7 @@ export class GpuCanvas {
     }
     const show = this.prepare(device, to.format);
     pass.setPipeline(show);
-    pass.setBindGroup(0, this.groupOf(device, show, from, part));
+    pass.setBindGroup(0, this.groupOf(device, show, from, numbersOf(part, bent)));
     pass.draw(3);
     pass.end();
     device.queue.submit([encoder.finish()]);
@@ -105,11 +126,11 @@ export class GpuCanvas {
   }
 
   private whole(device: GPUDevice): GPUBuffer {
-    const key = WHOLE.join();
+    const all = numbersOf(WHOLE, null), key = all.join();
     let buffer = this.parts.get(key);
     if (!buffer) {
-      this.parts.set(key, buffer = device.createBuffer({ size: 16, usage: 0x40 | 0x8 }));
-      device.queue.writeBuffer(buffer, 0, new Float32Array(WHOLE));
+      this.parts.set(key, buffer = device.createBuffer({ size: 32, usage: 0x40 | 0x8 }));
+      device.queue.writeBuffer(buffer, 0, new Float32Array(all));
     }
     return buffer;
   }
@@ -149,16 +170,16 @@ export class GpuCanvas {
     return this.pipeline.show;
   }
 
-  private groupOf(device: GPUDevice, show: GPURenderPipeline, texture: GPUTexture, part: Part): GPUBindGroup {
+  private groupOf(device: GPUDevice, show: GPURenderPipeline, texture: GPUTexture, shown: readonly number[]): GPUBindGroup {
     if (this.source?.texture !== texture) this.source = { texture, groups: new Map() };
-    const { groups } = this.source, key = part.join();
+    const { groups } = this.source, key = shown.join();
     let group = groups.get(key);
     if (!group) {
       this.sampler ??= device.createSampler({ magFilter: 'linear', minFilter: 'linear' });
       let buffer = this.parts.get(key);
       if (!buffer) {
-        this.parts.set(key, buffer = device.createBuffer({ size: 16, usage: 0x40 | 0x8 })); // UNIFORM | COPY_DST
-        device.queue.writeBuffer(buffer, 0, new Float32Array(part));
+        this.parts.set(key, buffer = device.createBuffer({ size: 32, usage: 0x40 | 0x8 })); // UNIFORM | COPY_DST
+        device.queue.writeBuffer(buffer, 0, new Float32Array(shown));
       }
       group = device.createBindGroup({ layout: show.getBindGroupLayout(0), entries: [{ binding: 0, resource: texture.createView() }, { binding: 1, resource: this.sampler }, { binding: 2, resource: { buffer } }] });
       groups.set(key, group);

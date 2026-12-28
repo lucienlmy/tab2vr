@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { enterVr, eyes, frames, xrFrames } from './helpers';
+import { enterVr, eyes, frames, headsetLenses, xrFrames } from './helpers';
 
 // three.js r180 draws with WebGPU, but can't give that to a headset: it learned to in r185. Many pages stay with the version they were made with.
 test.use({ launchOptions: { args: ['--enable-unsafe-webgpu', '--enable-features=Vulkan', '--use-webgpu-adapter=swiftshader', '--use-vulkan=swiftshader', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] } });
@@ -71,4 +71,41 @@ test('an old three.js with a pipeline: what is drawn after a recorded piece of t
   const before = await xrFrames(page);
   await expect.poll(() => xrFrames(page), { timeout: 30_000 }).toBeGreaterThan(before + 20);
   expect(errors).toEqual([]);
+});
+
+test('a pipeline that bends its picture like the lens of a camera: with the lenses of a headset both eyes see everything where it is', async ({ page: plain, context }, info) => {
+  const look = async (page: Page, query: string, bends: boolean) => {
+    const errors = await open(page, 'mode=pipeline' + query);
+    await headsetLenses(page);
+    await enterVr(page);
+    const { detail } = await page.evaluateHandle(() => {
+      const { detail: d } = window.__tab2vr as unknown as { detail: { frame(): boolean; told: { scale: number; free: boolean } } | null };
+      if (d) { d.frame = () => false; d.told = { scale: 1, free: false }; }
+      return { detail: !!d };
+    }).then((h) => h.jsonValue());
+    expect(detail).toBe(true);
+    const log = () => page.evaluate(() => (window.__tab2vr.report() as unknown as { log: string[] }).log.join('\n'));
+    if (bends) await expect.poll(log, { timeout: 40_000 }).toContain('bends it like a lens');
+    await page.waitForTimeout(2000);
+    if (!bends) expect(await log()).not.toContain('bends it');
+    const red = await eyes(page, 'red');
+    await info.attach('vr' + query, { body: await page.screenshot(), contentType: 'image/png' });
+    expect(errors).toEqual([]);
+    return red;
+  };
+  const straight = await look(plain, '', false), page = await context.newPage(), bent = await look(page, '&bulge=0.9', true);
+  info.annotations.push({ type: 'numbers', description: JSON.stringify({ straight, bent }) });
+  for (const side of ['left', 'right'] as const) {
+    expect(straight[side].count).toBeGreaterThan(300);
+    expect(Math.abs(bent[side].x - straight[side].x), side).toBeLessThan(0.006);
+    expect(Math.abs(bent[side].y - straight[side].y), side).toBeLessThan(0.006);
+    expect(bent[side].count / straight[side].count, `${side}: as large as it is`).toBeGreaterThan(0.9);
+    expect(bent[side].count / straight[side].count, `${side}: as large as it is`).toBeLessThan(1.1);
+  }
+  // The slider of the page is followed.
+  await page.evaluate(() => { (window.__fixture as unknown as { bulge(n: number): void }).bulge(0.01); (window.__tab2vr as unknown as { eyePipeline: { lensAgain(): void } }).eyePipeline.lensAgain(); });
+  await expect.poll(() => page.evaluate(() => (window.__tab2vr.report() as unknown as { log: string[] }).log.join('\n')), { timeout: 40_000 }).toContain('does not bend it any more');
+  await page.waitForTimeout(1500);
+  const after = await eyes(page, 'red');
+  for (const side of ['left', 'right'] as const) expect(Math.abs(after[side].x - straight[side].x), side).toBeLessThan(0.006);
 });

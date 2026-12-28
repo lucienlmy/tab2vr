@@ -5,7 +5,8 @@ import { EarlyQuads, type Early } from './early-quads';
 import { EyeHistory } from './eye-history';
 import { OwnPlace, type Drawing } from './own-place';
 import { BlurWidth, type Drawing as Blurred } from './blur-width';
-import { GpuCanvas, type Backend } from './gpu-canvas';
+import { GpuCanvas, partOf, type Backend } from './gpu-canvas';
+import { GpuLens, growOf, reachOf, straightAhead } from './gpu-lens';
 import { HeldPicture, type CanvasPicture } from './held-picture';
 import { WetStreet } from './wet-street';
 import { LightMaps } from './light-maps';
@@ -135,19 +136,25 @@ export class EyePipeline {
   /** three.js wipes the picture before anything that is not in a scene. */
   private readonly stage: Scene;
   private readonly canvas: GpuCanvas;
+  /** Does the page bend its picture? */
+  private readonly lensOf: GpuLens;
+  /** How many times as large as the eye's its picture is then. */
+  private grow: readonly [number, number] = [1, 1];
   private held: HeldPicture;
   /** What the last picture was drawn with as `held` was taken. */
   private heldBy: { output: unknown; version: number } | null = null;
 
   constructor(private readonly renderer: WebGLRenderer, private readonly gpu: GpuRenderer, private readonly render: WebGLRenderer['render'], private readonly world: () => Scene | null, private readonly copies: CameraCopies, private readonly scale: () => number,
     /** The page's own lens, see `HeadCamera.ownLens`. */
-    private readonly lens: (camera: PerspectiveCamera) => number) {
+    private readonly lens: (camera: PerspectiveCamera) => number,
+    bent: (strength: number) => void = () => {}) {
     // Scene → Object3D → EventDispatcher → Object
     this.stage = new (baseCtor(world()!, 3) as new () => Scene)();
     this.homes.listen(gpu.backend as unknown as Drawing);
     this.restore.push(quadsAtOnce(gpu.backend as unknown as Builder, () => this.drawing));
     this.history = new EyeHistory(gpu);
     this.canvas = new GpuCanvas(renderer, gpu);
+    this.lensOf = new GpuLens(gpu.backend as unknown as Backend, (bend) => { bent(bend ? reachOf(bend) : 0); });
     this.held = new HeldPicture(gpu.backend as unknown as Backend);
     this.blurs = new BlurWidth(renderer.domElement.height);
     this.blursBack = this.blurs.listen(gpu.backend as unknown as Blurred);
@@ -174,6 +181,29 @@ export class EyePipeline {
     if (this.held.ready) this.release();
     this.skipped = 0;
     this.drawQuad(quad, quadCamera, camera, eyes, target);
+    if (this.lensOf.news.due()) this.lookAtLens(quad, quadCamera, camera, eyes, target);
+  }
+
+  /** The page may have been set otherwise in its menu. */
+  lensAgain(): void { this.lensOf.news.again(); }
+
+  /** After the picture of a frame: the page's pipeline runs again for white spots in the place of its world, and nobody sees that. */
+  private lookAtLens(quad: Object3D, quadCamera: QuadCamera, camera: PerspectiveCamera, eyes: readonly Eye[], target: WebGLRenderTarget): void {
+    const r = this.renderer, { autoClear } = r, [width, height] = this.size(target), last = eyes.length - 1;
+    this.toEyes(eyes.slice(last), target, (eye) => {
+      const back = lookThrough(camera, eye);
+      try {
+        this.lensOf.look(() => {
+          if (this.frame) this.frame.frameId++;
+          return this.canvas.picture(target, last, width, height, () => {
+            this.clear(null);
+            r.autoClear = false;
+            this.stage.children = [quad];
+            this.render.call(r, this.stage, quadCamera);
+          });
+        });
+      } finally { r.autoClear = autoClear; back(); }
+    });
   }
 
   /** The page stops its loop: what it does to its world and its pipeline from here on may be only half done for a long time. */
@@ -209,7 +239,9 @@ export class EyePipeline {
     return { output: m.fragmentNode, version: m.version };
   }
 
-  private drawQuad(quad: Object3D, quadCamera: QuadCamera, camera: PerspectiveCamera, eyes: readonly Eye[], target: WebGLRenderTarget): void {
+  private drawQuad(quad: Object3D, quadCamera: QuadCamera, camera: PerspectiveCamera, real: readonly Eye[], target: WebGLRenderTarget): void {
+    const { bend } = this.lensOf.news, k = bend ? reachOf(bend) : 1, eyes = bend ? real.map((e) => straightAhead(e, k)) : real;
+    this.grow = bend ? growOf(real, k, target.width * this.scale(), target.height * this.scale()) : [1, 1];
     const r = this.renderer, { autoClear } = r;
     const background = this.background();
     const home = camera.matrixWorld.elements.slice(), early = this.last?.early ?? [];
@@ -232,13 +264,18 @@ export class EyePipeline {
       };
       try {
         for (const step of early) this.homes.during(camera, home, () => { this.early.draw(step); });
-        if (other && this.canvas.wanted(quad)) this.canvas.draw(target, i, width, height, paint); else paint();
+        if (bend) this.canvas.draw(target, i, width, height, paint, partOf(real[i]!.projectionMatrix), null, { bend, k });
+        else if (other && this.canvas.wanted(quad)) this.canvas.draw(target, i, width, height, paint); else paint();
       } finally { r.autoClear = autoClear; still?.(); shadows.back(); copiesBack(); back(); this.history.end(); this.second.end(); this.wet.end(); }
     });
   }
 
   /** The page draws something while its pipeline runs for an eye. */
   inside(scene: Object3D, camera: QuadCamera, page: QuadCamera | null, draw: () => void): void {
+    if (this.lensOf.looking) {
+      if (scene !== this.world()) draw(); else if (camera === page) this.lensOf.paint(this.renderer.getRenderTarget() as WebGLRenderTarget | null);
+      return;
+    }
     if (scene !== this.world()) this.second.apart(draw);
     else if (camera === page) this.second.world(scene as Scene, camera as PerspectiveCamera, draw);
     else this.second.apart(draw, scene as Scene, camera as PerspectiveCamera);
@@ -252,8 +289,8 @@ export class EyePipeline {
 
   /** The page's own buffers may be smaller than the headset's, which always has its full size; the last step stretches the picture. */
   private size(target: WebGLRenderTarget): [width: number, height: number] {
-    const k = this.scale();
-    return [Math.round(target.width * k), Math.round(target.height * k)];
+    const k = this.scale(), [x, y] = this.grow;
+    return [Math.round(target.width * k * x), Math.round(target.height * k * y)];
   }
 
   /** Draws into each eye's layer of the headset's buffer, with the headset itself out of three.js's sight. */
@@ -333,6 +370,7 @@ export class EyePipeline {
     this.history.dispose();
     this.homes.dispose();
     this.canvas.dispose();
+    this.lensOf.dispose();
     this.release();
     this.last = this.frame = null;
     this.resting.forget();

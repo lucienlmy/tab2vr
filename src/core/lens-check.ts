@@ -11,7 +11,7 @@ import type { Material, Object3D, WebGLRenderer, WebGLRenderTarget } from './thr
 const NEAR = 24 / 128, FAR = 72 / 128;
 export const SPOTS = [[NEAR, 0], [-NEAR, 0], [0, NEAR], [0, -NEAR], [FAR, 0], [-FAR, 0], [0, FAR], [0, -FAR]] as const;
 const SIDE = 256; // pixels
-const SPOT = 4 / 128; // half of its size
+export const SPOT = 4 / 128; // half of its size
 const SOON = 3, LATER = 12, AGAIN = 60, LONG = 1500; // frames
 const STEADY = 90; // frames: what changes more often is the time, or the speed of a car
 const USELESS = 3; // looks at the lens
@@ -23,7 +23,7 @@ const BENT = 0.012; // less than this can't be told from the pixels
 const CORE = 0.8; // of its middle. A page lets what is bright glow, further to one side than to the other and up to 0.8 of the spot itself: only what is above that tells where the spot is
 const MIDDLE = 56; // pixels: most of a spot, 8 x 8 of them if the page leaves it as it is. As bright as the darkest of these is bright enough: water or a wiper may cover a part of the spot
 
-interface Lens { strength: number; bend: Bend }
+export interface Lens { strength: number; bend: Bend }
 
 /** Where the light has come to, -1..1 from the middle, near `x`, `y`. `lit` and `dark`: RGBA with and without the spots. */
 export function comesTo(lit: ArrayLike<number>, dark: ArrayLike<number>, side: number, x: number, y: number, reach: number): { x: number; y: number } | null {

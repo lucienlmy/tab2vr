@@ -2,11 +2,12 @@
 //   ?mode=raf | pipeline   the world goes straight to the screen, or through a pipeline of the page
 //   ?ceiling               the ceiling is a mirror: before the player's picture the page draws the world as seen from above it, as large
 //   ?own                   two boxes with one shader have work of their own before they are drawn, and the floor is drawn between them
+//   ?bulge=0.9             with pipeline: its last step bends the picture like the lens of a camera; `__fixture.bulge(n)` sets it otherwise
 //   ?ui=menu | hud         HTML interface over the canvas
 // Red is straight ahead and near, yellow is behind the player, a green one throws a shadow on the floor.
 // `__fixture.shadows`: how often the lamp has drawn its shadows.
 import * as THREE from 'three/webgpu';
-import { pass } from 'three/tsl';
+import { clamp, convertToTexture, length, pass, screenSize, screenUV, tan, uniform, vec2, vec4 } from 'three/tsl';
 import { mountPage, readPad } from './page';
 
 const params = new URLSearchParams(location.search);
@@ -50,7 +51,14 @@ const { PostProcessing } = THREE as unknown as { PostProcessing: new (r: THREE.W
 let pipeline: Pipeline | null = null;
 if (params.get('mode') === 'pipeline') {
   pipeline = new PostProcessing(renderer);
-  pipeline.outputNode = pass(scene, camera);
+  const world = pass(scene, camera), strength = params.get('bulge');
+  if (strength) {
+    const by = uniform(Number(strength)), picture = convertToTexture(world), aspect = screenSize.x.div(screenSize.y);
+    const at = vec2(screenUV.x.sub(0.5).mul(aspect), screenUV.y.sub(0.5)), far = length(at).max(1e-4).div(length(vec2(aspect.mul(0.5), 0.5)));
+    const bent = at.mul(tan(far.mul(by)).div(tan(by)).div(far)), dark = clamp(length(at).mul(-0.5).add(1.2), 0, 1); // darker corners too
+    pipeline.outputNode = vec4(picture.sample(vec2(bent.x.div(aspect), bent.y).add(0.5)).rgb.mul(dark), 1);
+    Object.assign(state, { bulge: (n: number) => { by.value = n; } });
+  } else pipeline.outputNode = world;
 }
 const above = params.has('ceiling') ? camera.clone() : null, mirrored = new THREE.RenderTarget(innerWidth, innerHeight);
 if (above) camera.rotation.x = 0.05;
