@@ -25,7 +25,7 @@ function rolled(q: Quat, from: Vec, to: Vec): Quat {
 
 const UP: Vec = [0, 1, 0];
 const EASE_MS = 1500, EASE_STEP = 50; // from the up of the world to that of the planet, and so much of it at most in a frame
-const SAME = 0.15; // of the way to the middle
+const SAME = 0.3; // of the way to the middle
 const TILTS = 0.08, STRAIGHT = 0.02, GONE_MS = 1500; // sines: the page's camera is not level with the planet, but is with the world
 
 export class RoundWorld {
@@ -94,45 +94,45 @@ function smooth(ms: number, left: number): number {
 }
 
 const BIT_MS = 150, PAUSE_MS = 1500;
-const TURNS = 0.002, SLIDES = 0.15; // radians in a bit; of its way along the axis that it turns about
-const FAR = 0.1; // of the way to the middle: so little that moves
-const STEEP = [0.5, 0.97] as const; // how much of straight down it looks: less is a hero seen from behind, more is a camera right over what it goes round
-const LEVEL = 0.05, LEANS = 0.05; // sines: its right side is level with the planet, and is not with the world
-const ALONG = 0.3; // cosine: its right side is not across the axis
-const BITS = 4, SURER = 8; // bits; so many where its right side says nothing
+const TURNS = 0.002; // radians in a bit
+const STEEP = [Math.asin(0.5), Math.asin(0.97)] as const; // how far below the horizon it looks: less is a hero seen from behind, more is a camera right over what it goes round
+const LEANS = 0.05; // sine: its right side is not level with the world
+const OFF = 0.015; // of its way: so far from upright over the middle
+const HILLS = 0.1; // of the way to the middle: so much higher and lower it goes
+// Where it could be more than one place, it rather goes round the middle itself, and as high as before: how little that counts.
+const ROUND = 0.003, EVEN = 0.03;
+const TRIES = 8, EDGE = 0.01;
+const BITS = 4, SURER = 8, FEWEST = 2; // bits; so many where its right side says nothing; so few for a guess
 
 /**
- * The page's camera goes over a small planet that it sees from above, in any direction: it turns round one point far below that stays, and is
- * level with the ground there. A camera that goes round its hero turns like that as well, but looks at the point that it goes round, and is
- * level with the world.
+ * The page's camera goes over a small planet that it sees from above, in any direction: it stands upright over one point far below that stays, higher
+ * over the hills than over the sea, and always looks as far below the horizon. A camera that goes round its hero turns like that as well, but looks at
+ * the point that it goes round, and is level with the world.
  */
 export class PlanetWatch {
-  private was: (Pose & { at: number }) | null = null;
-  private middle: Vec | null = null;
-  private bits = 0;
-  private leans = false;
-
-  forget(): void { this.was = this.middle = null; this.bits = 0; this.leans = false; }
-
+  private seen: Array<Pose & { at: number }> = [];
   /** It looks like one, and is not sure yet. */
-  get guesses(): boolean { return this.bits > 0; }
+  guesses = false;
+
+  forget(): void { this.seen = []; this.guesses = false; }
 
   /** The middle of the planet once that is known, null before. `least`: how far away it has to be. A camera that hangs on a ship turns over with it
    * round a point as well, but that is close. */
   poll({ pos, dir, up }: Pose, now: number, least = 0): Vec | null {
-    const { was } = this;
+    const { seen } = this, was = seen.at(-1);
     if (was && now - was.at < BIT_MS) return null;
-    const way = was && less(pos, was.pos), long = way ? Math.hypot(...way) : 0, turn = was ? turnOf(was, dir, up) : null;
-    if (was && turn && now - was.at < PAUSE_MS && !long && Math.hypot(...turn) < 1e-6) return null; // the page draws less often than the headset, or stands
-    this.was = { pos, dir, up, at: now };
-    // Slower than that it says nothing, neither for a planet nor against it.
-    if (was && turn && long && Math.hypot(...turn) < TURNS && now - was.at < PAUSE_MS) { this.was = was; return null; }
-    const middle = turn && now - was!.at < PAUSE_MS ? middleOf(way!, long, turn, pos, dir, up) : null, first = this.middle, far = middle && Math.hypot(...less(pos, middle));
-    if (!middle || far! < least) { this.middle = null; this.bits = 0; return null; }
-    if (!first || Math.hypot(...less(middle, first)) > FAR * far!) { this.middle = middle; this.bits = 1; this.leans = false; }
-    else { this.bits++; this.middle = [0, 1, 2].map((i) => first[i]! + (middle[i]! - first[i]!) / this.bits) as Vec; }
-    this.leans ||= Math.abs(cross(dir, up)[1]) > LEANS;
-    return this.bits >= (this.leans ? BITS : SURER) ? this.middle : null;
+    if (was && now - was.at < PAUSE_MS) {
+      const turn = Math.hypot(...turnOf(was, dir, up)), long = Math.hypot(...less(pos, was.pos));
+      // The page draws less often than the headset, or stands. Slower than that it says nothing, neither for a planet nor against it.
+      if (long ? turn < TURNS : turn < 1e-6) return null;
+      if (!long) seen.length = 0;
+    } else seen.length = 0;
+    seen.push({ pos, dir, up, at: now });
+    if (seen.length > SURER + 1) seen.shift();
+    const leans = seen.slice(-BITS - 1).some((p) => Math.abs(cross(p.dir, p.up)[1]) > LEANS), bits = leans ? BITS : SURER;
+    const middle = seen.length > FEWEST ? middleOf(seen, least) ?? (seen.length > bits + 1 ? middleOf(seen.slice(-bits - 1), least) : null) : null;
+    this.guesses = !!middle;
+    return seen.length > bits ? middle : null;
   }
 }
 
@@ -142,14 +142,46 @@ function turnOf(was: Pose, dir: Vec, up: Vec): Vec {
   return [(a[0] + b[0] + c[0]) / 2, (a[1] + b[1] + c[1]) / 2, (a[2] + b[2] + c[2]) / 2];
 }
 
-/** The point that it has gone round, or null where that is no planet below it. */
-function middleOf(way: Vec, long: number, w: Vec, pos: Vec, dir: Vec, up: Vec): Vec | null {
-  const sine = Math.hypot(...w);
-  if (!long || sine < TURNS || Math.abs(dot(way, w)) > SLIDES * long * sine) return null;
-  const far = 1 / (2 * Math.tan(Math.asin(Math.min(1, sine)) / 2) * sine), to = cross(w, way);
-  const near: Vec = [pos[0] - way[0] / 2 + to[0] * far, pos[1] - way[1] / 2 + to[1] * far, pos[2] - way[2] / 2 + to[2] * far], right = cross(dir, up), along = dot(right, w) / sine;
-  // The axis is known by now. Where on it the middle is, the right side of the camera says: it is level with the ground.
-  const by = Math.abs(along) > ALONG ? dot(right, less(pos, near)) / along / sine : 0;
-  const middle: Vec = [near[0] + w[0] * by, near[1] + w[1] * by, near[2] + w[2] * by], out = unit(less(pos, middle)), down = -dot(dir, out);
-  return down > STEEP[0] && down < STEEP[1] && dot(up, out) > 0 && Math.abs(dot(right, out)) < LEVEL ? middle : null;
+/** The point that it has stood upright over in all these places, or null where that is no planet below it. How far below the horizon it looks, nobody
+ * knows: as far as fits best. */
+function middleOf(seen: readonly Pose[], least: number): Vec | null {
+  const from = seen[0]!, to = seen.at(-1)!, turn = turnOf(from, to.dir, to.up), sine = Math.hypot(...turn), half = seen.length >> 1, mid = seen[half]!.pos;
+  if (sine < TURNS * (seen.length - 1)) return null;
+  const long = seen.reduce((sum, { pos }, i) => sum + (i ? Math.hypot(...less(pos, seen[i - 1]!.pos)) : 0), 0), places = seen.map(({ pos }) => less(pos, mid));
+  const fit = (down: number) => {
+    const s = Math.sin(down), c = Math.cos(down), outs = seen.map(({ dir, up }): Vec => [up[0] * c - dir[0] * s, up[1] * c - dir[1] * s, up[2] * c - dir[2] * s]);
+    const middle = meet(places, outs);
+    if (!middle) return { cost: Infinity, off: Infinity, low: 0, high: 0, middle: mid };
+    let off = 0, sum = 0, squares = 0, low = Infinity, high = -Infinity;
+    places.forEach((p, i) => {
+      const way = less(p, middle), up = dot(way, outs[i]!), aside = cross(way, outs[i]!);
+      off += dot(aside, aside); sum += up; squares += up * up; low = Math.min(low, up); high = Math.max(high, up);
+    });
+    const n = seen.length, uneven = Math.max(0, squares / n - (sum / n) ** 2);
+    return { cost: (off / n + EVEN * uneven) / long ** 2 + ROUND * (dot(outs[half]!, turn) / sine) ** 2, off: Math.sqrt(off / n) / long, low, high, middle };
+  };
+  const [flat, most] = STEEP;
+  let step = (most - flat) / TRIES, down = flat, cost = Infinity;
+  for (let i = 0; i <= TRIES; i++) { const c = fit(flat + i * step).cost; if (c < cost) { cost = c; down = flat + i * step; } }
+  // Near there it is a bowl: its lowest place, and once more from closer by.
+  for (let i = 0; i < 3; i++, step /= 4) {
+    const a = fit(down - step).cost, b = fit(down).cost, c = fit(down + step).cost, bend = a - 2 * b + c;
+    if (bend > 0) down += Math.max(-step, Math.min(step, (step * (a - c)) / (2 * bend)));
+  }
+  if (down < flat + EDGE || down > most - EDGE) return null; // it would rather be one of those
+  const { off, low, high, middle } = fit(down);
+  return off < OFF && low > least && high - low < HILLS * high ? [middle[0] + mid[0], middle[1] + mid[1], middle[2] + mid[2]] : null;
+}
+
+/** The point nearest to all lines through these places along these ways, or null: they are side by side. */
+function meet(places: readonly Vec[], ways: readonly Vec[]): Vec | null {
+  let [xx, xy, xz, yy, yz, zz, x, y, z] = [0, 0, 0, 0, 0, 0, 0, 0, 0];
+  places.forEach((p, i) => {
+    const o = ways[i]!, along = dot(p, o);
+    xx += 1 - o[0] * o[0]; xy -= o[0] * o[1]; xz -= o[0] * o[2]; yy += 1 - o[1] * o[1]; yz -= o[1] * o[2]; zz += 1 - o[2] * o[2];
+    x += p[0] - o[0] * along; y += p[1] - o[1] * along; z += p[2] - o[2] * along;
+  });
+  const a = yy * zz - yz * yz, b = xz * yz - xy * zz, c = xy * yz - xz * yy, all = xx * a + xy * b + xz * c;
+  if (Math.abs(all) < 1e-9) return null;
+  return [(a * x + b * y + c * z) / all, (b * x + (xx * zz - xz * xz) * y + (xy * xz - xx * yz) * z) / all, (c * x + (xy * xz - xx * yz) * y + (xx * yy - xy * xy) * z) / all];
 }
