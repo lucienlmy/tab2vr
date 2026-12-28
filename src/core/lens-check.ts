@@ -20,6 +20,7 @@ const USELESS = 3; // looks at the lens
 const CERTAIN = 0.03; // rain on a windscreen bends the picture too: the same lens comes out this much stronger or weaker
 const ENOUGH = 5; // looks for a smaller difference than that: the one in the middle counts
 const TOGETHER = 0.5; // as bright as this, next to a spot itself, between two of them
+const HOLD = 6; // looks that show the same: a page that has had no lens and warps its picture for a moment, like on the way to another world, has none
 const DOUBTS = 6; // looks one after another that each show something else: then less often
 const TRIES = 5; // to see spots in a picture that is made straight
 const BENT = 0.012; // less than this can't be told from the pixels
@@ -114,6 +115,9 @@ export class LensCheck {
   /** What the last look has shown, if that was new: a blow sends a ring through the picture that looks like a lens too, but is gone in the next look. */
   private doubt: Lens | null = null;
   private doubts = 0;
+  /** It has been seen to leave its picture as it is. */
+  private even = false;
+  private held = 0;
   private sent: { sync: WebGLSync; buffers: WebGLBuffer[]; tried: Material[] | null } | null = null;
   private bend: Bend | null = null;
   private readonly grid = new LensGrid();
@@ -131,7 +135,7 @@ export class LensCheck {
   again(waits = LATER): void { this.wanted = this.anew = true; this.waits = waits; this.vain = 0; }
 
   /** The same page, with another camera. */
-  like(other: LensCheck): void { this.apart = other.apart; this.strength = other.strength; this.bend = other.bend; this.grid.set(this.bend, this.strength); }
+  like(other: LensCheck): void { this.apart = other.apart; this.even = other.even; this.strength = other.strength; this.bend = other.bend; this.grid.set(this.bend, this.strength); }
 
   /** The page draws a step of its picture to the screen. */
   step(object: Object3D, camera: FlatCamera, draw: () => void): void {
@@ -259,13 +263,17 @@ export class LensCheck {
     const certain = Math.abs(strength - this.strength) >= CERTAIN, near = !certain && Math.abs(strength - this.strength) >= 0.01;
     // Only the page's own slider is believed at once.
     const known = [...this.suspects], moving = this.doubts < DOUBTS && known.some((n) => this.frame - n.at < LATER);
-    if (certain && !known.some((n) => n.lens) && (moving || !this.doubt || Math.abs(this.doubt.strength - strength) >= CERTAIN)) {
+    const sudden = certain && this.even && !this.strength, slider = !sudden && known.some((n) => n.lens);
+    if (certain && !slider && (moving || !this.doubt || Math.abs(this.doubt.strength - strength) >= CERTAIN)) {
       this.doubt = lens;
-      this.close.length = 0;
+      this.close.length = this.held = 0;
       this.wanted = true;
       if (++this.doubts < DOUBTS) this.waits = LATER;
       return;
     }
+    if (sudden && ++this.held < HOLD - 1) { this.wanted = true; this.waits = LATER; return; }
+    this.even = !strength;
+    this.held = 0;
     this.doubt = null;
     this.doubts = 0;
     if (certain) this.close.length = 0;

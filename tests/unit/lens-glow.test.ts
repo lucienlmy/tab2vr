@@ -77,11 +77,15 @@ describe('a page that bends its picture', () => {
       expect(says(1800, (frame) => ({ bend: Math.round(left(frame) * 20) / 100, value: left(frame) })), `${long} frames`).toEqual([]);
     }
   });
+  it('has none if it warps its picture for a moment, again and again', () => {
+    const warp = (frame: number) => (frame > 200 && frame % 200 < 45 ? 0.06 : 0);
+    expect(says(1500, (frame) => ({ bend: warp(frame), value: warp(frame) }))).toEqual([]);
+  });
   it('is followed when the player moves its slider, and at once the next time', () => {
     const bend = (frame: number) => (frame < 300 ? 0 : frame < 600 ? 0.06 : 0);
     const said = says(900, (frame) => ({ bend: bend(frame), value: bend(frame) }));
     expect(said.map((s) => s.strength > 0)).toEqual([true, false]);
-    expect(said[0]!.frame - 300).toBeLessThan(40);
+    expect(said[0]!.frame - 300).toBeLessThan(90); // it could be a warp on the way to another world
     expect(said[1]!.frame - 600).toBeLessThan(5);
   });
 });

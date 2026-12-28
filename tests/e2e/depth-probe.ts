@@ -5,7 +5,7 @@ import type { Matrix4 } from 'three';
 import type { Mesh, Object3D, PerspectiveCamera, Scene, WebGLRenderer, WebGLRenderTarget } from '../../src/core/three';
 
 interface Dot { distance: number; yaw: number; pitch: number; /** degrees: how much further apart (+: too close) the eyes see it than they should */ across: number; /** degrees: one eye sees it higher */ up: number; /** degrees: how far from its place both see it */ off: number; /** 1: as real, 0: flat; null: too far to tell */ depth: number | null }
-export interface World { name: string; main: boolean; /** it is all around the player, like a cockpit */ around: boolean; dots: Dot[]; unseen: number; ok: boolean; why: string }
+export interface World { name: string; main: boolean; /** it is all around the player, like a cockpit */ around: boolean; dots: Dot[]; unseen: number; /** looks at a moment when the page did not draw this world */ away: number; /** places where each look has found something else */ odd: number; ok: boolean; why: string }
 export interface Depth { ok: boolean; eyes: { apart: number; expected: number }; worlds: World[] }
 interface Layer { scene: Scene; camera: PerspectiveCamera; main: boolean }
 type Eye = { matrixWorld: Matrix4; projectionMatrix: Matrix4; viewport: { x: number; y: number; z: number; w: number } };
@@ -61,6 +61,7 @@ function isAround(scene: Object3D, camera: PerspectiveCamera): boolean {
   scene.traverseVisible((o) => {
     const { geometry, isMesh } = o as Mesh;
     if (!isMesh || !geometry?.attributes['position'] || o.name === 'depth probe') return;
+    if (!geometry.boundingBox && !(geometry.attributes['position'] as unknown as { array: unknown }).array) return; // the page has let go of its numbers once the graphics card had them
     if (!geometry.boundingBox) geometry.computeBoundingBox();
     const box = geometry.boundingBox!.clone().applyMatrix4(o.matrixWorld).applyMatrix4(back);
     if (box.min.x < -0.4) left = true;
@@ -120,7 +121,7 @@ export async function measure(options: { distances?: number[]; places?: Array<[n
   renderer.render = function (this: WebGLRenderer, ...a) { try { return draws.apply(this, a); } catch (e) { broken ||= String(e); throw e; } };
   for (const l of layers) {
     const dot = makeDot(l.scene), dots: Dot[] = [];
-    let unseen = 0;
+    let unseen = 0, away = 0, odd = 0;
     l.scene.add(dot);
     try {
       for (const distance of options.distances ?? (l.main ? [1.5, 5, 50] : [0.7, 2, 8])) for (const [yaw, pitch] of options.places ?? [[0, 0], [-15, 4], [15, 4], [-28, -8], [28, -8]]) {
@@ -128,6 +129,8 @@ export async function measure(options: { distances?: number[]; places?: Array<[n
         dot.onBeforeRender = () => { drawn ??= dot.matrixWorld.clone(); };
         const place = () => {
           drawn = null;
+          const { selector: { main }, camera } = t.active;
+          if (l.main && l.scene !== main) { l.scene.remove(dot); l.scene = main; l.camera = camera; main.add(dot); } // the player has gone on to another world of the game
           const m = eyeIn(l, 0), o = eyeIn(l, 1), e = m.elements, d = distance * t.rig.meter, r = d * SIZE;
           const [x, y, z] = [Math.sin(yaw / DEG) * Math.cos(pitch / DEG), Math.sin(pitch / DEG), -Math.cos(yaw / DEG) * Math.cos(pitch / DEG)];
           const middle = [12, 13, 14].map((i, k) => (e[i]! + o.elements[i]!) / 2 + (e[k]! * x + e[4 + k]! * y + e[8 + k]! * z) * d) as [number, number, number];
@@ -137,13 +140,17 @@ export async function measure(options: { distances?: number[]; places?: Array<[n
           dot.matrixWorldNeedsUpdate = true;
         };
         const look = async (): Promise<Dot | null> => {
+          let gone = false; // the page did not draw this world: whatever is found then is something of the game
           const looks: Array<{ pictures: Uint8Array[]; seen: Seen[] }> = [];
           for (const green of [true, false, true]) { // twice: what moves in the game is not the dot
             dot.paint(green);
             place();
             for (let k = 0; k < 2; k++) await atEnd(place); // pages that draw their last picture again
-            looks.push({ pictures: await shot(), seen: [0, 1].map((i) => { const p = dot.position.clone().setFromMatrixPosition(drawn ?? dot.matrixWorld).applyMatrix4(eyeIn(l, i).invert()); return { x: p.x, y: p.y, z: p.z }; }) });
+            const pictures = await shot();
+            gone ||= !drawn;
+            looks.push({ pictures, seen: [0, 1].map((i) => { const p = dot.position.clone().setFromMatrixPosition(drawn ?? dot.matrixWorld).applyMatrix4(eyeIn(l, i).invert()); return { x: p.x, y: p.y, z: p.z }; }) });
           }
+          if (gone) { away++; return null; }
           const found = [0, 1].map((i) => {
             const { viewport: v, projectionMatrix: { elements: p } } = eyes()[i]!;
             const [s, other, last] = looks.map((l) => l.seen[i]!) as [Seen, Seen, Seen];
@@ -166,6 +173,11 @@ export async function measure(options: { distances?: number[]; places?: Array<[n
         // At speed the player goes past a near one, and something of the game may flash like it: what is wrong is wrong again.
         let seen = await look();
         for (let k = 0; k < 2 && (!seen || seen.off > 15); k++) seen = await look() ?? seen;
+        // A page that never shows the dot, but is full of bright things that move, has one of them found, each time elsewhere: only what is wrong twice in the same way is.
+        if (seen && (Math.abs(seen.up) > LIMIT.up || seen.off > LIMIT.off || Math.abs(seen.across) > 1)) {
+          const twice = await look() ?? await look(), first = seen;
+          if (!twice || (['across', 'up', 'off'] as const).some((k) => Math.abs(twice[k] - first[k]) > 0.5 + Math.abs(first[k]) * 0.2)) { odd++; seen = null; } else seen = twice;
+        }
         if (seen) dots.push(seen); else unseen++;
       }
     } finally {
@@ -177,7 +189,7 @@ export async function measure(options: { distances?: number[]; places?: Array<[n
     // What the player holds is shown less deep on purpose: it may be flatter than real, but never apart.
     const flatter = !l.main && !around && dots.every((d) => d.across < LIMIT.across && (d.depth === null || d.depth > -0.05));
     const why = !dots.length ? 'not seen' : most('up') > LIMIT.up ? 'one eye higher' : most('across') > LIMIT.across && !flatter ? 'seen double' : l.main || around ? (most('off') > LIMIT.off ? 'not in its place' : '') : '';
-    worlds.push({ name: l.scene.name || (l.main ? 'world' : 'world ' + worlds.length), main: l.main, around, dots, unseen, ok: !why || (why === 'not seen' && !l.main), why });
+    worlds.push({ name: l.scene.name || (l.main ? 'world' : 'world ' + worlds.length), main: l.main, around, dots, unseen, away, odd, ok: !why || (why === 'not seen' && !l.main), why });
   }
   if (hadOwn) renderer.render = draws; else delete (renderer as Partial<WebGLRenderer>).render;
   if (broken) throw new Error('the probe itself breaks this page: ' + broken);
