@@ -40,6 +40,22 @@ it('and just as well while the world loads', () => {
   expect(run([...many(6, 300, () => head(120, 1, true)), ...many(20, 300, () => head())]).again).toEqual([9]);
 });
 
+it('a guess, by the word of the headset, is made good at any speed, also one that is not far off', () => {
+  for (const ms of [14, 100, 300, 1500]) expect(run([...many(6, ms, () => head(30, 0, true)), ...many(20, ms, () => head())]).again, `${ms} ms`).toEqual([9]);
+});
+
+it('he turns while the headset still guesses, and keeps his front when it knows', () => {
+  for (const ms of [14, 100, 300, 1500]) {
+    const turn = Math.min(40, ms * 0.2);
+    expect(run([...many(3, ms, () => head(0, 0, true)), ...many(20, ms, (i) => head((i + 1) * turn, 0, i < 3))]).again, `${ms} ms`).toEqual([]);
+  }
+});
+
+it('from the floor to the height of the head: however long the frame took', () => {
+  const floor = head(); floor.transform.position.y = 0;
+  for (const ms of [14, 300, 3000]) expect(run([...many(6, ms, () => floor), ...many(20, ms, () => head())]).again, `${ms} ms`).toEqual([9]);
+});
+
 it('an old pose after a stop', () => {
   expect(run([[14, head()], [3000, head()], ...many(20, 14, () => head(12))]).again).toEqual([5]);
 });

@@ -19,6 +19,7 @@ export class FirstPose {
   private seen = 0;
   private last = -Infinity;
   private before: Place | null = null;
+  private speed = 0; // degrees in a second
   private leaps = false;
   private leapt = false;
 
@@ -34,7 +35,7 @@ export class FirstPose {
     }
     this.seen++;
     const place = placed(pose, now, !pose.emulatedPosition, late);
-    if (this.before && far(this.before, place)) { this.leaps = this.leapt = true; this.good = 0; }
+    if (this.before && this.far(this.before, place)) { this.leaps = this.leapt = true; this.good = 0; }
     this.before = place;
     this.good = place.sure ? this.good + 1 : 0;
     if (late && !this.leapt) this.good = 0;
@@ -44,16 +45,19 @@ export class FirstPose {
 
   /** The front has been set, by the pose of this frame or by the one before it. */
   asked(byThisFrame: boolean): void { this.leapt = !byThisFrame && this.leaps; }
+
+  /** Whether no head gets from one to the other in that time. Where the first is in doubt, less is enough: a guess, by the headset's own word, only has to go on the way the head was turning. */
+  private far(a: Place, b: Place): boolean {
+    const time = (b.time - a.time) / 1000, short = Math.min(time, GAP), { speed } = this, guess = !a.sure && b.sure;
+    const angle = (2 * Math.acos(Math.min(1, Math.abs(a.to.reduce((sum, v, i) => sum + v * b.to[i]!, 0)))) * 180) / Math.PI;
+    const way = Math.hypot(...a.at.map((v, i) => v - b.at[i]!));
+    this.speed = time > 0 ? angle / time : 0;
+    if (guess) return angle > 5 + 60 * short + 2 * speed * time || way > 0.05 + short;
+    if (a.late && !b.late) return angle > 5 + 300 * short || way > 0.05 + short;
+    return angle > 20 + 700 * time || way > 0.2 + 3 * short;
+  }
 }
 
 function placed({ transform: { position: p, orientation: q } }: Pose, time: number, sure: boolean, late: boolean): Place {
   return { at: [p.x, p.y, p.z], to: [q.x, q.y, q.z, q.w], time, sure, late };
-}
-
-/** Whether no head gets from one to the other in that time. Where the first is in doubt, less is enough. */
-function far(a: Place, b: Place): boolean {
-  const time = (b.time - a.time) / 1000, doubt = (!a.sure && b.sure) || (a.late && !b.late);
-  const angle = (2 * Math.acos(Math.min(1, Math.abs(a.to.reduce((sum, v, i) => sum + v * b.to[i]!, 0)))) * 180) / Math.PI;
-  const way = Math.hypot(...a.at.map((v, i) => v - b.at[i]!));
-  return doubt ? angle > 5 + 300 * Math.min(time, GAP) || way > 0.05 + Math.min(time, GAP) : angle > 20 + 700 * time || way > 0.2 + 3 * time;
 }

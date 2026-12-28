@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { aimAt, button, enterVr, eyes, frames, looksAround, pull, screenWith72, slowStart, xrFrames, tapY } from './helpers';
+import { aimAt, button, enterVr, eyes, frames, guessesAtFirst, knowsBetter, looksAround, pull, screenWith72, slowStart, xrFrames, tapY } from './helpers';
 
 // Pages that draw with WebGPU themselves. On the processor: works on any machine, slowly.
 test.use({ launchOptions: { args: ['--enable-unsafe-webgpu', '--enable-features=Vulkan', '--use-webgpu-adapter=swiftshader', '--use-vulkan=swiftshader', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] } });
@@ -11,9 +11,11 @@ const enter = (page: Page) => page.getByRole('button', { name: 'Enter VR' });
 const status = (page: Page) => page.locator('.bar span').innerText();
 const canvas = (page: Page) => page.evaluate(() => { const c = document.querySelector('canvas')!; return [c.width, c.height, c.clientWidth, c.clientHeight]; });
 
-async function open(page: Page, query = '', binding = true): Promise<string[]> {
+async function open(page: Page, query = '', binding = true, slow = 0, guess = false): Promise<string[]> {
   await page.addInitScript({ path: 'dist/test/emulator.js' });
   if (binding) await page.addInitScript({ path: 'dist/test/emulator-webgpu.js' });
+  if (slow) await slowStart(page, slow);
+  if (guess) await guessesAtFirst(page);
   await page.addInitScript({ path: 'dist/tab2vr.user.js' });
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -36,10 +38,17 @@ test('own WebGPU behind the functions of three.js: the page still goes into VR w
 });
 
 test('own WebGPU: a player who looks around while the world loads keeps what is straight ahead', async ({ page }) => {
-  await slowStart(page, 300);
-  await open(page);
+  await open(page, '', true, 300);
   await enterVr(page);
   expect((await looksAround(page)).moved, 'the world jumps').toBeLessThan(0.02);
+});
+
+test('own WebGPU: a headset that only guesses while the world loads: what is straight ahead is put right', async ({ page }) => {
+  await open(page, '', true, 300, true);
+  await enterVr(page);
+  const { guessed, known } = await knowsBetter(page);
+  expect(guessed, 'the guess counts at first').toBeGreaterThan(0.4);
+  expect(known, 'and is put right').toBeLessThan(0.02);
 });
 
 for (const query of ['', 'zup', 'still', 'origin', 'limit=5']) {

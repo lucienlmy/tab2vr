@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { enterVr, eyes, frames, looksAround, slowStart, xrFrames } from './helpers';
+import { enterVr, eyes, frames, guessesAtFirst, knowsBetter, looksAround, slowStart, xrFrames } from './helpers';
 
 for (const three of ['three', 'three-r150', 'three-r128']) {
   for (const mode of ['raf', 'animloop', 'composer', 'normals', 'r3f']) {
@@ -106,6 +106,18 @@ for (const [three, ms] of [['three', 300], ['three-r150', 300], ['three', 100]] 
     expect(settled).toBe(true);
   });
 }
+
+test('a headset that only guesses while the world loads: what is straight ahead is put right', async ({ page }) => {
+  await page.addInitScript({ path: 'dist/test/emulator.js' });
+  await page.addInitScript({ path: 'dist/tab2vr.user.js' });
+  await slowStart(page, 300);
+  await guessesAtFirst(page);
+  await page.goto('/');
+  await enterVr(page);
+  const { guessed, known } = await knowsBetter(page);
+  expect(guessed, 'the guess counts at first').toBeGreaterThan(0.4);
+  expect(known, 'and is put right').toBeLessThan(0.02);
+});
 
 test('asks for a WebGL context the headset can use', async ({ page }) => {
   await page.addInitScript(() => {

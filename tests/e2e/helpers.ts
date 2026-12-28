@@ -27,12 +27,12 @@ export async function zeroSettled(page: Page): Promise<void> {
   await expect.poll(() => page.evaluate(() => (window.__tab2vr as unknown as { recenterPending: boolean }).recenterPending), { timeout: 20_000 }).toBe(false);
 }
 
-/** Before the page opens: a big world is still loading, every frame in VR takes `ms`. Until `looksAround` lets it run. */
+/** Before the page opens, but after the emulator, which brings its own XRFrame: a big world is still loading, every frame in VR takes `ms`. Until `looksAround` lets it run. */
 export const slowStart = (page: Page, ms: number) => page.addInitScript((slow) => {
-  const state = Object.assign(window, { __slowStart: { on: true } }).__slowStart, { getViewerPose } = XRFrame.prototype;
+  const state = Object.assign(window, { __slowStart: { on: true, frames: 0 } }).__slowStart, { getViewerPose } = XRFrame.prototype;
   let seen: XRFrame | null = null;
   XRFrame.prototype.getViewerPose = function (space) {
-    if (state.on && seen !== this) for (const end = performance.now() + slow; performance.now() < end;);
+    if (state.on && seen !== this) { state.frames++; for (const end = performance.now() + slow; performance.now() < end;); }
     seen = this;
     return getViewerPose.call(this, space);
   };
@@ -44,9 +44,35 @@ export const looksAround = (page: Page): Promise<{ moved: number; settled: boole
   const front = () => t.directVr ? t.directVr.rig.yaw : t.rig!.centerYaw, from = front();
   const pass = async (n: number) => { for (const end = t.frameStats.frames + n; t.frameStats.frames < end;) await new Promise((r) => setTimeout(r, 5)); };
   for (let i = 1; i <= 6; i++) { const a = i * 0.05; window.__xrDevice.quaternion.set(0, Math.sin(a), 0, Math.cos(a)); await pass(1); }
-  (window as unknown as { __slowStart: { on: boolean } }).__slowStart.on = false;
+  const slow = (window as unknown as { __slowStart: { on: boolean; frames: number } }).__slowStart;
+  if (slow.frames < 6) throw new Error(`only ${slow.frames} frames were slow: this shows nothing`);
+  slow.on = false;
   await pass(60);
   return { moved: Math.abs(front() - from), settled: !t.firstPose };
+});
+
+/** After `slowStart`: the headset only guesses at first, and says so: it takes the head to look 30° to the side. What is straight ahead then, and once it knows better, radians. */
+export const guessesAtFirst = (page: Page) => page.addInitScript(() => {
+  const { getViewerPose } = XRFrame.prototype, state = Object.assign(window, { __guess: { on: true } }).__guess;
+  XRFrame.prototype.getViewerPose = function (space) {
+    const pose = getViewerPose.call(this, space);
+    if (state.on && pose) Object.defineProperty(pose, 'emulatedPosition', { value: true });
+    return pose;
+  };
+  addEventListener('DOMContentLoaded', () => window.__xrDevice.quaternion.set(0, Math.sin(Math.PI / 12), 0, Math.cos(Math.PI / 12)));
+});
+export const knowsBetter = (page: Page): Promise<{ guessed: number; known: number }> => page.evaluate(async () => {
+  const t = window.__tab2vr as unknown as { rig: { centerYaw: number } | null; directVr: { rig: { yaw: number } } | null; frameStats: { frames: number } };
+  const front = () => t.directVr ? t.directVr.rig.yaw : t.rig!.centerYaw, w = window as unknown as { __guess: { on: boolean }; __slowStart: { on: boolean; frames: number } };
+  const pass = async (n: number) => { for (const end = t.frameStats.frames + n; t.frameStats.frames < end;) await new Promise((r) => setTimeout(r, 5)); };
+  await pass(4);
+  const guessed = Math.abs(front());
+  w.__guess.on = false; window.__xrDevice.quaternion.set(0, 0, 0, 1);
+  await pass(4);
+  if (w.__slowStart.frames < 6) throw new Error(`only ${w.__slowStart.frames} frames were slow: this shows nothing`);
+  w.__slowStart.on = false;
+  await pass(20);
+  return { guessed, known: Math.abs(front()) };
 });
 
 export interface Blob { count: number; x: number; y: number }
