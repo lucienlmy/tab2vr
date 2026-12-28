@@ -401,16 +401,19 @@ test('a name that the page puts over something in its world with HTML is on it f
 });
 
 test('a name over something in the world is on it also when the game has another camera than its title', async ({ page }) => {
-  const errors = await open(page, 'mode=raf&tags&title');
+  const errors = await open(page, 'mode=game&tags&title');
   await enterVr(page);
-  await stereo(page);
-  await page.waitForTimeout(500);
+  // The title is seen, and the page has asked its camera where the box is.
+  await expect.poll(() => page.evaluate(() => (window.__tab2vr as unknown as { markPlaces: { last: unknown[] } | null }).markPlaces?.last.length ?? 0), { message: 'the title is heard', timeout: 10_000 }).toBeGreaterThan(0);
   await page.evaluate(() => (window.__fixture as unknown as { begin: () => void }).begin());
-  await expect.poll(() => page.evaluate(() => (window.__tab2vr as unknown as { ui: { far: unknown[] } }).ui.far.length), { message: 'known as a name', timeout: 20_000 }).toBe(1);
-  await expect.poll(async () => {
-    const name = await eyes(page, 'cyan'), box = await eyes(page, 'red'), off = (e: 'left' | 'right') => name[e].x - box[e].x;
-    return Math.max(Math.abs(off('left') + off('right')) / 5, Math.abs(off('left') - off('right')));
-  }, { timeout: 10_000 }).toBeLessThan(0.012);
+  for (const x of [0.15, -0.2, 0.1]) {
+    await page.evaluate((x) => { const { red } = window.__fixture as unknown as { red: { position: { x: number } } }; red.position.x = x; }, x);
+    await expect.poll(async () => {
+      const name = await eyes(page, 'cyan'), box = await eyes(page, 'red'), off = (e: 'left' | 'right') => name[e].x - box[e].x;
+      return Math.max(Math.abs(off('left') + off('right')) / 5, Math.abs(off('left') - off('right')));
+    }, { message: `the box at ${x}`, timeout: 10_000 }).toBeLessThan(0.012);
+  }
+  expect(await page.evaluate(() => (window.__tab2vr as unknown as { ui: { far: unknown[] } }).ui.far.length), 'known as a name').toBe(1);
   expect(errors).toEqual([]);
 });
 

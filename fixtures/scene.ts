@@ -1171,6 +1171,7 @@ function frame(time = 0): void {
   else if (cabin) cabin.render();
   else if (engine) engine.render();
   else if (composer && (state as { race?: boolean }).race) renderer.render(scene, chase);
+  else if (composer && title) renderer.render(scene, title);
   else if (composer) {
     if (params.get('call') === 'resized' && renderer.getViewport(new THREE.Vector4()).height !== innerHeight) renderer.setDrawingBufferSize(innerWidth, innerHeight, 0.9);
     composer.renderToScreen = !state.astray;
@@ -1219,7 +1220,7 @@ function frame(time = 0): void {
     if (inset) { renderer.setClearColor(0x203040, 1); renderer.setViewport(0, 0, innerWidth, innerHeight); }
     shine?.update(renderer, scene);
     if (face?.drawn) drawFace(face); // only when somebody asks for a new one
-    renderer.render(scene, title ?? slant ?? camera);
+    renderer.render(scene, slant ?? camera);
     inset?.();
   }
   wetAfter?.();
