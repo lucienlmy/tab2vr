@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import type { Depth, LiveDepth } from './depth-probe';
-import { enterVr as enter, eyes, frames, putCardsAway, sameSharpness, zeroSettled } from './helpers';
+import { enterVr as enter, eyes, frames, putCardsAway, sameSharpness, xrFrames, zeroSettled } from './helpers';
 
 /** The lenses of a real headset look outwards and down. With even ones, two equal pictures look like a faraway scene, not like two pictures. */
 const unevenLenses = (): void => {
@@ -73,6 +73,20 @@ for (const three of ['three', 'three-r150', 'three-r128']) test(`${three}: what 
   await expect.poll(async () => { const { left, right } = await eyes(page, 'magenta'); return Math.min(left.count, right.count) < 100 ? 0 : +(left.x - right.x).toFixed(2); }, { timeout: 20_000 }).toBeCloseTo(0.24, 1);
   await page.evaluate(() => window.__tab2vr.exit());
   await expect.poll(async () => { const { left, right } = await eyes(page, 'magenta'); return Math.abs(left.x - flat.left.x) + Math.abs(right.x - flat.right.x); }).toBeLessThan(0.02);
+  expect(errors).toEqual([]);
+});
+
+for (const three of ['three', 'three-r150']) test(`${three}: shadows in corners that the page works out from the depth of its picture stay in the corner for both eyes`, async ({ page }) => {
+  const errors = await open(page, `/?three=${three}&mode=composer&corners&hud=off`), flat = await eyes(page, 'magenta');
+  await enterVr(page);
+  const before = await xrFrames(page);
+  await expect.poll(() => xrFrames(page)).toBeGreaterThan(before + 10);
+  const vr = await eyes(page, 'magenta');
+  // Both eyes see the whole corner, the page's own picture has it once. Looked for in the wrong place, one wall out of two is all magenta.
+  for (const eye of [vr.left, vr.right]) {
+    expect(eye.count, 'the corner itself').toBeGreaterThan(1000);
+    expect(eye.count, 'and the walls stay clean').toBeLessThan(flat.left.count + flat.right.count);
+  }
   expect(errors).toEqual([]);
 });
 

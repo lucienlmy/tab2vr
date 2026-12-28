@@ -53,6 +53,8 @@
 //   ?sun=angle | project                composer: draws a glare around its sun, and works out where that is on the screen by the angle of its lens, or asks three.js
 //   ?blur=on                            composer: smears its picture by how far each point has moved since the last frame
 //   ?spot=on                            composer: its last step draws a spot in the middle of the picture
+//   ?corners                            composer: the player stands before the corner of a room, and a step looks around each point for what stands before it,
+//                                       by the depth alone, as shadows in corners do. Magenta: a lot does, which is so along the corner and nowhere else
 //   ?shine=live                         raf: a metal ball shows what is around it now, and is drawn before all else
 //   ?mask=on                            composer: paints what is inside of a ball in front of the player magenta, by way of the stencil
 //   ?inset=map | mirror                 raf, composer: its world once more in a corner of its picture, before magenta: with a camera above, or one that looks back
@@ -456,6 +458,42 @@ if (mode === 'composer' || mode === 'normals' || mode === 'game' || shooter) {
       r.setRenderTarget(null);
       uniforms['map']!.value = read.texture;
       uniforms['depth']!.value = read.depthTexture;
+      r.setRenderTarget(write);
+      r.render(quad, flat);
+    };
+    composer.addPass(pass);
+  }
+  if (params.has('corners')) {
+    for (const side of [-1, 1]) { const wall = box(0x808080, side, 1.6, 3.1); wall.scale.set(8, 40, 0.02); wall.rotation.y = -side * Math.PI / 4; }
+    addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight); composer!.setSize(innerWidth, innerHeight); });
+    const size = renderer.getDrawingBufferSize(new THREE.Vector2()), pass = new Pass(), flat = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+    for (const t of [composer.renderTarget1, composer.renderTarget2]) t.depthTexture = new THREE.DepthTexture(size.x, size.y, THREE.UnsignedIntType);
+    const uniforms = { map: { value: null as THREE.Texture | null }, zMap: { value: null as THREE.Texture | null }, span: { value: new THREE.Vector2() }, clipZ: { value: new THREE.Vector2() }, px: { value: new THREE.Vector2(1 / size.x, 1 / size.y) } };
+    const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
+      uniforms, depthTest: false, vertexShader: 'varying vec2 st; void main() { st = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+      fragmentShader: `uniform sampler2D map, zMap; uniform vec2 span, clipZ, px; varying vec2 st;
+        vec3 place(vec2 q) { return vec3((q-.5)*span, -1.) * (clipZ.x / (clipZ.y - texture2D(zMap, q).r)); }
+        void main() {
+          vec3 p = place(st), n = normalize(cross(place(st + vec2(px.x, 0.)) - p, place(st + vec2(0., px.y)) - p));
+          float found = 0.;
+          for (int i = 0; i < 16; i++) {
+            float a = float(i) * 2.4;
+            vec3 aim = p + vec3(cos(a), sin(a), 0.) * (-p.z * .02 * float(i + 1));
+            vec2 uv = .5-aim.xy/(aim.z*span), cell = (floor(uv/px)+.5)*px;
+            vec3 delta = vec3((cell-.5)*span, -1.) * (clipZ.x / (clipZ.y - texture2D(zMap, uv).r)) - p;
+            if (dot(n, normalize(delta)) > .15) found++;
+          }
+          gl_FragColor = found > 5. ? vec4(1., 0., 1., 1.) : texture2D(map, st);
+        }`,
+    }));
+    quad.frustumCulled = false;
+    pass.setSize = (w, h) => { uniforms.px.value.set(1 / w, 1 / h); };
+    pass.render = (r, write, read) => {
+      const e = camera.projectionMatrix.elements, { near, far } = camera;
+      uniforms.span.value.set(2 / e[0]!, 2 / e[5]!);
+      uniforms.clipZ.value.set(near * far / (far - near), far / (far - near));
+      uniforms.map.value = read.texture;
+      uniforms.zMap.value = read.depthTexture;
       r.setRenderTarget(write);
       r.render(quad, flat);
     };
