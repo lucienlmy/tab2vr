@@ -725,6 +725,24 @@ test('from a world behind a window to the next level, made in the middle of VR a
   expect(errors).toEqual([]);
 });
 
+test('a menu laid out under its words stops, and the next level loads: the picture stays the full one until the page draws again', async ({ page }) => {
+  const errors = await open(page, 'mode=cards&ui=menu');
+  await expect.poll(async () => (await eyes(page, 'red')).left.count, { message: 'the page before VR', timeout: 20_000 }).toBeGreaterThan(100);
+  await enterVr(page);
+  await page.waitForTimeout(1000);
+  await page.evaluate(() => {
+    const v = (window.__tab2vr as unknown as { active: { renderer: { render(): void }; window: { at: number }; drawnAt: number } }).active, { render } = v.renderer;
+    v.renderer.render = () => {};
+    v.drawnAt = v.window.at + 60; // a last frame that took its time
+    setTimeout(() => { v.renderer.render = render; }, 1500);
+  });
+  await page.waitForTimeout(2500);
+  const { log } = await report(page);
+  expect(log.filter((l) => /picture: /.test(l) && !/picture: full/.test(l))).toEqual([]);
+  expect(Math.min(...await eyes(page, 'red').then((e) => [e.left.count, e.right.count])), 'the menu is back').toBeGreaterThan(100);
+  expect(errors).toEqual([]);
+});
+
 for (const [menu, query] of [['laid out under its words', 'mode=cards&ui=menu'], ['drawn straight to the screen', 'mode=raf']] as const) for (const how of ['steps', 'pipeline'] as const) {
   test(`VR begins in a menu ${menu}, and the player goes on to a level that the page finishes itself (${how}): it is seen finished`, async ({ page }, info) => {
     const errors = await open(page, query);

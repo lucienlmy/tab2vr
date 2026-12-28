@@ -1856,6 +1856,8 @@ export class Tab2VR {
     if (now === was && !(this.simpleSoFar && v.buffered) && (now ? frameSteps!.window!.scene === v.window!.scene && frameSteps!.window!.camera === v.window!.camera : !frameSteps || frameSteps.camera === v.camera)) return;
     // The page has only stopped for a while: a menu, a level that loads.
     if (!now && this.win.performance.now() - v.drawnAt > WINDOW_AGE) return;
+    // The last frame of the window counts for both, the window a moment earlier: for that moment it looked as if the page went on without it.
+    if (!now && v.window && v.drawnAt - v.window.at < WINDOW_AGE / 2) return;
     const next = choosePicture({ gpu: true, buffered: v.buffered, inside: v.inside, window: now, page: !v.window?.camera }, this.settings.fullPicture, this.autoTrouble);
     if (now && !next.profile) return;
     this.frameSteps = null;
