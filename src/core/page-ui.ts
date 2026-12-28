@@ -400,7 +400,9 @@ export function* readingPageUi(win: Window & typeof globalThis, cover?: string, 
     const full = bars && !own && el.matches(bars) ? el.firstElementChild : null;
     const plate = !!plates && !own && el.matches(plates);
     const selected = own ? el.hasAttribute(LIT) : el.matches(SELECTED) || el === doc.activeElement;
-    if (coloured && !own && !button && !selected && !input && el instanceof win.HTMLElement) { readPlate(el); if (!el.firstChild) readHung(el); readTold(el); return; }
+    // Many pages make the shade under a window a button, so that a click beside the window closes it.
+    const shade = button && !input && !el.textContent?.trim() && el instanceof win.HTMLElement && el.offsetWidth * el.offsetHeight > width * height * 0.8;
+    if (coloured && !own && (!button || shade) && !selected && !input && el instanceof win.HTMLElement) { readPlate(el); if (!el.firstChild) readHung(el); readTold(el); return; }
     if (!button && !selected && !plate && !full && !input && tag !== 'select' && tag !== 'textarea') return;
     const r = el.getBoundingClientRect();
     const { opacity, clip, linear } = inherited(el);
