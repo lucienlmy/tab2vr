@@ -201,7 +201,7 @@ interface View {
   warm: boolean;
   /** when the page last drew its main scene */
   drawnAt: number;
-  /** When the page itself last drew anything with this renderer, ms. */
+  /** when the page itself last drew anything with this renderer, ms: a last picture that we show again does not count */
   usedAt: number;
   /** when that scene became the main one */
   foundAt: number;
@@ -727,7 +727,7 @@ export class Tab2VR {
       v.scenes += scenes;
       try { if (self.quiet && self.active === v) self.quiet.draw(() => self.onRender(v, args)); else self.onRender(v, args); } finally { v.depth--; v.scenes -= scenes; }
       if (self.active && self.active !== v && !v.depth) self.ui.drewBeside(renderer.domElement);
-      if (!v.depth) { v.usedAt = win.performance.now(); if (self.session && self.active !== v) self.seeNext(v); }
+      if (!v.depth && !self.eyeFrames?.last?.isPlaying) { v.usedAt = win.performance.now(); if (self.session && self.active !== v) self.seeNext(v); }
     };
     const setAnimationLoop: WebGLRenderer['setAnimationLoop'] = (cb) => {
       if (cb || (v.pageLoop && this.active !== v)) this.dropStill(v);
@@ -1179,10 +1179,10 @@ export class Tab2VR {
     if (v.warmedUp === scene) v.warm = true;
   }
 
-  private pickView(lostToo = false): View | null {
+  private pickView(lostToo = false, not: View | null = null): View | null {
     let best: View | null = null;
     for (const v of this.views) {
-      if ((lostToo || !isLost(v)) && v.selector.main && v.camera && (!best || goesBefore(v, best))) best = v;
+      if (v !== not && (lostToo || !isLost(v)) && v.selector.main && v.camera && (!best || goesBefore(v, best))) best = v;
     }
     return best;
   }
@@ -2088,7 +2088,7 @@ export class Tab2VR {
         this.log.error('no waiting room', e);
         return null;
       });
-      const next = await entry.wait(this.nextView(entry, v.drawnAt), limits.renderer, `nothing new in ${limits.renderer / 1000} s`);
+      const next = await entry.wait(this.nextView(entry, v), limits.renderer, `nothing new in ${limits.renderer / 1000} s`);
       await this.connect(next, session, entry);
       if (this.session !== session) return;
       this.play(session);
@@ -2106,13 +2106,15 @@ export class Tab2VR {
 
   /**
    * A renderer that shows its world and has its shaders ready. A page may draw only when something changes, and a race that waits for the gas
-   * changes nothing: its picture is as good as a new one. `since`: when the closed view drew last, what is older belongs to the old world.
+   * changes nothing: its picture is as good as a new one. What is older than the last picture of the `left` view belongs to the old world, and that view
+   * itself is a next one only when the page draws with it again.
    */
-  private nextView(entry: Entry, since = 0): Promise<View> {
+  private nextView(entry: Entry, left: View | null = null): Promise<View> {
+    const since = left?.drawnAt ?? 0, used = left?.usedAt ?? 0;
     return new Promise((resolve, reject) => {
       const look = () => {
         if (this.changing !== entry) return;
-        const v = this.pickView();
+        const v = this.pickView(false, left && left.usedAt <= used ? left : null);
         const now = this.win.performance.now();
         if (v && this.lent && !!v.gpu !== !!this.lent.session.enabledFeatures?.includes('webgpu')) return reject(new Error('one of the two pages draws with WebGPU, the other does not'));
         const shows = !!v && (now - v.drawnAt < RECENT || v.drawnAt > since && now - v.drawnAt > QUIET);
