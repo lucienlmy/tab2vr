@@ -1,5 +1,6 @@
 // Page camera + head. The rig stands where the page's camera is; the headset pose is applied on top of it.
 import type { ArrayCamera, Euler, Matrix4, Quaternion, Vector3 } from 'three';
+import type { Along } from './from-below';
 import { RoundWorld } from './round-world';
 import type { Settings } from './settings';
 import { SteadyWalk } from './steady-walk';
@@ -32,6 +33,8 @@ export class Rig {
   stand: ((pos: Vector3, look: Quaternion) => void) | null = null;
   /** A page that looks at its world from above: the player stands where he sees the same before him. `down`: radians, how steeply it looks. */
   above: ((pos: Vector3, down: number, ahead: { x: number; z: number }, meter: number, view: { far: number; layers: number; lens?: number }) => void) | null = null;
+  /** A page that looks up at a thing, with nothing else in its world: the player looks along with its camera. Null: he does not. */
+  below: ((cam: PerspectiveCamera) => Along | null) | null = null;
   /** The page's world has z up. Everything here is worked out with y up, only the body is put into the page's world as that is. */
   zUp = false;
   /** The page's world is a small planet: everything here is worked out as if it was flat, and only the body is put on it as it is. */
@@ -55,6 +58,7 @@ export class Rig {
   private readonly was: Vector3;
   /** where the body would be without the point of recentering */
   private readonly stood: Vector3;
+  private readonly gap: Vector3;
   private readonly walk = new SteadyWalk();
   private readonly body: PerspectiveCamera;
   private readonly pos: Vector3;
@@ -90,7 +94,7 @@ export class Rig {
     const V = cam.position.constructor as new (x?: number, y?: number, z?: number) => Vector3;
     const M = cam.matrix.constructor as new () => Matrix4;
     this.pos = new V(); this.scl = new V(); this.one = new V(1, 1, 1);
-    this.center = new V(); this.gone = new V(); this.stood = new V();
+    this.center = new V(); this.gone = new V(); this.stood = new V(); this.gap = new V();
     this.quat = new (cam.quaternion.constructor as new () => Quaternion)();
     this.centerQuat = this.quat.clone(); this.turned = this.quat.clone(); this.faced = this.quat.clone(); this.looked = this.quat.clone(); this.was = new V(); this.lying = this.quat.clone().set(Math.SQRT1_2, 0, 0, Math.SQRT1_2);
     this.eul = new (cam.rotation.constructor as new () => Euler)();
@@ -103,6 +107,7 @@ export class Rig {
   get centerYaw(): number { return this.eul.setFromQuaternion(this.centerQuat, 'YXZ').y; }
 
   follow(cam: PerspectiveCamera, s: Settings): void {
+    let near = 1;
     cam.updateWorldMatrix(true, false);
     if (this.up) this.zUp = this.up(cam);
     cam.matrixWorld.decompose(this.pos, this.quat, this.scl);
@@ -117,8 +122,10 @@ export class Rig {
     if (this.heading !== null) this.quat.setFromEuler(this.eul.set(0, this.heading, 0, 'YXZ'));
     else if (s.levelHorizon && this.ship !== 'along') {
       const { x, y, z, w } = this.quat, down = Math.asin(Math.max(-1, Math.min(1, 2 * (w * x - y * z)))) * -1;
-      this.keepYaw(this.ship === 'tilts' ? 1 : this.pitch);
-      if (!this.pitch && this.ship === 'level' && !s.chase && !this.zUp) this.above?.(this.pos, down, { x: -Math.sin(this.eul.y), z: -Math.cos(this.eul.y) }, this.meter, { far: cam.far, layers: cam.layers.mask, ...(cam.fov > 0 && { lens: Math.tan((cam.fov * Math.PI) / 360) / (cam.zoom || 1) }) });
+      const below = !this.pitch && this.ship === 'level' && !s.chase && this.round.plain ? this.below?.(cam) ?? null : null;
+      if (below) { this.pos.add(this.gap.set(...below.by).applyQuaternion(this.quat).multiplyScalar(below.share)); near = below.near; }
+      this.keepYaw(this.ship === 'tilts' ? 1 : below?.share ?? this.pitch);
+      if (!below && !this.pitch && this.ship === 'level' && !s.chase && !this.zUp) this.above?.(this.pos, down, { x: -Math.sin(this.eul.y), z: -Math.cos(this.eul.y) }, this.meter, { far: cam.far, layers: cam.layers.mask, ...(cam.fov > 0 && { lens: Math.tan((cam.fov * Math.PI) / 360) / (cam.zoom || 1) }) });
     }
     this.ease(s.levelHorizon ? this.ship : 'along', performance.now());
     const rest = this.rest(), yaw = this.goneYaw + (this.left?.yaw ?? 0) * rest;
@@ -131,7 +138,7 @@ export class Rig {
     this.pos.copy(this.center).multiplyScalar(this.meter);
     this.mat.multiply(this.recenterInv.compose(this.pos, this.centerQuat, this.one).invert());
     this.put();
-    this.eye.near = cam.near * Math.min(1, this.meter / this.own); // in a bigger world the same things come closer to the eyes
+    this.eye.near = cam.near * near * Math.min(1, this.meter / this.own); // in a bigger world the same things come closer to the eyes
     if (this.own !== 1) this.eye.near = Math.min(this.eye.near, CUTS_OFF * this.own);
     this.eye.far = s.drawDistance ? Math.min(cam.far, s.drawDistance) : cam.far;
     this.eye.layers.mask = cam.layers.mask;

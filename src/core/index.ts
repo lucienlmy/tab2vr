@@ -36,6 +36,7 @@ import { ButtonHelp } from './button-help';
 import { ControlChoice, type Vec } from './controls';
 import { AimDepth } from './aim-depth';
 import { FromAbove, liftedBy } from './from-above';
+import { FromBelow, type Pane } from './from-below';
 import { WorldSize } from './world-size';
 import { Orbit } from './orbit';
 import { CullPlanes } from './cull-planes';
@@ -303,6 +304,7 @@ export class Tab2VR {
   private laser: Laser | null = null;
   private rig: Rig | null = null;
   private above: FromAbove | null = null;
+  private below: FromBelow | null = null;
   /** How many units of the page a meter is. */
   private size: WorldSize | null = null;
   /** The one of the last time in VR, and of what scene: who comes back to the same table may look at it from close up now, where nothing tells its size. */
@@ -1341,6 +1343,12 @@ export class Tab2VR {
       above.place(pos, down, ahead, meter, view, this.win.performance.now());
       if (above.found && above.found !== was) this.log.note(`the page looks down at ${Math.round(down * 57.3)}°, ${above.found.far.toFixed(1)} away: the player sees that at ${Math.round(above.found.angle * 57.3)}° from ${above.found.reach.toFixed(1)}`);
     };
+    const below = this.below = new FromBelow(() => v.selector.main, () => !this.lock?.element && !(this.controls && (this.controls.mouse || this.controls.flies || this.controls.rolls || this.controls.wheel)), () => this.windowBefore(v), v.camera!.position.constructor as never);
+    this.rig.below = (camera) => {
+      const was = below.found, place = below.poll(camera, this.worldUp.z ? [0, 0, 1] : [0, 1, 0], this.win.performance.now()), { found } = below;
+      if (found && found !== was) this.log.note(`the page looks up at a thing ${found.far.toPrecision(3)} away, with nothing else around: the player looks along, from ${found.reach.toPrecision(3)}, ${found.meter.toPrecision(3)} units in a meter`);
+      return place;
+    };
     if (this.controls) this.rig.stand = (pos, look) => {
       if (this.mouseAim) pos.set(...this.orbit.place([pos.x, pos.y, pos.z], anglesOf(look), this.rig!.heading!, this.mouseAim.level ?? 0, !!this.controls?.stands, this.win.performance.now()));
     };
@@ -1554,7 +1562,8 @@ export class Tab2VR {
     const flat = this.active?.slant?.wayTo(camera, [x, y, z], dir);
     if (flat) return flat;
     const { round } = this.rig!, way = this.above?.wayTo(round.inner([x, y, z]), round.inward(dir), round.inner([at[12]!, at[13]!, at[14]!]));
-    return way ? round.outward(way) : dir;
+    const up = way ? null : this.below?.wayTo([x, y, z], dir);
+    return way ? round.outward(way) : up ?? dir;
   }
   /** Pages that go where the cursor is: the right controller moves it, and the right stick adds to that, while the game has the controllers. */
   private pollCursor(v: View, dir: Vec, pads: ReturnType<typeof readHands>): void {
@@ -2399,7 +2408,7 @@ export class Tab2VR {
   private disconnect(v: View): void {
     this.sizeWas = this.size && this.size.goal !== 1 ? { size: this.size, scene: v.selector.main } : null;
     const { film, headCamera, eyeFrames, maps, patches, glass, reads, timer, solid, eyePipeline, frameSteps, copies, canvasCopies, restoreXrLoop, restoreOldXr, threeEnd } = this;
-    this.headsetLayer = this.quiet = this.canvasCopies = this.active = this.xrTarget = this.rig = this.above = this.size = this.laser = this.film = this.pageTarget = this.solid = this.threeEnd = null;
+    this.headsetLayer = this.quiet = this.canvasCopies = this.active = this.xrTarget = this.rig = this.above = this.below = this.size = this.laser = this.film = this.pageTarget = this.solid = this.threeEnd = null;
     this.headCamera = this.detail = this.eyeFrames = this.maps = this.patches = this.glass = this.reads = this.timer = this.frameSteps = this.eyePipeline = this.copies = this.eyeSize = this.restoreXrLoop = this.restoreOldXr = this.headsetTarget = null;
     this.filmFailed = false;
     if (threeEnd && this.session) this.attempt('three.js', () => threeEnd.tell()); // the session goes on without this renderer
@@ -2725,8 +2734,19 @@ export class Tab2VR {
     this.rig.scaleEyes(v.renderer.xr.getCamera(), views);
   }
 
+  /** The page's window as it stands before the player, and the canvas in it. */
+  private windowBefore(v: View): Pane | null {
+    const { innerWidth: w, innerHeight: h } = this.win, r = v.renderer.domElement.getBoundingClientRect?.(), { menuWidth, menuDistance } = this.settings;
+    if (!r?.width || !r.height || !w) return null;
+    return { wide: menuWidth, far: menuDistance, tall: r.height / w, x: ((w / 2 - r.left) / r.width) * 2 - 1, y: 1 - ((h / 2 - r.top) / r.height) * 2 };
+  }
+
   /** Units of the page in a meter. */
   private sizeOf(v: View): number {
+    const { below } = this, own = below?.found && below.share ? below.found.meter : 1, usual = own === 1 || below!.share < 1 ? this.usualSizeOf(v) : 1;
+    return own === 1 ? usual : usual * (own / usual) ** below!.share;
+  }
+  private usualSizeOf(v: View): number {
     const { size, controls, above, rig } = this, camera = v.camera;
     if (!size || !camera) return 1;
     const was = size.goal, stays = !!controls && !controls.flies && !controls.rolls && !controls.wheel, legs = stays && controls.person === 'first';
@@ -2894,7 +2914,7 @@ export class Tab2VR {
   private handPoint(world: Rig['world'], x: number, y: number): WorldPoint {
     const { rig, rays: { right } } = this, m = rig?.world.elements, o = right?.origin.map((v) => v * rig!.meter);
     const hand = m && o && this.pick.known ? [0, 1, 2].map((i) => m[i]! * o[0]! + m[4 + i]! * o[1]! + m[8 + i]! * o[2]! + m[12 + i]!) as [number, number, number] : null;
-    return { x, y, hand, far: this.above?.along((rig?.within(world) ?? world).elements), takes: this.pick.takes, pressed: this.keys.holds('Button0') };
+    return { x, y, hand, far: this.above?.along((rig?.within(world) ?? world).elements) ?? this.below?.along(world.elements) ?? null, takes: this.pick.takes, pressed: this.keys.holds('Button0') };
   }
 
   /** What the page sees its world through, now that its frame is over, and what it saw it through while it drew. */

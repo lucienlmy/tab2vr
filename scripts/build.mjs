@@ -60,6 +60,7 @@ await Promise.all([
   build({ ...common, entryPoints: ['fixtures/webgpu.ts'], outfile: 'dist/test/webgpu.js', format: 'esm', target: 'chrome140' }),
   build({ ...common, entryPoints: ['fixtures/webgpu.ts'], outfile: 'dist/test/webgpu-r185.js', format: 'esm', target: 'chrome140', alias: { three: 'three-r185' } }),
   build({ ...common, entryPoints: ['fixtures/old-gpu.ts'], outfile: 'dist/test/webgpu-r180.js', format: 'esm', target: 'chrome140', alias: { three: 'three-r180' } }),
+  build({ ...common, entryPoints: ['fixtures/board.ts'], outfile: 'dist/test/board.js', format: 'esm' }),
   build({ ...common, entryPoints: ['fixtures/direct.ts'], outfile: 'dist/test/direct.js', format: 'esm', target: 'chrome140' }),
   build({ ...common, entryPoints: ['tests/e2e/depth-probe.ts'], outfile: 'dist/test/depth-probe.js', format: 'iife' }),
   build({ ...common, entryPoints: ['tests/e2e/emulator-webgpu.ts'], outfile: 'dist/test/emulator-webgpu.js', format: 'iife' }),
