@@ -29,7 +29,7 @@ const FLAT = 100, BEHIND = 1.25;
 const SELDOM = 250; // ms
 const BUDGET = 1; // ms of a frame
 
-/** The page's window before the player: how wide it is by its distance (meters), and where the canvas is in it, in halves of the canvas from its middle, y up. */
+/** The page's window before the player: how wide it is by its distance (meters), and what of the canvas is straight ahead of him, in halves of the canvas from its middle, y up. */
 export interface Pane { wide: number; far: number; /** height of the canvas by the width of the window */ tall: number; x: number; y: number }
 /** `by`: from the page's camera, as that camera sees it. `share`: how much of all this holds now, 0..1. */
 export interface Along { by: V3; share: number; near: number }
@@ -158,7 +158,7 @@ export class FromBelow {
   private seen: Pane | null = null;
   private asked = -Infinity;
 
-  /** Where the middle of the page's window is, that far from its camera and as that sees it: the canvas may be in a part of the window only. */
+  /** Where what is straight ahead of the player is, that far from the page's camera and as that sees it: the canvas may be in a part of the window only. */
   private aside(cam: PerspectiveCamera, far: number): [number, number] {
     const p = cam.projectionMatrix.elements, w = this.pane();
     return [(((w?.x ?? 0) + p[8]!) / p[0]!) * far, (((w?.y ?? 0) + p[9]!) / p[5]!) * far];

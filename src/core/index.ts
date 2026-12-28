@@ -114,7 +114,7 @@ import { QuietSession } from './quiet-session';
 import { HeadsetTarget, modernXr, targetFor } from './old-three';
 import { NO_WEBXR, OtherEngines, mayCome, refusal, startAdvice, watchWorkers, type StartState } from './start-advice';
 import { UiMirror, type ScreenHost } from './ui-mirror';
-import type { Ray } from './flat-screen';
+import { DOWN, type Ray } from './flat-screen';
 import { VrScreen, type World, type WorldPoint } from './vr-screen';
 import { WorldLabels } from './world-labels';
 import { markPlace, MarkPlaces, type FarMark, type Sight } from './far-marks';
@@ -2734,11 +2734,11 @@ export class Tab2VR {
     this.rig.scaleEyes(v.renderer.xr.getCamera(), views);
   }
 
-  /** The page's window as it stands before the player, and the canvas in it. */
+  /** The page's window as it stands before the player, and the canvas in it. It hangs a little lower than the eyes: what is straight ahead of them is above its middle. */
   private windowBefore(v: View): Pane | null {
     const { innerWidth: w, innerHeight: h } = this.win, r = v.renderer.domElement.getBoundingClientRect?.(), { menuWidth, menuDistance } = this.settings;
     if (!r?.width || !r.height || !w) return null;
-    return { wide: menuWidth, far: menuDistance, tall: r.height / w, x: ((w / 2 - r.left) / r.width) * 2 - 1, y: 1 - ((h / 2 - r.top) / r.height) * 2 };
+    return { wide: menuWidth, far: menuDistance, tall: r.height / w, x: ((w / 2 - r.left) / r.width) * 2 - 1, y: 1 - ((h / 2 - r.top) / r.height) * 2 + (2 * DOWN * menuDistance * w) / (menuWidth * r.height) };
   }
 
   /** Units of the page in a meter. */
