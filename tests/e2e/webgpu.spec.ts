@@ -1157,6 +1157,35 @@ for (const mode of ['pipeline', 'closed']) test(`a page that draws the world abo
   expect(errors).toEqual([]);
 });
 
+for (const mode of ['pipeline', 'steps']) test(`a headset whose format is not the one three.js gives its own pictures (${mode}): what is one kind of target to three.js is of one format, also when the sharpness changes`, async ({ page }) => {
+  await page.addInitScript(() => { GPU.prototype.getPreferredCanvasFormat = () => 'bgra8unorm'; });
+  const errors = await open(page, `mode=${mode}&pixels`);
+  if (mode === 'steps') await page.evaluate(() => { (window.__tab2vr as { profile: unknown }).profile = { id: 'test', match: [], frameSteps: true }; });
+  await expect.poll(async () => (await eyes(page, 'red')).left.count, 'the page without VR').toBeGreaterThan(100);
+  await page.evaluate(() => {
+    type Drawn = { object: { isQuadMesh?: boolean }; context: { textures: object[] | null } };
+    type Backend = { draw(o: Drawn, ...rest: unknown[]): void; get(of: object): { texture?: GPUTexture } };
+    const { backend } = (window.__tab2vr as unknown as { views: Array<{ renderer: { backend: Backend } }> }).views[0]!.renderer, { draw } = backend, kinds = new Map<object, Set<string>>();
+    backend.draw = function (o, ...rest) {
+      if (o.object.isQuadMesh && o.context.textures) (kinds.get(o.context) ?? kinds.set(o.context, new Set()).get(o.context)!).add(o.context.textures.map((t) => this.get(t).texture?.format).join());
+      draw.call(this, o, ...rest);
+    };
+    (window as unknown as { formats(): string[] }).formats = () => [...kinds.values()].map((k) => [...k].join(' and '));
+  });
+  await enterVr(page);
+  for (const scale of [1, 0.8, 0.5]) {
+    await page.evaluate((k) => {
+      const { detail } = window.__tab2vr as unknown as { detail: { frame(): boolean; told: { scale: number; free: boolean } } };
+      detail.frame = () => false; detail.told = { scale: k, free: false };
+    }, scale);
+    await page.waitForTimeout(700);
+  }
+  const formats = await page.evaluate(() => (window as unknown as { formats(): string[] }).formats());
+  expect(formats).toContain('bgra8unorm');
+  expect(formats.filter((f) => f.includes(' and '))).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
 for (const [mode, aside] of [['pipeline', 'aside'], ['pipeline', 'aside=always'], ['steps', 'aside'], ['steps', 'aside=always']] as const) test(`a page that has its shaders built aside (${mode}, ${aside}), and leaves out what waits for its own: its picture is there at once in VR, not when the last of a long row is done`, async ({ page }, info) => {
   const errors = await open(page, `mode=${mode}&${aside}`);
   if (mode === 'steps') await page.evaluate(() => { (window.__tab2vr as { profile: unknown }).profile = { id: 'test', match: [], frameSteps: true }; });
