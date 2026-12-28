@@ -10,14 +10,14 @@ interface Report { api: string; xrGpuBinding: boolean; webGpuSession: boolean; g
 const report = (page: Page) => page.evaluate(() => window.__tab2vr.report()) as Promise<Report>;
 const enter = (page: Page) => page.getByRole('button', { name: 'Enter VR' });
 
-async function open(page: Page, query: string, binding = true): Promise<string[]> {
+async function open(page: Page, query: string, binding = true, three = 'webgpu'): Promise<string[]> {
   await page.addInitScript({ path: 'dist/test/emulator.js' });
   if (binding) await page.addInitScript({ path: 'dist/test/emulator-webgpu.js' });
   await page.addInitScript({ path: 'dist/tab2vr.user.js' });
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => { if (m.type() === 'error' && !/404/.test(m.text())) errors.push(m.text()); });
-  await page.goto('/?three=webgpu&' + query);
+  await page.goto(`/?three=${three}&${query}`);
   await expect.poll(() => frames(page), { timeout: 30_000 }).toBeGreaterThan(5);
   return errors;
 }
@@ -330,6 +330,15 @@ test("effects that the page draws with copies of its camera's matrices are in th
   await page.evaluate(() => window.__tab2vr.exit());
   await expect.poll(() => page.evaluate(() => window.__tab2vr.presenting)).toBe(false);
   expect((await report(page)).log.filter((l) => /error/i.test(l))).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test("the page's own pipeline for each eye, three.js r185: each has its own picture there, too", async ({ page }) => {
+  const errors = await open(page, 'mode=pipeline', true, 'webgpu-r185');
+  await enterVr(page);
+  await expect.poll(async () => (await eyes(page, 'red')).right.count, { timeout: 30_000 }).toBeGreaterThan(100);
+  // In the first picture three.js has not named its frame yet.
+  await expect.poll(async () => { const red = await eyes(page, 'red'); return red.left.x - red.right.x; }, { message: 'a near object is further right for the left eye', timeout: 20_000 }).toBeGreaterThan(0.01);
   expect(errors).toEqual([]);
 });
 

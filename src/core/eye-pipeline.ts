@@ -20,7 +20,7 @@ import type { GpuRenderer } from './webgpu';
 /** What three.js tells a node before a draw. Nodes that work once a frame look at the frame's number. */
 interface NodeFrame { frameId: number }
 /** Base class of three.js's nodes. three.js asks every node that has work before a draw when to do it, and names the frame. */
-interface NodeClass { getUpdateBeforeType(frame?: NodeFrame): unknown }
+interface NodeClass { updateReference(frame?: NodeFrame): unknown }
 interface SizedRenderer {
   getDrawingBufferSize(size: Vector2): Vector2;
   getSize(size: Vector2): Vector2;
@@ -338,18 +338,17 @@ export class EyePipeline {
     this.resting.forget();
   }
 
-  /** Gets hold of three.js's frame as soon as any node is asked, and lets go of the class at once. */
+  /** Gets hold of three.js's frame as soon as any node is asked, and lets go of the class at once. Up to r185 three.js names its frame in no earlier question than this one. */
   private watchFrame(node: object): void {
-    let proto: object | null = node;
-    while (proto && !Object.hasOwn(proto, 'getUpdateBeforeType')) proto = Object.getPrototypeOf(proto) as object | null;
-    if (!proto) return;
-    const base = proto as NodeClass, original = base.getUpdateBeforeType;
-    const release = () => { base.getUpdateBeforeType = original; };
-    const self = this;
-    base.getUpdateBeforeType = function (this: NodeClass, frame) {
+    let base: NodeClass | null = null;
+    for (let p = node as object | null; p; p = Object.getPrototypeOf(p) as object | null) if (Object.hasOwn(p, 'updateReference')) base = p as NodeClass; // the class of all nodes: some have an answer of their own
+    if (!base) return;
+    const of = base, original = of.updateReference, self = this;
+    const mine = of.updateReference = function (this: NodeClass, frame) {
       if (typeof frame?.frameId === 'number') { self.frame = frame; release(); }
       return original.call(this, frame);
     };
+    const release = () => { if (of.updateReference === mine) of.updateReference = original; };
     this.restore.push(release);
   }
 

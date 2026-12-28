@@ -23,6 +23,7 @@
     "three": "^0.188.0",
     "three-r128": "npm:three@^0.128.0",
     "three-r150": "npm:three@^0.150.1",
+    "three-r185": "npm:three@0.185.1",
     "typescript": "^7.1.2",
     "vitest": "^5.1.2"
   }
