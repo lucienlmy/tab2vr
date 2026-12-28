@@ -17,6 +17,8 @@ const EASE_STEP = 50; // so much of it at most in one frame: after a hitch the v
 /** Meters: what a page of another size may cut off before the eyes. Its own camera has no second eye, and no head that leans. */
 const CUTS_OFF = 0.1;
 
+type Horizon = 'level' | 'tilts' | 'along';
+
 export class Rig {
   /** Camera to render with: three.js replaces it with the stereo pair, relative to its parent (the rig). */
   readonly eye: PerspectiveCamera;
@@ -34,6 +36,8 @@ export class Rig {
   zUp = false;
   /** The page's world is a small planet: everything here is worked out as if it was flat, and only the body is put on it as it is. */
   readonly round = new RoundWorld();
+  /** With a level horizon: what the page's camera follows climbs and dives, and the player looks up and down with that camera. He still does not lean to a side. */
+  tilts = false;
   /** Asked before each `follow`, whoever calls it: is z up in the world of this camera? */
   up: ((cam: PerspectiveCamera) => boolean) | null = null;
   /** How much higher than the player the page's camera is now, because of its bobbing. */
@@ -69,7 +73,7 @@ export class Rig {
   private readonly planet: Matrix4;
   /** The horizon has just begun to go along with the page's camera, or no longer does: how the player still stands to where he will. */
   private easing: { from: Quaternion; at: number; done: number } | null = null;
-  private level: boolean | null = null;
+  private level: Horizon | null = null;
   private readonly faced: Quaternion;
   /** From a world with y up to one with z up. */
   private readonly lying: Quaternion;
@@ -110,10 +114,10 @@ export class Rig {
     if (this.heading !== null) this.quat.setFromEuler(this.eul.set(0, this.heading, 0, 'YXZ'));
     else if (s.levelHorizon) {
       const { x, y, z, w } = this.quat, down = Math.asin(Math.max(-1, Math.min(1, 2 * (w * x - y * z)))) * -1;
-      this.keepYaw(this.pitch);
-      if (!this.pitch && !s.chase && !this.zUp) this.above?.(this.pos, down, { x: -Math.sin(this.eul.y), z: -Math.cos(this.eul.y) }, this.meter, { far: cam.far, layers: cam.layers.mask, ...(cam.fov > 0 && { lens: Math.tan((cam.fov * Math.PI) / 360) / (cam.zoom || 1) }) });
+      this.keepYaw(this.tilts ? 1 : this.pitch);
+      if (!this.pitch && !this.tilts && !s.chase && !this.zUp) this.above?.(this.pos, down, { x: -Math.sin(this.eul.y), z: -Math.cos(this.eul.y) }, this.meter, { far: cam.far, layers: cam.layers.mask, ...(cam.fov > 0 && { lens: Math.tan((cam.fov * Math.PI) / 360) / (cam.zoom || 1) }) });
     }
-    this.ease(s.levelHorizon && this.heading === null, performance.now());
+    this.ease(!s.levelHorizon ? 'along' : this.tilts ? 'tilts' : 'level', performance.now());
     const rest = this.rest(), yaw = this.goneYaw + (this.left?.yaw ?? 0) * rest;
     if (yaw) this.quat.premultiply(this.turned.setFromEuler(this.eul.set(0, yaw, 0, 'YXZ')));
     if (this.left) this.pos.addScaledVector(this.left.by, rest);
@@ -131,7 +135,7 @@ export class Rig {
   }
 
   /** The view must not turn over from one frame to the next. It goes along with the page's camera at once, and only the difference is taken away bit by bit. */
-  private ease(level: boolean, now: number): void {
+  private ease(level: Horizon, now: number): void {
     const { quat, turned } = this;
     if (this.heading !== null) { this.level = this.easing = null; return; }
     if (this.level !== null && level !== this.level) this.easing = { from: quat.clone().invert().multiply(this.faced), at: now, done: 0 };

@@ -77,6 +77,7 @@ import { Panel } from './panel';
 import { CameraSelector, classifyPass, isViewSized, isViewSizedIn, reflectsBelow, SceneSelector, type PassKind } from './passes';
 import { GlobeWatch, LoopWatch, SteepRise } from './aloft';
 import { PlanetWatch } from './round-world';
+import { SwingWatch } from './swing';
 import { GpuGround, groundAlong } from './gpu-ground';
 import { AutoWatch, choosePicture, type Choice } from './auto-mode';
 import { FinishPass, PageFinish, type Finish } from './page-finish';
@@ -1670,6 +1671,18 @@ export class Tab2VR {
   private readonly rise = new SteepRise();
   private readonly globe = new GlobeWatch();
   private readonly planet = new PlanetWatch();
+  private readonly swing = new SwingWatch();
+  /** The page's camera goes round a ship that the page keeps in its place, and looks up at it: the player goes up and down with it. */
+  private watchSwing(v: View, place: Place, now: number): void {
+    const { controls, swing } = this, rig = this.rig!, scene = v.selector.main;
+    if (scene !== this.swingIn) { this.swingIn = scene; swing.forget(); }
+    if (!this.settings.levelHorizon || !controls?.channel || controls.mouse || this.help?.climbs || rig.round.on) swing.forget();
+    else if (!this.ui.menu) swing.poll(place, now, rig.meter);
+    if (rig.tilts === swing.on) return;
+    rig.tilts = swing.on;
+    this.log.note(swing.on ? 'the page looks up at a ship that stays in its place: the player looks up and down with it' : 'the ship is gone: the player looks level again');
+  }
+  private swingIn: object | null = null;
   private ground: GpuGround | null = null;
   /** The world that the planet is in. */
   private planetIn: object | null = null;
@@ -2400,6 +2413,7 @@ export class Tab2VR {
       if (seen && this.rig) this.watchPlanet(v, seen, now());
       const place = seen && (this.rig?.placeWithin(seen) ?? seen);
       if (place && (this.settings.levelHorizon || this.loops.open) && !this.ui.menu) this.goOver(this.loops.poll(place.dir, place.roll, now()));
+      if (place && this.rig) this.watchSwing(v, place, now());
       // Where the hand or the head turns the page's view, a look up is the player's own.
       if (place && this.settings.levelHorizon && !this.ui.menu && this.controls?.channel && !this.controls.mouse && !this.help?.climbs && [this.rise.poll(place.pos, place.dir, now()), !this.rig?.round.on && !this.planet.guesses && this.globe.poll(place.pos, place.dir, place.up, now())].some(Boolean)) this.goAlong();
       if (this.controls && place) {
