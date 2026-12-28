@@ -238,3 +238,24 @@ export const headsetLenses = (page: Page) => page.evaluate(() => {
     return m;
   } });
 });
+
+/** The player has come to his place in the world. That takes some looks at how high the things there lie, and a world that comes later moves away from under his hand. */
+export async function settled(page: Page): Promise<void> {
+  await zeroSettled(page);
+  const place = () => page.evaluate(() => (window.__tab2vr as unknown as { rig: { world: { elements: number[] } } }).rig.world.elements.map((v) => v.toFixed(2)).join());
+  let was = '', since = Date.now();
+  await expect.poll(async () => { const now = await place(); if (now !== was) { was = now; since = Date.now(); } return Date.now() - since; }, { message: 'the player stays where he is', timeout: 20_000 }).toBeGreaterThan(2500);
+}
+
+/** The right hand points straight at a place of the page's world. */
+export async function pointAt(page: Page, place: readonly [number, number, number]): Promise<void> {
+  await page.evaluate((to) => {
+    type V = { x: number; y: number; z: number; clone(): V; set(...a: number[]): V; applyMatrix4(m: object): V; multiplyScalar(k: number): V };
+    const { rig, active } = window.__tab2vr as unknown as { rig: { world: { clone(): { invert(): object } }; meter: number }; active: { camera: { position: V } } };
+    const { position: head, controllers } = window.__xrDevice, hand = controllers.right!, at = active.camera.position.clone().set(...to).applyMatrix4(rig.world.clone().invert()).multiplyScalar(1 / rig.meter);
+    hand.position.set(head.x + 0.2, head.y - 0.3, head.z);
+    const d = [at.x - hand.position.x, at.y + 0.3, at.z - hand.position.z] as const, yaw = Math.atan2(-d[0], -d[2]), pitch = Math.atan2(d[1], Math.hypot(d[0], d[2]));
+    const [sy, cy, sp, cp] = [Math.sin(yaw / 2), Math.cos(yaw / 2), Math.sin(pitch / 2), Math.cos(pitch / 2)];
+    hand.quaternion.set(cy * sp, sy * cp, -sy * sp, cy * cp);
+  }, place);
+}
