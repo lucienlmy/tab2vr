@@ -109,3 +109,35 @@ test('a pipeline that bends its picture like the lens of a camera: with the lens
   const after = await eyes(page, 'red');
   for (const side of ['left', 'right'] as const) expect(Math.abs(after[side].x - straight[side].x), side).toBeLessThan(0.006);
 });
+
+test('an old three.js with a pipeline: a page that stops its loop leaves its last picture in both eyes, also when the player comes back to VR meanwhile', async ({ page }) => {
+  await page.addInitScript(() => { localStorage.setItem('tab2vr.settings', JSON.stringify({ fullPicture: true })); });
+  const errors = await open(page, 'mode=pipeline&rebuilds'), rebuild = (on: boolean) => page.evaluate((on) => (window.__fixture as unknown as { rebuild(on: boolean): void }).rebuild(on), on);
+  const still = async (what: string) => {
+    const at = await xrFrames(page);
+    await expect.poll(() => xrFrames(page), { message: 'the headset gets its frames', timeout: 30_000 }).toBeGreaterThan(at + 12);
+    const held = await eyes(page, 'red');
+    for (const eye of ['left', 'right'] as const) {
+      expect(Math.abs(held[eye].count - before[eye].count), `${what}, ${eye}`).toBeLessThan(before[eye].count * 0.2);
+      expect(Math.abs(held[eye].x - before[eye].x), `${what}, ${eye}`).toBeLessThan(0.02);
+    }
+  };
+  await enterVr(page);
+  await page.waitForTimeout(800);
+  const before = await eyes(page, 'red');
+  expect(before.left.count).toBeGreaterThan(100);
+  await rebuild(true);
+  await still('the loop stands');
+  await page.evaluate(() => { window.__xrDevice.quaternion.set(0, Math.sin(0.1), 0, Math.cos(0.1)); });
+  await expect.poll(async () => (await eyes(page, 'red')).left.x, 'it stays where it is while the head turns').toBeGreaterThan(before.left.x + 0.05);
+  await page.evaluate(() => { window.__xrDevice.quaternion.set(0, 0, 0, 1); });
+  await page.getByRole('button', { name: 'Exit VR' }).click();
+  await expect(page.getByRole('button', { name: 'Enter VR' })).toBeVisible();
+  await enterVr(page);
+  await still('a second time in VR');
+  await rebuild(false);
+  const drawn = await frames(page);
+  await expect.poll(() => frames(page), { message: 'the page goes on', timeout: 30_000 }).toBeGreaterThan(drawn + 5);
+  expect((await eyes(page, 'red')).left.count, 'the page draws').toBeGreaterThan(before.left.count * 0.8);
+  expect(errors).toEqual([]);
+});

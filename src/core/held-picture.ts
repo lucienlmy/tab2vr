@@ -6,6 +6,7 @@
 // stands in the world where the page's camera looked, the same for both eyes.
 import type { Backend } from './gpu-canvas';
 import type { Eye } from './eye-pipeline';
+import { eyeBehind } from './old-gpu';
 import { baseCtor, type PerspectiveCamera, type WebGLRenderTarget } from './three';
 
 const CODE = `
@@ -84,18 +85,23 @@ export class HeldPicture {
     this.eyes = then;
   }
 
-  /** Is it there? Then it fills each eye's layer of `screen`. */
-  draw(screen: WebGLRenderTarget, eyes: readonly Eye[]): boolean {
+  /** Is it there? Then it fills the picture of each eye in `screen`. `clear`: three.js clears them, and makes a texture that it hasn't made yet. */
+  draw(screen: WebGLRenderTarget, eyes: readonly Eye[], clear: () => void): boolean {
     const { backend, picture, flat } = this, { device } = backend;
-    const from = picture ? backend.get(picture.texture).texture : flat?.texture, to = backend.get(screen.texture).texture;
-    if (!from || !to) return false;
+    const from = picture ? backend.get(picture.texture).texture : flat?.texture;
+    if (!from) return false;
+    const own = this.eyes.map((_, i) => eyeBehind(screen, i)), find = () => own.map((t) => backend.get((t ?? screen).texture).texture);
+    let all = find();
+    if (all.includes(undefined)) { clear(); all = find(); }
+    const [to] = all;
+    if (!to || all.includes(undefined)) return false;
     const { pipeline, groups, turns } = this.prepare(device, from, to.format), encoder = device.createCommandEncoder();
     this.eyes.forEach((then, i) => {
       const now = eyes[i];
       if (!now) return;
       const m = turnTo(then, now);
       device.queue.writeBuffer(turns[i]!, 0, new Float32Array([m[0]!, m[1]!, m[2]!, 0, m[3]!, m[4]!, m[5]!, 0, m[6]!, m[7]!, m[8]!, 0]));
-      const view = to.createView({ dimension: '2d', baseArrayLayer: i, arrayLayerCount: 1, baseMipLevel: 0, mipLevelCount: 1 });
+      const view = all[i]!.createView({ dimension: '2d', baseArrayLayer: own[i] ? 0 : i, arrayLayerCount: 1, baseMipLevel: 0, mipLevelCount: 1 });
       const pass = encoder.beginRenderPass({ colorAttachments: [{ view, loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 1] }] });
       pass.setPipeline(pipeline);
       pass.setBindGroup(0, groups[i]!);

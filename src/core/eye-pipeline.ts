@@ -349,19 +349,19 @@ export class EyePipeline {
    */
   repeat(camera: PerspectiveCamera, eyes: readonly Eye[], target: WebGLRenderTarget): boolean {
     this.early.take();
-    if (!this.last && this.held.draw(target, eyes)) return true;
-    if (!this.last) { this.toEyes(eyes, target, () => this.clear(null)); return true; }
+    const dark = () => { this.toEyes(eyes, target, () => this.clear(null)); };
+    if (!this.last) { if (!this.held.draw(target, eyes, dark)) dark(); return true; }
     const { quad, camera: quadCamera } = this.last, world = this.world();
     if (this.heldBy) {
       const { output, version } = this.madeOf(quad);
       // Nothing has changed: a pause. Drawn anew, its world has its depth also for a head that moves.
       if (output === this.heldBy.output && version === this.heldBy.version && world && this.resting.same(world)) this.drawQuad(quad, quadCamera, camera, eyes, target);
-      else if (!this.held.draw(target, eyes)) this.toEyes(eyes, target, () => this.clear(null));
+      else if (!this.held.draw(target, eyes, dark)) dark();
       return true;
     }
     // All there is by then has been drawn: by the page, or by the repeats before this one.
     if (++this.skipped === MAX_REPEATS && world) this.resting.note(world);
-    if (this.skipped > MAX_REPEATS && !(world && this.resting.same(world))) this.toEyes(eyes, target, () => this.clear(null));
+    if (this.skipped > MAX_REPEATS && !(world && this.resting.same(world))) dark();
     else this.drawQuad(quad, quadCamera, camera, eyes, target);
     return true;
   }

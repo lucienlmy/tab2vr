@@ -3,6 +3,7 @@
 //   ?ceiling               the ceiling is a mirror: before the player's picture the page draws the world as seen from above it, as large
 //   ?own                   two boxes with one shader have work of their own before they are drawn, and the floor is drawn between them
 //   ?bulge=0.9             with pipeline: its last step bends the picture like the lens of a camera; `__fixture.bulge(n)` sets it otherwise
+//   ?rebuilds              with pipeline: drawn by setAnimationLoop, `__fixture.rebuild(true)` stops it and leaves a half-built pipeline and world
 //   ?ui=menu | hud         HTML interface over the canvas
 // Red is straight ahead and near, yellow is behind the player, a green one throws a shadow on the floor.
 // `__fixture.shadows`: how often the lamp has drawn its shadows.
@@ -46,7 +47,7 @@ const state = mountPage(params) as ReturnType<typeof mountPage> & { shadows: num
 state.shadows = 0;
 spinner.onBeforeShadow = () => { state.shadows++; };
 
-type Pipeline = { outputNode: unknown; render(): void };
+type Pipeline = { outputNode: unknown; needsUpdate: boolean; render(): void };
 const { PostProcessing } = THREE as unknown as { PostProcessing: new (r: THREE.WebGPURenderer) => Pipeline };
 let pipeline: Pipeline | null = null;
 if (params.get('mode') === 'pipeline') {
@@ -63,8 +64,9 @@ if (params.get('mode') === 'pipeline') {
 const above = params.has('ceiling') ? camera.clone() : null, mirrored = new THREE.RenderTarget(innerWidth, innerHeight);
 if (above) camera.rotation.x = 0.05;
 await renderer.init();
+const rebuilds = params.has('rebuilds') && !!pipeline;
 const loop = () => {
-  requestAnimationFrame(loop);
+  if (!rebuilds) requestAnimationFrame(loop);
   readPad(state);
   spinner.rotation.y += 0.02;
   if (above) {
@@ -77,4 +79,13 @@ const loop = () => {
   if (pipeline) pipeline.render(); else renderer.render(scene, camera);
   state.frames++;
 };
-loop();
+if (rebuilds) {
+  const { outputNode } = pipeline!, half = new THREE.Mesh(new THREE.BoxGeometry(50, 50, 50), new THREE.MeshBasicMaterial({ color: 0xff00ff, side: THREE.BackSide }));
+  Object.assign(state, { rebuild: (on: boolean) => {
+    if (on) void renderer.setAnimationLoop(null);
+    pipeline!.outputNode = on ? vec4(0.8, 0, 0.8, 1) : outputNode;
+    pipeline!.needsUpdate = true;
+    if (on) scene.add(half); else { scene.remove(half); void renderer.setAnimationLoop(loop); }
+  } });
+  void renderer.setAnimationLoop(loop);
+} else loop();
