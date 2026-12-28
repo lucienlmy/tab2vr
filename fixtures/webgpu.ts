@@ -46,6 +46,7 @@
 //   ?icon                               before the world, the page draws a cyan square on a green ground in a corner of its canvas, made small for it, and copies it into
 //                                       a flat canvas (icon), then once more with another size; and the canvas as a whole, once drawn, into one as large as the window (whole)
 //   ?studio                             a window of the page's own covers its canvas, as large as the page and not to be seen through, and the world is shown on a flat canvas in it
+//   ?slant                              raf, pipeline: a camera without perspective shows its world, at a slant from the side
 //   ?webgl                              WebGPURenderer without WebGPU
 import * as THREE from 'three/webgpu';
 import { Fn, cameraPosition, float, getViewPosition, ivec2, length, mix, modelWorldMatrix, mrt, normalize, output, velocity, pass, positionView, reflector, rtt, screenCoordinate, screenSize, screenUV, texture, uniform, uv, vec2, vec4 } from 'three/tsl';
@@ -77,6 +78,9 @@ const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x4060a0);
 const camera = new THREE.PerspectiveCamera(params.has('blurred') ? 25 : 70, innerWidth / innerHeight, 0.1, 100);
 camera.position.set(0, 1.6, 3);
+const slant = params.has('slant') ? new THREE.OrthographicCamera(-innerWidth / innerHeight, innerWidth / innerHeight, 1, -1, 0.1, 100) : null;
+slant?.position.set(8, 11.6, 11.8);
+slant?.lookAt(0, 1.6, 1.8);
 
 const box = (color: number, x: number, y: number, z: number) => {
   const m = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.5, 0.5), new THREE.MeshBasicMaterial({ color }));
@@ -224,7 +228,7 @@ if (params.has('table')) {
 
 let pipeline: THREE.RenderPipeline | null = null, early: (() => void) | null = null;
 if (mode === 'pipeline' || mode === 'closed') {
-  const world = pass(scene, camera).getTextureNode();
+  const world = pass(scene, slant ?? camera).getTextureNode();
   // Without the glow: in a smaller picture it is wider, and tints the red.
   const picture = params.has('pixels') ? rtt(world).load(ivec2(screenCoordinate.xy)) : params.has('blurred') ? gaussianBlur(world, vec2(1.7), 4, { resolutionScale: 0.25 }) : world.add(bloom(world, 0.3));
   if (params.has('early')) {
@@ -509,7 +513,7 @@ function frame(time?: number): void {
   if (state.warming) { renderer.setRenderTarget(params.get('warm') === 'target' ? warm : null); renderer.render(scene, camera); renderer.setRenderTarget(null); }
   else if (pipeline) { early?.(); pipeline.render(); }
   else if (steps) steps();
-  else renderer.render(scene, camera);
+  else renderer.render(scene, slant ?? camera);
   if (studio) { const to = studio.getContext('2d')!; to.clearRect(0, 0, studio.width, studio.height); to.drawImage(renderer.domElement, 0, 0, studio.width, studio.height); }
 }
 

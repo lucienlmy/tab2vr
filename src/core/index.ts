@@ -178,8 +178,7 @@ interface View {
   plain: WeakSet<Scene>;
   cameras: CameraSelector<PerspectiveCamera>;
   /** cameras that draw what the water shows */
-  /** null: with WebGPU */
-  slant: SlantWorlds | null;
+  slant: SlantWorlds;
   reflections: WeakSet<object>;
   camera: PerspectiveCamera | null;
   /** canvas width outside VR (three.js resizes the canvas during a session) */
@@ -650,7 +649,7 @@ export class Tab2VR {
     this.direct = null;
     const v: View = {
       renderer, gpu, render: gpu ? eyeByEye(turnedMirrors(renderer.render)) : renderer.render, setAnimationLoop: renderer.setAnimationLoop,
-      pageLoop: (how === 'late' && gpu?.getAnimationLoop?.()) || null, still: null, finished: null, xrLoop: null, selector: new SceneSelector(), plain: new WeakSet(), cameras: new CameraSelector(), slant: gpu ? null : new SlantWorlds(renderer), reflections: new WeakSet(), camera: null,
+      pageLoop: (how === 'late' && gpu?.getAnimationLoop?.()) || null, still: null, finished: null, xrLoop: null, selector: new SceneSelector(), plain: new WeakSet(), cameras: new CameraSelector(), slant: new SlantWorlds(renderer), reflections: new WeakSet(), camera: null,
       canvasWidth: renderer.domElement.width, shape: 1, warmedUp: null, buffered: false, inside: false, copied: false, chain: gpu || !this.picksPicture ? null : new ViewChain(), finish: gpu ? null : new PageFinish(this.win, renderer.domElement), warm: false, sample: null, flat: false, window: null, drawnAt: -Infinity, foundAt: 0, depth: 0, scenes: 0, toScreen: false, open: null, device: null, lost: false, dropped: false, adapting: false, graphics: new Graphics(renderer),
     };
     this.views.push(v);
@@ -755,7 +754,7 @@ export class Tab2VR {
   /** A world that the page shows without perspective, drawn with a camera that has it. Not beside a world with a camera of its own. */
   private withDepth(v: View, args: Parameters<RenderFn>): Parameters<RenderFn> {
     const { slant } = v, camera = args[1] as PerspectiveCamera | OrthographicCamera | undefined;
-    if (!slant || !(camera as OrthographicCamera | undefined)?.isOrthographicCamera) return args;
+    if (!(camera as OrthographicCamera | undefined)?.isOrthographicCamera) return args;
     if (v.camera && !slant.has(v.camera) && this.win.performance.now() - v.drawnAt < WORLD_GONE) return args;
     const own = slant.of(args[0] as Scene, camera as OrthographicCamera, this.active === v ? [v.shape, ...(this.eyeFrames?.shapes ?? [])] : [v.renderer.domElement.width / v.renderer.domElement.height]);
     return own ? [args[0], own, ...args.slice(2)] as unknown as Parameters<RenderFn> : args;
