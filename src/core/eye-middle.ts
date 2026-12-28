@@ -157,9 +157,20 @@ export function aboutMiddle(source: string): string {
   let rays = false;
   // Times the reach of the lens it is a direction, and by that very number the page makes a place of a direction again: there the middle is added.
   const reach = [...given].filter((u) => fns.some((f) => names.get(f)!.size && new RegExp(String.raw`(?<![\w.])(?:${[...names.get(f)!].join('|')})\s*\*\s*${TWO}\s*-\s*${ONE}\s*\)\s*\*\s*${u}\b(?!\s*[.*/])`).test(code.slice(f.body, f.to))));
-  const again = new RegExp(String.raw`/\s*(?:${reach.join('|')})\s*\*\s*0?\.50*\s*\+\s*${HALF}`, 'g'), without = (t: string): string => (reach.length ? t.replace(again, ' ') : t);
+  const again = new RegExp(String.raw`/\s*(?:${reach.join('|')})\s*\*\s*0?\.50*\s*\+\s*${HALF}`, 'g'), without = (t: string): string => { const u = reach.length ? t.replace(again, ' ') : t; return turns ? u.replace(back, ' ') : u; };
+  // The same with the whole reach: `(uv - .5) * reach` is a direction and `.5 - p.xy / (p.z * reach)` a place again, as where shadows in corners look for what is
+  // near. Were only one of the two about the middle, everything would be found beside its place, and one eye would have a black spot on a wall close by.
+  const all = [...new Set([...names.values()].flatMap((n) => [...n]))].join('|');
+  const spans = [...given].filter((u) => new RegExp(String.raw`(?<![\w.])(?:${all})\s*-\s*${HALF}\s*\)\s*\*\s*${u}\b(?!\s*[.*/])`).test(code)), U = `(?:${spans.join('|')})`;
+  const over = String.raw`(?<![\w.])[\w.]+(?:\s*/\s*-?[\w.]+)?\s*/\s*(?:\(\s*-?(?:[\w.]+\s*\*\s*${U}|${U}\s*\*\s*-?[\w.]+)\s*\)|${U}(?![\w.]))`;
+  const back = new RegExp(String.raw`(?<![\w.*/-]\s*)(${HALF})\s*[-+]\s*${over}|${over}\s*\+\s*${HALF}`, 'g'), turns = spans.length > 0 && back.test(code);
+  if (spans.length && new RegExp(String.raw`${HALF}\s*[-+][^;]*/[^;]*\b${U}\b|/[^;]*\b${U}\b[^;]*\+\s*${HALF}`).test(code.replace(back, ' '))) return source; // in another way, which is not known here
   for (const f of fns) {
     const mine = [...names.get(f)!], body = code.slice(f.body, f.to);
+    if (turns) {
+      for (const m of body.matchAll(back)) found.push({ at: f.body + m.index + (m[1] ?? m[0]).length, put: `+${MIDDLE}` });
+      for (const m of body.matchAll(new RegExp(String.raw`(?<![\w.])(\w+)(?:\.xy)?(?=\s*-\s*${HALF}\s*\)\s*\*\s*${U}\b)`, 'g'))) if (!mine.includes(m[1]!)) found.push({ at: f.body + m.index + m[0].length, put: `-${MIDDLE}` });
+    }
     if (!mine.length) continue;
     const N = String.raw`(?<![\w.])(?:${mine.join('|')})(?:\.(xy|x|y))?(?![\w.])`, free = String.raw`(?<![*/-]\s*)`, here: typeof found = [];
     const add = (re: string, make: (m: RegExpExecArray, one: string) => [number, string]) => {

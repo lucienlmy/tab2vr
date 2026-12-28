@@ -85,6 +85,17 @@ describe('steps that count from the middle of the picture', () => {
     const other = s.replace('/ uTan', '/ uOut'); // by another number: nobody knows what it is
     expect(aboutMiddle(other)).toBe(other);
   });
+  it('shadows in corners: directions out of the whole reach of the lens, and places made of them again, are all about the middle or none of them is (RUPTURE)', () => {
+    const more = 'uniform vec2 span, px;', near = (back: string) => step(`vec3 p = vec3((vUv-.5)*span, -1.) * texture2D(map, vUv).x, aim = p + turn(vUv); vec2 uv = ${back}; vec2 cell = (floor(uv/px)+.5)*px;
+      vec3 d = vec3((cell-.5)*span, -1.) * texture2D(map, uv).x - p; gl_FragColor = vec4(d, 1.);`, more);
+    for (const [back, put] of [['.5-aim.xy/(aim.z*span)', `.5+${MIDDLE}-aim.xy/(aim.z*span)`], ['aim.xy / -aim.z / span + 0.5', `aim.xy / -aim.z / span + 0.5+${MIDDLE}`], ['vec2(.5)-aim.xy/(span*aim.z)', `vec2(.5)+${MIDDLE}-aim.xy/(span*aim.z)`]]) {
+      expect(aboutMiddle(near(back!))).toBe(near(put!).replace('vUv-.5', `vUv-${MIDDLE}-.5`).replace('cell-.5', `cell-${MIDDLE}-.5`).replace(/(varying vec2 vUv;)/, `$1 uniform highp vec2 ${MIDDLE};`));
+    }
+    const other = near('.5-aim.xy/(aim.z*zoom*span)'); // it goes back in a way that is not known: better all as on a flat screen than half of it
+    expect(aboutMiddle(other)).toBe(other);
+    const corners = step('gl_FragColor = texture2D(map, vUv) * length((vUv-.5)*span);', more); // never a place again
+    expect(aboutMiddle(corners)).toContain(`(vUv-${MIDDLE}-.5)*span`);
+  });
   it('the slit of that helmet is a thing of its own, with its corners given as directions', () => {
     const s = '#define A 1\nuniform vec2 uTan;\nvoid main() { vec2 p = position.xy + turn; gl_Position = vec4(p / uTan, -1., 1.); }';
     expect(aboutAhead(s)).toBe(`#define A 1\n uniform highp vec2 ${MIDDLE};uniform vec2 uTan;\nvoid main() { vec2 p = position.xy + turn; gl_Position = vec4(p / uTan + 2.0*${MIDDLE}, -1., 1.); }`);
