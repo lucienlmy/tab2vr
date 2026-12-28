@@ -36,6 +36,12 @@ export function aboutDots(source: string): DotSize | null {
 const withDot = (source: string): string => source.replace(/\bvoid\s+main\s*\(\s*(?:void)?\s*\)/g, `void ${DOT}Main()`)
   + `\nuniform highp float ${DOT};\nvoid main() {\n  ${DOT}Main();\n  if (${DOT} > 0.0) gl_PointSize *= ${DOT};\n}\n`;
 
+/**
+ * Is a picture of this shape one of what the eye sees, whole or smaller? The page also draws maps, mirrors and pictures full of numbers.
+ * They keep their own size and lens in the headset, and so do the points in them.
+ */
+export const isEyes = (width: number, height: number, eye: { width: number; height: number }): boolean => Math.abs((width * eye.height) / (height * eye.width) - 1) < 0.03;
+
 /** A picture: its height in pixels, how many of them the page counts as one, and how much the lens makes things larger. */
 export interface Sight { height: number; density: number; lens: number }
 
@@ -74,6 +80,9 @@ export class Dots {
   /** Of the page's lens: it may come closer for a moment, to aim, and the points are not to change with that. */
   private wide = 0;
   private narrow = 0;
+  /** The part of a picture that is drawn into now, and how wide an eye's is. */
+  private into: { width: number; height: number } | null = null;
+  private across = 0;
 
   constructor(private readonly gl: Gl) {
     const { shaderSource, attachShader, useProgram, uniform1f, deleteProgram } = gl;
@@ -96,6 +105,18 @@ export class Dots {
       const its = program && this.programs.size ? this.programs.get(program) : undefined;
       if (its) its.used = true;
     };
+    const { viewport } = gl;
+    gl.viewport = (x, y, width, height) => { viewport.call(gl, x, y, width, height); this.into = { width, height }; };
+    for (const name of ['drawArrays', 'drawElements', 'drawArraysInstanced', 'drawElementsInstanced'] as const) {
+      const draw = gl[name] as (...args: unknown[]) => void;
+      (gl as unknown as Record<string, typeof draw>)[name] = (mode, a, b, c, d) => {
+        const p = mode === 0 && this.eye && this.now ? this.programs.get(this.now) : undefined; // 0: points
+        if (!p?.is || !p.place || !this.into || isEyes(this.into.width, this.into.height, { width: this.across, height: this.eye!.height })) { draw.call(gl, mode, a, b, c, d); return; }
+        this.set.call(gl, p.place, 0);
+        draw.call(gl, mode, a, b, c, d);
+        this.set.call(gl, p.place, p.is);
+      };
+    }
   }
 
   /** The headset comes next: until now the page has drawn for its window. */
@@ -111,9 +132,10 @@ export class Dots {
   }
 
   /** Once a frame: what an eye sees now, and how much the lens of the page makes things larger. */
-  sees(height: number, density: number, lens: number, own: number): void {
+  sees(width: number, height: number, density: number, lens: number, own: number): void {
     const { page } = this;
-    if (!page || !this.programs.size || !(own > 0) || !(lens > 0) || !(height > 0)) return;
+    if (!page || !this.programs.size || !(own > 0) || !(lens > 0) || !(height > 0) || !(width > 0)) return;
+    this.across = width;
     if (!this.wide || own < this.wide) { this.wide = own; this.narrow = 0; } else if (own > this.wide * 1.01 && ++this.narrow > 700) { this.wide = own; this.narrow = 0; } else if (own <= this.wide * 1.01) this.narrow = 0;
     page.lens = this.wide;
     const eye = this.eye = { height, density, lens }, all = (height * lens) / (page.height * page.lens);

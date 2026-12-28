@@ -2745,7 +2745,7 @@ export class Tab2VR {
     r.setRenderTarget(this.xrTarget);
     v.depth++; // whatever the scene renders from inside (mirrors) is a helper pass
     const film = this.filmFor(v, scene), [first] = v.gpu ? [] : r.xr.getCamera().cameras;
-    if (first && this.xrInfo) dotsOf(r.getContext())?.sees(this.xrInfo.height, 1, first.projectionMatrix.elements[5]!, lensPower(camera));
+    if (first && this.xrInfo) dotsOf(r.getContext())?.sees(first.viewport?.z || this.xrInfo.width / 2, first.viewport?.w || this.xrInfo.height, 1, first.projectionMatrix.elements[5]!, lensPower(camera));
     try {
       const world = () => v.graphics.draw(this.frameStats.frames, settings, () => withEyeLayers(scene, layers, () => {
         const draw = () => { v.render.call(r, scene, rig.eye); };

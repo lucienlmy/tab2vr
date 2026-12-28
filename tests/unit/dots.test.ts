@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { aboutDots, partOf, type Sight } from '../../src/core/dots';
+import { aboutDots, isEyes, partOf, type Sight } from '../../src/core/dots';
 
 const shader = (size: string, head = '') => `uniform mat4 projectionMatrix;\n${head}\nvoid main() {\n  vec4 mvPosition = vec4(1.0);\n  ${size}\n  gl_Position = projectionMatrix * mvPosition;\n}\n`;
 const page: Sight = { height: 1080, density: 1, lens: 1.28 }, eye: Sight = { height: 2304, density: 2, lens: 1 };
@@ -19,6 +19,15 @@ describe('points of a page', () => {
     expect(aboutDots('void main() { gl_PointSize = 5.0; gl_Position = vec4(0.0); }')).toBeNull();
     expect(aboutDots(shader('// gl_PointSize = 5.0;'))).toBeNull();
   });
+});
+
+it('tells the picture of an eye, whole or smaller, from a map and from a picture of the shape of the window', () => {
+  const its = { width: 2150, height: 2304 };
+  expect(isEyes(2150, 2304, its)).toBe(true);
+  expect(isEyes(1075, 1152, its)).toBe(true);
+  expect(isEyes(537, 576, its)).toBe(true);
+  expect(isEyes(512, 512, its)).toBe(false);
+  expect(isEyes(1920, 1080, its)).toBe(false);
 });
 
 describe('a number that may follow the picture', () => {
