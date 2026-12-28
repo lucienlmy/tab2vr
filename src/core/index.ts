@@ -24,6 +24,7 @@ import { GpuTimer } from './gpu-timer';
 import { usualPlace } from './gpu-camera';
 import { placeOf, WorldUp, type Place } from './world-up';
 import { turnedMirrors } from './gpu-mirrors';
+import { canLearn, eyeByEye, OldGpu } from './old-gpu';
 import { GpuPage, type GpuPageInVr } from './gpu-page';
 import { type GpuOver, GpuScreen } from './gpu-screen';
 import { Graphics } from './graphics';
@@ -118,7 +119,7 @@ import { fewerWrites } from './fewer-writes';
 import { holdTexture } from './headset-texture';
 import { WaitingRoom } from './waiting-room';
 import { WorldMaps, type MapCamera } from './world-maps';
-import { asGpu, deviceDescription, finishColors, gpuDescription, GpuDevices, gpuProblem, hasGpuBinding, keepPicture, ScenePasses, withOnePicture, withoutHeadset, type GpuRenderer } from './webgpu';
+import { asGpu, deviceDescription, finishColors, gpuDescription, GpuDevices, gpuProblem, hasGpuBinding, isOld, keepPicture, ScenePasses, withOnePicture, withoutHeadset, type GpuRenderer } from './webgpu';
 
 // By now the page and the browser are known to be fine: whatever is missing is on the headset's side.
 const QUICK = 9; // measured frames
@@ -595,7 +596,7 @@ export class Tab2VR {
     return gpuProblem(device ? {
       revision: null, webgpu: true, binding: hasGpuBinding(this.win), deviceReady: this.devices.has(device), lost: this.lostDevice === device,
     } : {
-      revision: threeRevision(this.win), webgpu: !!v!.gpu!.backend.isWebGPUBackend, binding: hasGpuBinding(this.win), deviceReady: early || this.devices.ready(v!.gpu!), lost: v!.lost,
+      revision: threeRevision(this.win), learns: canLearn(v!.gpu!), webgpu: !!v!.gpu!.backend.isWebGPUBackend, binding: hasGpuBinding(this.win), deviceReady: early || this.devices.ready(v!.gpu!), lost: v!.lost,
     });
   }
 
@@ -643,7 +644,7 @@ export class Tab2VR {
     this.direct?.dispose();
     this.direct = null;
     const v: View = {
-      renderer, gpu, render: gpu ? turnedMirrors(renderer.render) : renderer.render, setAnimationLoop: renderer.setAnimationLoop,
+      renderer, gpu, render: gpu ? eyeByEye(turnedMirrors(renderer.render)) : renderer.render, setAnimationLoop: renderer.setAnimationLoop,
       pageLoop: (how === 'late' && gpu?.getAnimationLoop?.()) || null, still: null, finished: null, xrLoop: null, selector: new SceneSelector(), plain: new WeakSet(), cameras: new CameraSelector(), reflections: new WeakSet(), camera: null,
       canvasWidth: renderer.domElement.width, shape: 1, warmedUp: null, buffered: false, inside: false, copied: false, chain: gpu || !this.picksPicture ? null : new ViewChain(), finish: gpu ? null : new PageFinish(this.win, renderer.domElement), warm: false, sample: null, flat: false, window: null, drawnAt: -Infinity, foundAt: 0, depth: 0, scenes: 0, toScreen: false, open: null, device: null, lost: false, dropped: false, adapting: false, graphics: new Graphics(renderer),
     };
@@ -1102,6 +1103,8 @@ export class Tab2VR {
     if (!isMain) return false;
     if (prev !== scene) v.cameras.reset();
     // The picture of the water may be larger than the player's: pages with a slow graphics card make only their own smaller.
+    // Of two views the one in the picture on the screen is the player's: seen from the mirror of a ceiling he is the one who stands below.
+    else if (shown && !v.cameras.known(this.win.performance.now())) v.reflections.delete(camera);
     else if (v.camera && camera !== v.camera) {
       if (reflectsBelow(camera, v.camera)) v.reflections.add(camera);
       else if (reflectsBelow(v.camera, camera)) { v.reflections.add(v.camera); v.cameras.reset(); }
@@ -1354,6 +1357,7 @@ export class Tab2VR {
     let over = false;
     const release = stopLateStart(session, () => over || ended());
     this.frames.connecting = true;
+    if (v.gpu && isOld(threeRevision(this.win))) new OldGpu(this.win, v.renderer, v.selector.main!, v.camera!, v.render);
     try {
       this.threeEnd = new EndListeners(session);
       this.xrInfo = await entry.wait(bindSession(this.win, v.renderer, session, this.settings, this.log, this.headsetLayer), limits.connect, `three.js could not connect in ${limits.connect / 1000} s`);

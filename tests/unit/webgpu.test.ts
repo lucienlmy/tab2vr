@@ -10,6 +10,8 @@ describe('why a WebGPU page cannot go into VR', () => {
     expect(gpuProblem(fine)).toBeNull();
     expect(gpuProblem({ ...fine, revision: '185dev' })).toBeNull();
     expect(gpuProblem({ ...fine, revision: '184', binding: false })).toContain('r185');
+    expect(gpuProblem({ ...fine, revision: '180', learns: true })).toBeNull();
+    expect(gpuProblem({ ...fine, revision: '180', learns: true, binding: false })).toContain('chrome://flags/#webxr-webgpu-binding');
     expect(gpuProblem({ ...fine, webgpu: false })).toContain('without WebGPU');
     expect(gpuProblem({ ...fine, binding: false, deviceReady: false })).toContain('chrome://flags/#webxr-webgpu-binding');
     expect(gpuProblem({ ...fine, deviceReady: false })).toContain('reload');

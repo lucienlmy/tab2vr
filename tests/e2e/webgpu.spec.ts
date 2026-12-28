@@ -1595,9 +1595,10 @@ test('no flag: says what to do, the page keeps running', async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
-test('old three.js: says which one is needed', async ({ page }) => {
+test('a three.js too old to be taught: says which one is needed', async ({ page }) => {
   await page.addInitScript(() => { (window as unknown as { __THREE__: string }).__THREE__ = '184'; });
   await open(page, 'mode=raf');
+  await page.evaluate(() => { (window.__tab2vr as unknown as { views: Array<{ renderer: { xr: { updateCamera: unknown } } }> }).views[0]!.renderer.xr.updateCamera = undefined; }); // so old that it can't be taught
   await enter(page).click();
   await expect.poll(() => status(page)).toContain('needs r185');
 });

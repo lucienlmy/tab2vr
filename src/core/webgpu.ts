@@ -74,10 +74,12 @@ export class GpuDevices {
   has(device: object): boolean { return this.devices.has(device); }
 }
 
+export const isOld = (revision: string): boolean => parseInt(revision, 10) < MIN_REVISION;
+
 /** Why this page can't go into VR, in the player's words. Null: it can. */
-export function gpuProblem(s: { /** null: no three.js */ revision: string | null; webgpu: boolean; binding: boolean; deviceReady: boolean; lost: boolean }): string | null {
+export function gpuProblem(s: { /** null: no three.js */ revision: string | null; /** an old three.js that can be taught, see old-gpu.ts */ learns?: boolean; webgpu: boolean; binding: boolean; deviceReady: boolean; lost: boolean }): string | null {
   if (s.lost) return 'the graphics device was lost: reload the page. If it happens again, restart the browser';
-  if (s.revision !== null && parseInt(s.revision, 10) < MIN_REVISION) return `the page draws with WebGPU in three.js r${s.revision}: VR needs r${MIN_REVISION} or newer, so only the author of the game can make it work`;
+  if (s.revision !== null && isOld(s.revision) && !s.learns) return `the page draws with WebGPU in three.js r${s.revision}: VR needs r${MIN_REVISION} or newer, so only the author of the game can make it work`;
   if (!s.webgpu) return 'the game did not get WebGPU, and tab2vr can\'t show how it draws without WebGPU: update the browser, turn on graphics acceleration in its settings and reload the page';
   if (!s.binding) return 'WebGPU in VR is off in this browser: open chrome://flags/#webxr-webgpu-binding, choose Enabled and restart the browser';
   if (!s.deviceReady) return 'the page started without the headset: connect it and reload the page';
