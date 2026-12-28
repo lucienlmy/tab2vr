@@ -5,7 +5,7 @@ import { buildGamepad, DEFAULT_BUTTONS, HoldButton, VirtualGamepad, type ButtonM
 import { Log } from '../../src/core/log';
 import { FrameQueue } from '../../src/core/loop';
 import { findProfile, matchesUrl } from '../../src/core/profile';
-import { DEFAULT_SETTINGS, loadSettings } from '../../src/core/settings';
+import { DEFAULT_SETTINGS, forgetOldRolls, loadSettings } from '../../src/core/settings';
 import { sitePattern } from '../../src/extension/sites';
 
 const memory = (init: Record<string, string> = {}): Storage => {
@@ -204,6 +204,18 @@ describe('profiles and settings', () => {
     // The timer and the speed of a game are seen in VR, too, with a profile that says nothing about them.
     expect(loadSettings({ levelHorizon: true }, memory({})).hud).toBe(true);
     expect(loadSettings({}, memory({ 'tab2vr.settings': '{"hud":false}' })).hud, 'as the player has set it').toBe(false);
+  });
+  it('a page that an older version took for one that rolls over is watched again; what the player has set since stays', () => {
+    const kept = (controls: string | null, settings: string) => {
+      const m = memory({ 'tab2vr.settings': settings, ...(controls ? { 'tab2vr.controls': controls } : {}) });
+      const said = forgetOldRolls('tab2vr.controls', m), again = forgetOldRolls('tab2vr.controls', m);
+      return { said, again, level: loadSettings({}, m).levelHorizon, up: loadSettings({}, m).up, controls: JSON.parse(m.getItem('tab2vr.controls') ?? 'null') as unknown };
+    };
+    expect(kept('{"person":"third","turn":0.002,"rolls":true}', '{"up":3,"levelHorizon":false}')).toEqual({ said: true, again: false, level: true, up: 3, controls: { person: 'third', turn: 0.002 } });
+    expect(kept('{"rolls":true}', '{"up":3,"levelHorizon":true}'), 'the player has made it level').toEqual({ said: true, again: false, level: true, up: 3, controls: { over: true } });
+    expect(kept('{"person":"third","rolls":false}', '{"levelHorizon":false}'), 'the player has let it go along').toEqual({ said: false, again: false, level: false, up: 0, controls: { person: 'third' } });
+    expect(kept('{"over":true}', '{"levelHorizon":false}'), 'seen by this version').toEqual({ said: false, again: false, level: false, up: 0, controls: { over: true } });
+    expect(kept(null, '{"levelHorizon":false}').level).toBe(false);
   });
   it('sitePattern', () => {
     expect(sitePattern('https://a.com:8080/x')).toBe('https://a.com:8080/*');

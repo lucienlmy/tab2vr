@@ -89,3 +89,19 @@ export function saveSettings(changed: Partial<Settings>, storage = safeLocalStor
 export function clearSettings(storage = safeLocalStorage()): void {
   try { storage?.removeItem(KEY); } catch { /* disabled */ }
 }
+
+/**
+ * Up to 0.47 a page could be written down as one that rolls over although it does not: a camera that swings round a ship in its place looked like
+ * one that climbs. Nothing kept tells the two apart, so what was written down then (`rolls`) counts no more, and neither does the horizon that went along
+ * with it: what really rolls is seen again within seconds. A horizon that the player has made level again since is a choice, and stays one.
+ */
+export function forgetOldRolls(controlsKey: string, storage = safeLocalStorage()): boolean {
+  const kept = readJson<Record<string, unknown>>(storage, controlsKey);
+  if (!kept || !('rolls' in kept)) return false;
+  const { rolls, ...rest } = kept, { levelHorizon, ...settings } = readJson<Partial<Settings>>(storage, KEY) ?? {};
+  try {
+    if (rolls && levelHorizon === false) storage?.setItem(KEY, JSON.stringify(settings));
+    storage?.setItem(controlsKey, JSON.stringify(rolls && levelHorizon === true ? { ...rest, over: true } : rest));
+  } catch { return false; /* disabled */ }
+  return !!rolls;
+}

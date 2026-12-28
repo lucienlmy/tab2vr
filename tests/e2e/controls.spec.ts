@@ -1000,6 +1000,28 @@ test('a button that the game shows while it goes on is pressed with the ray; a h
   expect(await got()).toEqual(['Overhead']);
 });
 
+test('an older version has written down that the page rolls over: the horizon is level again, until the page does it', async ({ page }) => {
+  await page.addInitScript(() => {
+    if (localStorage.getItem('tab2vr.controls')) return;
+    localStorage.setItem('tab2vr.controls', '{"person":"third","rolls":true}');
+    localStorage.setItem('tab2vr.settings', '{"levelHorizon":false}');
+  });
+  await open(page, 'mode=shooter&behind=2');
+  const level = () => page.evaluate(() => window.__tab2vr.settings.levelHorizon), kept = () => page.evaluate(() => JSON.parse(localStorage.getItem('tab2vr.controls')!) as object);
+  expect(await level()).toBe(true);
+  expect(await kept()).not.toHaveProperty('rolls');
+  await page.evaluate(async () => {
+    const { look } = window.__fixture as unknown as Game, wait = (n: number) => new Promise((f) => setTimeout(f, n));
+    look.pitch = 1.44; await wait(500);
+    look.pitch = 1.75; await wait(700);
+    look.pitch = 1.44; await wait(500);
+  });
+  expect(await level()).toBe(false);
+  expect(await kept()).toMatchObject({ over: true });
+  await open(page, 'mode=shooter&behind=2');
+  expect(await level(), 'seen by this version, and kept').toBe(false);
+});
+
 for (const [name, ms, level] of [['a jolt throws a camera that looks steeply up over the top for a moment: the horizon stays level', 60, true], ['a camera that goes over the top and stays there: the horizon goes along', 700, false]] as const) test(name, async ({ page }) => {
   await open(page, 'mode=shooter&behind=2');
   const up = await page.evaluate(async (ms) => {

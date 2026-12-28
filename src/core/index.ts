@@ -90,7 +90,7 @@ import { holdMoved, type Moved, SkippedFrame, withCameraAt } from './skipped-fra
 import { EvenSteps, updateWorld } from './even-steps';
 import { OwnLimit, STEP } from './own-limit';
 import { bindSession, EndListeners, Entry, ENTRY_LIMITS, keepSize, sessionOptions, stopLateStart, takeXrLoop, type XrInfo } from './session';
-import { clearSettings, loadSettings, saveSettings, type Settings } from './settings';
+import { clearSettings, forgetOldRolls, loadSettings, saveSettings, type Settings } from './settings';
 import { ShaderPatches } from './shader-patches';
 import { SolidGlass } from './solid-glass';
 import { SolidPicture } from './solid-picture';
@@ -412,6 +412,7 @@ export class Tab2VR {
     capturePageErrors(win, this.log);
     this.lensMask = new LensMask(win);
     this.own = findProfile(profiles, win.location.href);
+    if (forgetOldRolls(CONTROLS_KEY)) this.log.note('controls: that this page rolls over was noted by an older version: it is watched again');
     this.settings = loadSettings(this.firstSettings);
     this.log.info('tab2vr ' + version + ', profile: ' + (this.own?.id ?? 'auto') + ', page state: ' + win.document.readyState);
     if (this.profile?.pageSettings) applyPageSettings(win.localStorage, this.profile.pageSettings, this.log, cardName, win);
@@ -1646,15 +1647,15 @@ export class Tab2VR {
 
   /** What flies here turns over in every way, and a level horizon would tear the player away from it. Once for a page: then the player's own choice counts. */
   private goAlong(): void {
-    if (this.savedControls.rolls || !this.settings.levelHorizon) return;
+    if (this.savedControls.over || !this.settings.levelHorizon) return;
     this.change({ levelHorizon: false });
-    try { safeLocalStorage()?.setItem(CONTROLS_KEY, JSON.stringify({ ...this.savedControls, rolls: true })); } catch { /* no room */ }
+    try { safeLocalStorage()?.setItem(CONTROLS_KEY, JSON.stringify({ ...this.savedControls, over: true })); } catch { /* no room */ }
     this.log.note('controls: it flies over, steeply up or round a planet, the horizon goes along');
   }
 
   /** The horizon goes along from the first moment, or the view would turn over. It is kept, and said, only when that was no jolt. */
   private goOver(what: ReturnType<LoopWatch['poll']>): void {
-    if (!what || this.savedControls.rolls) return;
+    if (!what || this.savedControls.over) return;
     this.settings.levelHorizon = what !== 'over';
     if (what === 'loop') this.goAlong();
   }
@@ -1719,11 +1720,11 @@ export class Tab2VR {
     this.readWords();
   }
 
-  private get savedControls(): { rolls?: boolean } { return readJson(safeLocalStorage(), CONTROLS_KEY) ?? {}; }
+  private get savedControls(): { over?: boolean } { return readJson(safeLocalStorage(), CONTROLS_KEY) ?? {}; }
   private saveControls(): void {
     const { controls } = this;
     if (!controls || (controls.channel !== 'mouse' && controls.person === 'first' && !controls.rolls)) return;
-    try { safeLocalStorage()?.setItem(CONTROLS_KEY, JSON.stringify({ person: controls.person, turn: +controls.turn.toFixed(6), rolls: controls.rolls || !!this.savedControls.rolls })); } catch { /* no room */ }
+    try { safeLocalStorage()?.setItem(CONTROLS_KEY, JSON.stringify({ person: controls.person, turn: +controls.turn.toFixed(6), over: controls.rolls || !!this.savedControls.over })); } catch { /* no room */ }
   }
 
   /** The page's world, and what else it draws with that camera: a plane or a car in a scene of its own goes with it, or it would jerk against the camera. */
@@ -2097,7 +2098,7 @@ export class Tab2VR {
   resetSettings(): void {
     clearSettings();
     Object.assign(this.settings, loadSettings(this.firstSettings));
-    if (this.controls?.rolls || this.savedControls.rolls) this.settings.levelHorizon = false;
+    if (this.controls?.rolls || this.savedControls.over) this.settings.levelHorizon = false;
     this.settingsChanged(Object.keys(this.settings));
   }
 
