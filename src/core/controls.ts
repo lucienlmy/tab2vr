@@ -604,6 +604,20 @@ export class FlightWatch {
   }
 }
 
+/** What flies hangs in the air as soon as nobody asks it to move: a camera that is free to go anywhere, and no plane. */
+export class HangWatch {
+  hangs = false;
+  private from: { pos: Vec; at: number } | null = null;
+  poll(asks: boolean, pos: Vec, now: number): void {
+    const { from } = this;
+    if (asks || !from) { this.from = asks ? null : { pos, at: now }; return; }
+    const ms = now - from.at;
+    if (ms < STEP) return;
+    this.hangs = distance(pos, from.pos) < ms * 0.0003;
+    this.from = { pos, at: now };
+  }
+}
+
 const TIPPED = 0.25; // radians in one press of the stick: hills seldom tip a car that much, and not when it is told to
 /** The stick forward and back tips the nose, one way and the other: a flight on keys. */
 export class NoseWatch {
@@ -787,6 +801,9 @@ export class ControlChoice {
   get hasCursor(): boolean { return this.channel === 'keys' && !this.menu; }
   /** … or turn its view while the mouse drags the picture. */
   readonly drag = new DragTurn();
+  private readonly hang = new HangWatch();
+  /** In the air a drag may be the gun or the rudder. Where the page flies like a camera that hangs still, and rolls nowhere, it turns the view as on the ground. */
+  get mayDrag(): boolean { return !this.flies || (!this.rolls && (this.drag.works || this.hang.hangs)); }
   /** How fast the right stick turns the view evenly, radians a second. */
   readonly glide = GLIDE;
   /** The page has no way to move about, and tab2vr gives it one. */
@@ -909,6 +926,7 @@ export class ControlChoice {
     this.countReads(f.padReads);
     this.chooseChannel(f, dt);
     this.watchFlight(f, dt);
+    if (!this.drag.holds) this.hang.poll(f.menu || f.walks || f.drives || f.fires, f.pos, f.now); // a drag may carry the camera round something
     this.nudge = 0;
     if (f.locked) {
       if (this.yaw !== null) {

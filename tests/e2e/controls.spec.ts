@@ -530,6 +530,37 @@ test('a click strikes and a drag looks around, as the page says itself: the righ
   await expect.poll(async () => (await dragged(page)).held).toBe(false);
 });
 
+const fliesByWords = (page: Page) => page.addInitScript(() => addEventListener('DOMContentLoaded', () => {
+  document.body.insertAdjacentHTML('beforeend', '<dl style="position:fixed;left:0;bottom:0"><dt>WASD</dt><dd>Fly</dd><dt>C</dt><dd>Camera</dd><dt>M</dt><dd>Mute</dd></dl>');
+  addEventListener('pointerdown', () => { (window as unknown as { __presses: number }).__presses = ((window as unknown as { __presses?: number }).__presses ?? 0) + 1; }, true);
+}));
+const flying = (page: Page) => page.evaluate(() => (window.__tab2vr.report() as unknown as { controls: { flies: boolean } | null }).controls?.flies);
+
+test('a camera that flies on keys and hangs still without them: the right stick drags the picture to turn it', async ({ page }) => {
+  await fliesByWords(page);
+  await open(page, 'mode=game&pad=off&drive=drag&drag=0.005');
+  await expect.poll(() => channel(page)).toBe('keys');
+  await expect.poll(() => flying(page)).toBe(true);
+  await page.waitForTimeout(1500);
+  await rightStick(page, 1);
+  await expect.poll(async () => (await dragged(page)).yaw, { timeout: 15000 }).toBeLessThan(-1);
+  await rightStick(page, 0);
+  await expect.poll(async () => (await dragged(page)).held).toBe(false);
+});
+
+test('a plane goes on by itself: the right stick presses nothing there', async ({ page }) => {
+  await fliesByWords(page);
+  await open(page, 'mode=game&pad=off&drive=plane');
+  await expect.poll(() => channel(page)).toBe('keys');
+  await expect.poll(() => flying(page)).toBe(true);
+  await page.waitForTimeout(1500);
+  await page.evaluate(() => { (window as unknown as { __presses: number }).__presses = 0; }); // the way into VR was one
+  await rightStick(page, 1);
+  await page.waitForTimeout(3000);
+  await rightStick(page, 0);
+  expect(await page.evaluate(() => (window as unknown as { __presses?: number }).__presses ?? 0)).toBe(0);
+});
+
 test('a click strikes, and only a script of the page says that a drag looks around: the right stick drags', async ({ page }) => {
   await page.addInitScript(() => addEventListener('DOMContentLoaded', () => {
     document.body.insertAdjacentHTML('beforeend', '<dl style="position:fixed;left:0;bottom:0"><dt>WASD</dt><dd>Move</dd><dt>Click</dt><dd>Fire</dd></dl>');
