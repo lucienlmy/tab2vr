@@ -1,8 +1,8 @@
 // A mouse for the page, driven by a controller: finds what is under a point and sends the events a mouse would send.
 // The browser's own reactions to a real mouse (dragging sliders, drop-down lists) don't happen for such events, so they are done here.
 import { describeKey } from './keys';
-import { asksName } from './name-field';
-import { PANEL_TAG } from './page-ui';
+import { asksName, unnamed } from './name-field';
+import { PANEL_TAG, saysGo } from './page-ui';
 import { PointerHold } from './pointer-hold';
 
 const CLICKABLE = 'button,a[href],input,select,textarea,label,summary,[role="button"],[role="tab"],[role="menuitem"],[role="option"],[role="slider"],[role="switch"],[role="checkbox"],[role="radio"],[role="menuitemradio"],[role="menuitemcheckbox"],[role="link"],[onclick]';
@@ -11,6 +11,7 @@ const DRAGGED = /^(grab|grabbing|(ew|ns|col|row)-resize)$/;
 /** Larger than this part of the window it is the picture of the game or a whole page, not a control. */
 const LARGE = 0.35;
 const TEXT_INPUT = /^(text|search|email|url|tel|password|number)$/;
+const BUTTON = 'button,[role="button"],input[type="submit"],input[type="button"]';
 const PLAYER = 'Player';
 /** The hand shakes: a press that moved less than this is still a click, px. */
 const CLICK_SLOP = 40;
@@ -54,7 +55,9 @@ export class PagePointer {
 
   /** The control `el` belongs to, or null if there is nothing to press. */
   clickable(el: Element | null): Element | null {
-    if (!el || el.closest(':disabled')) return null;
+    if (!el) return null;
+    const off = el.closest(':disabled');
+    if (off) return unnamed(off, saysGo(off)) ? off : null; // the press gives the name that it waits for
     if (el.localName === 'canvas') return this.sheet(el) ? el : el.closest('button,a[href],[role="button"]'); // an icon; the scene itself is no button
     for (let e: Element | null = el; e; e = parentOf(e)) if (e.matches(CLICKABLE)) return e;
     const { cursor } = this.win.getComputedStyle(el);
@@ -100,6 +103,7 @@ export class PagePointer {
     this.move(el, x, y);
     const range = el.localName === 'input' ? this.slider(el) : null;
     this.press = { el, range, x, y };
+    this.nameBefore(el); // now, not with the click: the page has until then to let its button be pressed
     this.send(el, 'down', x, y, 1);
     if (range) this.drag(range, x);
   }
@@ -127,9 +131,23 @@ export class PagePointer {
     if (named && !twice) this.giveName(control as HTMLInputElement);
   }
 
+  /** A press on the button that starts the game, with the name still empty. */
+  private nameBefore(el: Element): void {
+    let button: Element | null = el;
+    while (button && !button.matches(BUTTON)) button = parentOf(button);
+    button ??= this.clickable(el);
+    if (!button || button.localName === 'canvas' || isOwn(button)) return;
+    const field = unnamed(button, saysGo(button));
+    if (field) this.setName(field);
+  }
+
+  private setName(input: HTMLInputElement): void {
+    this.setValue(input, this.win.HTMLInputElement.prototype, input.maxLength > 0 ? PLAYER.slice(0, input.maxLength) : PLAYER);
+  }
+
   /** There is no keyboard in VR, and many games don't start without a name: the first press gives one, the next is Enter. */
   private giveName(input: HTMLInputElement): void {
-    if (!input.value.trim()) return this.setValue(input, this.win.HTMLInputElement.prototype, input.maxLength > 0 ? PLAYER.slice(0, input.maxLength) : PLAYER);
+    if (!input.value.trim()) return this.setName(input);
     const key = (type: string): boolean => input.dispatchEvent(new this.win.KeyboardEvent(type, { ...describeKey('Enter'), bubbles: true, cancelable: true, composed: true }));
     if (key('keydown') && input.isConnected) input.form?.requestSubmit(); // the browser does that only for a real key
     key('keyup');
