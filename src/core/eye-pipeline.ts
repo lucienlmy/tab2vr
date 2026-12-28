@@ -261,7 +261,7 @@ export class EyePipeline {
       this.second.begin(i, eyes, camera);
       this.wet.begin(i);
       const paint = () => {
-        this.clear(background);
+        this.clear(background, background ? 1 : 0); // what else the page has behind its canvas comes under the picture later
         r.autoClear = false;
         this.stage.children = [quad]; // not add(): the quad stays the page's
         this.canvas.watch(quad, () => { this.homes.during(camera, home, () => { this.render.call(r, this.stage, quadCamera); }); });
@@ -401,12 +401,12 @@ export class EyePipeline {
   }
 
   /** The buffer holds finished colours, so the numbers go there as they are, past three.js's conversion of CSS colours. */
-  private clear(color: Rgb | null): void {
+  private clear(color: Rgb | null, seen = 1): void {
     const r = this.renderer;
     const alpha = r.getClearAlpha();
     const before = { isColor: true, r: 0, g: 0, b: 0, copy(c: Rgb) { this.r = c.r; this.g = c.g; this.b = c.b; return this; } };
     r.getClearColor(before as unknown as Color);
-    r.setClearColor({ isColor: true, r: 0, g: 0, b: 0, ...color } as unknown as Color, 1);
+    r.setClearColor({ isColor: true, r: 0, g: 0, b: 0, ...color } as unknown as Color, seen);
     try { r.clear(); } finally { r.setClearColor(before as unknown as Color, alpha); }
   }
 

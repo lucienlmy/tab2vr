@@ -68,6 +68,7 @@
 //   ?trail=on                           composer: what has been seen fades out over the next frames
 //   ?drive=walk | steps | car | plane | board | above | range     game: W, A, S and D walk, drive a car, or steer what flies by itself
 //   ?cull=own                           looks up, and leaves out the red box itself when that is not in view
+//   ?behind=sky | picture | dark | solid    any: the canvas can be seen through, and the page has a sky, a picture or only black behind it; solid: a world with a background of its own over the sky
 //   ?flash=on                           the red box is there in every other frame only, like the flash of a shot
 //   ?asks=eye                           before every second draw it asks the camera it gets where that looks
 //   ?leaves=<n>                         leaves out every n-th frame, as a page does that keeps to less than the screen shows
@@ -93,7 +94,7 @@ import { mountPage, mountTitle, readPad } from './page';
 
 const params = new URLSearchParams(location.search);
 const mode = params.get('mode') ?? 'raf';
-const renderer = new THREE.WebGLRenderer({ antialias: true, reversedDepthBuffer: params.has('reversed') && params.get('reversed') !== 'draw' });
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: params.has('behind'), reversedDepthBuffer: params.has('reversed') && params.get('reversed') !== 'draw' });
 const { min: kept } = Math;
 if (params.has('managed')) { // before the first colour
   Object.assign(THREE.ColorManagement, { enabled: true });
@@ -301,7 +302,20 @@ const inset = params.has('inset') ? ((other: THREE.PerspectiveCamera, size: numb
   renderer.autoClear = autoClear;
   renderer.setScissorTest(false);
 }) (new THREE.PerspectiveCamera(60, 1, 0.1, 200), innerHeight / 4) : null;
-if (inset) scene.background = null;
+if (inset || params.has('behind')) scene.background = null;
+if (params.has('behind')) {
+  const how = params.get('behind');
+  if (how === 'solid') scene.background = new THREE.Color(0x4060a0);
+  if (how === 'picture') {
+    const c = document.createElement('canvas'), g = c.getContext('2d')!, sheet = document.createElement('div');
+    c.width = 64; c.height = 36;
+    ['#00f', '#0f0', '#f0f', '#ff0'].forEach((color, i) => { g.fillStyle = color; g.fillRect((i % 2) * 32, i > 1 ? 18 : 0, 32, 18); });
+    sheet.style.cssText = 'position:fixed;inset:0;z-index:-1;background-size:cover';
+    c.toBlob((b) => { sheet.style.backgroundImage = `url("${URL.createObjectURL(b!)}")`; });
+    document.body.append(sheet);
+  }
+  if (how !== 'dark') document.body.style.background = 'linear-gradient(rgb(0, 0, 255) 40%, rgb(0, 255, 0) 60%) no-repeat';
+}
 
 const call = params.has('call') ? ((world: THREE.Scene, face: THREE.PerspectiveCamera, frame: HTMLElement, view: THREE.Vector4, cut: THREE.Vector4) => {
   frame.style.cssText = 'position:fixed;left:65%;top:14%;width:100px;height:100px';

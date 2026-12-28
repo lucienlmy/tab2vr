@@ -6,6 +6,7 @@ import { CURSOR, DOT, DOWN, drawArrow, drawDot, drawRay, FlatScreen, onCpu, rayS
 import { placeFar, placeName, type FarMark, type Flat, type Sight } from './far-marks';
 import type { CardPicture } from './hand-cards';
 import type { Laser } from './laser';
+import { domeOf } from './page-behind';
 import { paintMark } from './page-drawings';
 import { plainTexture } from './old-three';
 import type { Rig } from './rig';
@@ -46,13 +47,13 @@ export function borrow(renderer: WebGLRenderer, render: WebGLRenderer['render'],
   const GroupC = baseCtor(pageScene, 2) as (new () => Object3D) | null;
   if (!MeshC || !TextureC || !SceneC || !GroupC) throw new Error('no mesh or texture on the page to copy the classes from');
 
-  const quad = (image: HTMLCanvasElement, order: number, corners: number[][]): [Mesh, Texture] => {
+  const quad = (image: HTMLCanvasElement, order: number, corners: number[][], uv = [0, 1, 1, 1, 0, 0, 1, 0], index = [0, 2, 1, 2, 3, 1]): [Mesh, Texture] => {
     const mesh = new MeshC(); // comes with an empty geometry and a MeshBasicMaterial
     const g = mesh.geometry;
-    g.setFromPoints(corners.map(([x, y]) => ({ x, y, z: 0 })) as Vector3[]);
+    g.setFromPoints(corners.map(([x, y, z = 0]) => ({ x, y, z })) as Vector3[]);
     const Float32Attribute = g.attributes['position']!.constructor as new (a: number[], n: number) => BufferAttribute;
-    g.setAttribute('uv', new Float32Attribute([0, 1, 1, 1, 0, 0, 1, 0], 2));
-    g.setIndex([0, 2, 1, 2, 3, 1]);
+    g.setAttribute('uv', new Float32Attribute(uv, 2));
+    g.setIndex(index);
     const texture = new TextureC(image);
     matchOutput(renderer, texture);
     texture.generateMipmaps = false;
@@ -91,6 +92,52 @@ export function drawOver(r: WebGLRenderer, render: WebGLRenderer['render'], scen
     r.autoClear = autoClear;
     r.clippingPlanes = clippingPlanes;
   }
+}
+
+/**
+ * What the page has behind its canvas, under the finished picture: only where that lets it through, just as the browser puts the two together.
+ * So it comes last, and whatever the page has drawn, in however many steps, stays as it is.
+ */
+export class UnderPicture {
+  private readonly scene: Scene;
+  private readonly quad: ReturnType<typeof borrow>['quad'];
+  private now: { mesh: Mesh; texture: Texture; of: HTMLCanvasElement; lens: readonly [number, number] } | null = null;
+  constructor(readonly renderer: WebGLRenderer, render: WebGLRenderer['render'], from: Scene, target: WebGLRenderTarget | null) {
+    const { quad, SceneC } = borrow(renderer, render, from, target);
+    this.scene = new SceneC();
+    this.quad = quad;
+  }
+
+  /** `lens`: half of what the page's window sees, a meter away; `up`: how far its middle is above what is straight ahead, radians. */
+  draw(render: WebGLRenderer['render'], rig: Rig, canvas: HTMLCanvasElement, lens: readonly [number, number], up: number): void {
+    const { now } = this;
+    if (!now || now.of !== canvas || lens.some((n, i) => Math.abs(n / now.lens[i]! - 1) > 0.02)) {
+      this.drop();
+      const { points, uv, index } = domeOf(lens), [mesh, texture] = this.quad(canvas, 0, points, uv, index);
+      // New colours count for what the picture has let through: one minus its alpha, and one.
+      Object.assign(mesh.material, { blending: 5, blendEquation: 100, blendSrc: 207, blendDst: 201, premultipliedAlpha: false });
+      mesh.matrixAutoUpdate = false;
+      this.scene.add(mesh);
+      this.now = { mesh, texture, of: canvas, lens };
+    }
+    const { mesh } = this.now!, { eye } = rig, b = rig.world.elements, far = Math.min(eye.far / 2, eye.near * 1e5), [c, s] = [Math.cos(up), Math.sin(up)], m = mesh.matrix.elements as number[];
+    const axis = (i: number) => { const v = [b[i * 4]!, b[i * 4 + 1]!, b[i * 4 + 2]!], long = Math.hypot(...v) || 1; return v.map((n) => (n / long) * far); }, [x, y, z] = [axis(0), axis(1), axis(2)];
+    for (let i = 0; i < 3; i++) { m[i] = x[i]!; m[4 + i] = y[i]! * c + z[i]! * s; m[8 + i] = z[i]! * c - y[i]! * s; m[12 + i] = eye.matrixWorld.elements[12 + i]!; }
+    mesh.matrixWorldNeedsUpdate = true;
+    drawOver(this.renderer, render, this.scene, rig);
+  }
+
+  private drop(): void {
+    if (!this.now) return;
+    const { mesh, texture } = this.now;
+    this.scene.remove(mesh);
+    mesh.geometry.dispose();
+    (mesh.material as MeshBasicMaterial).dispose();
+    texture.dispose();
+    this.now = null;
+  }
+
+  dispose(): void { this.drop(); }
 }
 
 /** Pictures over the finished picture that are where they are put: the cards at the controllers. */

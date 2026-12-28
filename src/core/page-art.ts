@@ -91,7 +91,7 @@ export function fillsOf({ backgroundImage, backgroundSize, backgroundRepeat }: P
 }
 
 /** `value` of a CSS length or percentage; `whole`: what 100 % are. Null: neither of them. */
-const lengthOf = (value: string | undefined, whole: number): number | null => {
+export const lengthOf = (value: string | undefined, whole: number): number | null => {
   const m = /^(-?[\d.]+)(px|%)$/.exec(value ?? '');
   return m ? (m[2] === '%' ? (+m[1]! / 100) * whole : +m[1]!) : null;
 };

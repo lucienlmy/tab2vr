@@ -94,6 +94,7 @@ import { Rig } from './rig';
 import { holdMoved, type Moved, SkippedFrame, withCameraAt } from './skipped-frame';
 import { EvenSteps, updateWorld } from './even-steps';
 import { OwnLimit, STEP } from './own-limit';
+import { PageBehind } from './page-behind';
 import { bindSession, EndListeners, Entry, ENTRY_LIMITS, keepSize, sessionOptions, stopLateStart, takeXrLoop, type XrInfo } from './session';
 import { clearSettings, forgetOldRolls, loadSettings, saveSettings, type Settings } from './settings';
 import { ShaderPatches } from './shader-patches';
@@ -115,7 +116,7 @@ import { HeadsetTarget, modernXr, targetFor } from './old-three';
 import { NO_WEBXR, OtherEngines, mayCome, refusal, startAdvice, watchWorkers, type StartState } from './start-advice';
 import { UiMirror, type ScreenHost } from './ui-mirror';
 import { DOWN, type Ray } from './flat-screen';
-import { VrScreen, type World, type WorldPoint } from './vr-screen';
+import { UnderPicture, VrScreen, type World, type WorldPoint } from './vr-screen';
 import { WorldLabels } from './world-labels';
 import { markPlace, MarkPlaces, type FarMark, type Sight } from './far-marks';
 import { fewerWrites } from './fewer-writes';
@@ -156,6 +157,9 @@ const WARM_AFTER = 1500; // ms: the first scene a page draws isn't always the on
 const WINDOW_AGE = 500; // ms since the page has drawn its flat world
 const WORLD_GONE = 3000; // ms without the world that had a camera of its own: a slow computer may take one for a frame
 const PATCH_EVERY = 45; // frames between looks for new materials of the page
+const BEHIND_EVERY = 60; // frames between looks at what the page has behind its canvas
+const BEHIND_LENS = 0.6; // half of the window's height a meter away, for a camera without perspective
+const BEHIND_MOVES = 0.2; // radians: a camera that bobs or tilts a little does not move the sky
 
 type RenderFn = WebGLRenderer['render'];
 type Win = Window & typeof globalThis;
@@ -319,6 +323,8 @@ export class Tab2VR {
   private readonly parts = new LayerParts();
   /** WebGPU, when the bare scene goes to the headset */
   private solid: SolidPicture | null = null;
+  /** What the page has behind a canvas that can be seen through. `up`: radians, how far above what is straight ahead the page's camera looks; null: not asked yet. */
+  private behind: { page: PageBehind; under: UnderPicture | null; up: number | null; failed: boolean } | null = null;
   private readonly cullPlanes = new CullPlanes();
   private eyePipeline: EyePipeline | null = null;
   private copies: CameraCopies | null = null;
@@ -535,7 +541,7 @@ export class Tab2VR {
       this.ui.other = (c) => { const v = by(c); return !!v && !!this.active && v !== this.active; };
       this.ui.worldOn = () => this.canvasCopies?.shownOn ?? null;
       this.ui.gameCanvas = () => { const c = this.active?.renderer.domElement; return c?.isConnected ? c : win.document.querySelector('canvas'); }; // some show their finished picture on another one
-      this.ui.solid = (c) => { const v = by(c); return !!v && (!seesThrough(v) || v.renderer.getContext?.()?.getContextAttributes?.()?.alpha === false); };
+      this.ui.solid = (c) => { const v = by(c); return !!v && (!seesThrough(v) || v.renderer.getContext?.()?.getContextAttributes?.()?.alpha === false || (v === this.active && !!this.behind?.page.shown)); };
       this.ui.game = (c) => { const v = by(c); return !!v && (!this.active || v === this.active); };
     }
     // A profile that doesn't say what the page's menus are: many texts during play are no menu, and with one the ray would take the triggers from a game
@@ -2445,6 +2451,7 @@ export class Tab2VR {
     this.attempt('screen reads', () => { this.screenReads?.dispose(); this.screenReads = null; });
     this.attempt('gpu timer', () => timer?.dispose());
     this.attempt('solid picture', () => solid?.dispose());
+    this.attempt('behind the canvas', () => { this.behind?.under?.dispose(); this.behind = null; });
     if (!v.pageLoop) this.attempt('last picture', () => { const left = eyePipeline?.leave(); if (left) { this.dropStill(v); v.still = left; } });
     this.attempt('late things', () => { if (this.late?.told.late) this.log.info(`${this.late.told.late} new materials were built aside, ${this.late.told.longest} ms at most`); this.late?.dispose(); this.late = null; });
     this.attempt('eye pipeline', () => eyePipeline?.dispose());
@@ -2582,7 +2589,7 @@ export class Tab2VR {
       }
       this.tune(v, this.frameStats.began);
       const drawn = now();
-      if (this.mainDrawn) { this.drawSight(v); this.drawScreen(v); }
+      if (this.mainDrawn) { this.drawBehind(v); this.drawSight(v); this.drawScreen(v); }
       this.frameStats.part('screen', now() - drawn);
       if (this.mainDrawn) this.failing = Infinity;
       if (this.frameStats.frames === 1) this.log.info('first frame drawn' + (v.gpu ? '' : ', GL error: ' + v.renderer.getContext().getError()));
@@ -2804,7 +2811,8 @@ export class Tab2VR {
         if (!v.gpu) return film ? draw() : keepPlaces(r, this.xrTarget, draw);
         this.solid ??= SolidPicture.for(scene);
         const all = () => this.cullPlanes.draw(scene, () => r.xr.getCamera(), layers, draw);
-        withOnePicture(v.gpu, () => { if (this.solid) this.solid.draw(scene, rig.eye, layers, rig.meter, all); else all(); });
+        const through = !this.pipelineLayers && !!this.behind?.page.shown; // straight to the page's screen: what it lets through there is meant to be seen
+        withOnePicture(v.gpu, () => { if (this.solid && !through) this.solid.draw(scene, rig.eye, layers, rig.meter, all); else all(); });
       }));
       if (film) {
         const page = this.pageQuad?.exposure.value;
@@ -2859,6 +2867,36 @@ export class Tab2VR {
       this.filmFailed = true;
       this.log.error('no film colours', e);
       return null;
+    }
+  }
+
+  /** The page's sky or table, where its canvas lets that through. */
+  private drawBehind(v: View): void {
+    const { rig, settings } = this, { main } = v.selector, { camera } = v;
+    if (!rig || !main || !camera || this.behind?.failed) return;
+    const { frames } = this.frameStats, look = frames % BEHIND_EVERY === 1;
+    if (!this.behind && !look) return;
+    if (look && !letsThrough(v)) { this.behind?.page.forget(); return; }
+    const behind = (this.behind ??= { page: new PageBehind(this.win, (what) => { this.log.note(what); }), under: null, up: null, failed: false }), r = v.renderer, prev = r.getRenderTarget();
+    v.depth++;
+    try {
+      if (look) behind.page.look(r.domElement);
+      const { shown } = behind.page;
+      if (!shown) return;
+      const p = camera.projectionMatrix.elements, lens = p[11] === -1 && p[0]! > 0 && p[5]! > 0 ? [1 / p[0]!, 1 / p[5]!] as const : [(BEHIND_LENS * this.win.innerWidth) / this.win.innerHeight, BEHIND_LENS] as const;
+      // Who looks around with his head would take it along with him: it stays level then.
+      if (look || behind.up === null) {
+        const e = camera.matrixWorld.elements, b = rig.world.elements, long = (m: ArrayLike<number>, i: number) => Math.hypot(m[i]!, m[i + 1]!, m[i + 2]!) || 1;
+        const up = this.headCamera || this.controls?.person === 'first' ? 0 : Math.asin(Math.max(-1, Math.min(1, -(e[8]! * b[4]! + e[9]! * b[5]! + e[10]! * b[6]!) / long(e, 8) / long(b, 4))));
+        if (Number.isFinite(up) && (behind.up === null || Math.abs(up - behind.up) > BEHIND_MOVES)) behind.up = up;
+      }
+      const target = v.gpu?.getOutputRenderTarget() ?? this.xrTarget;
+      r.setRenderTarget(target);
+      behind.under ??= new UnderPicture(r, v.render, main, target);
+      behind.under.draw(v.render, rig, shown.canvas, lens, behind.up ?? 0);
+    } catch (e) { behind.failed = true; this.log.error('what is behind the page\'s canvas', e); } finally {
+      v.depth--;
+      r.setRenderTarget(prev);
     }
   }
 
@@ -2977,6 +3015,10 @@ function inWindow({ renderer: { domElement: c } }: View): number { return Math.m
 /** Does the page show through its canvas? three.js asks for a canvas with alpha also when the page wants none, and only fills it: the canvas itself does not tell. */
 function seesThrough({ selector, renderer }: View): boolean {
   return !selector.main?.background && (renderer.getClearAlpha?.() ?? 1) < 1;
+}
+/** The same, and the canvas has been asked for with alpha: what the browser shows of the page through it. */
+function letsThrough(v: View): boolean {
+  return seesThrough(v) && (v.gpu ? true : v.renderer.getContext().getContextAttributes()?.alpha !== false);
 }
 /** Is the world here rather than there? A canvas that can be seen through lies over a game: the cards of a menu, a map. It may well have more
  * pixels, when the game has made its own picture smaller to be quicker. One that nobody sees, and that the page no longer draws, waits for a part

@@ -1,4 +1,5 @@
 // Test scene on WebGPURenderer.
+//   ?behind=sky    raf, closed, steps: the canvas can be seen through, and the page has a sky behind it
 //   ?mode=raf | animloop | pipeline | closed | r3f | ball | steps | window | cards
 //       pipeline: the page draws through a RenderPipeline with bloom; closed: the same, with a transparent sky,
 //       a camera on its own layer and a pipeline that hides its nodes in a function; r3f: like React Three Fiber,
@@ -313,7 +314,7 @@ if (mode === 'steps') {
     return miss.lessThan(0.2).and(to.dot(ray).greaterThan(0)).select(vec4(0.8, 0, 0.8, 1), colour);
   };
   const seen = (colour: THREE.Node<'vec4'>) => (params.has('ray') ? overBall(colour) : colour);
-  const finish = quad(Fn(() => seen(vec4((params.has('pixels') ? picture.load(ivec2(screenCoordinate.xy)) : picture.sample(uv())).rgb.mul(light.sample(vec2(0.5)).r), 1)))());
+  const finish = quad(params.has('behind') ? picture.sample(uv()) : Fn(() => seen(vec4((params.has('pixels') ? picture.load(ivec2(screenCoordinate.xy)) : picture.sample(uv())).rgb.mul(light.sample(vec2(0.5)).r), 1)))());
   if (params.has('drop')) finish.material = quad(Fn(() => {
     const at = screenCoordinate.xy.div(screenSize).toVar(), off = at.sub(0.5).toVar();
     return length(off).lessThan(0.03).select(vec4(0, 1, 1, 1), vec4(picture.sample(at).rgb, 1));
@@ -452,6 +453,12 @@ if (mode === 'closed') {
   renderer.domElement.style.backgroundColor = 'rgb(0, 255, 255)';
   camera.layers.set(3);
   scene.traverse((o) => o.layers.enable(3));
+}
+if (params.has('behind')) {
+  scene.background = null;
+  renderer.setClearColor(0, 0);
+  renderer.domElement.style.backgroundColor = '';
+  document.body.style.background = 'linear-gradient(rgb(0, 0, 255) 40%, rgb(0, 255, 0) 60%) no-repeat';
 }
 
 const director = params.get('camera') === 'copied' ? camera.clone() : null;
