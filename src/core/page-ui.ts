@@ -152,7 +152,6 @@ export function* readingPageUi(win: Window & typeof globalThis, cover?: string, 
   const from = new Map<TextItem | Box, Element>(), panels: Panels = [], wide: Array<[Element, Wide, Box]> = [];
   out.from = from;
   const numbers: LiveNumber[] = out.numbers = [];
-  const isUnder = (it: TextItem): boolean => { const el = from.get(it); return !!el && isGone(win, panels, el, it); };
 
   const addText = (r: DOMRect, text: string, cs: CSSStyleDeclaration, opacity: number, own: boolean, zoom: number, slant = 0, clip: Clip | null = null, dots = false) => {
     const left = Math.max(r.left, clip?.left ?? -Infinity), right = Math.min(r.right, clip?.right ?? Infinity);
@@ -474,8 +473,6 @@ export function* readingPageUi(win: Window & typeof globalThis, cover?: string, 
   if (panels.length) {
     out.panels = panels;
     yield;
-    out.items = out.items.filter((i) => !isUnder(i));
-    out.boxes = out.boxes.filter((b) => { const el = from.get(b); return !el || !isGone(win, panels, el, b); });
     // The words of a paragraph are all in one place, and asking what is above that takes the most time.
     const told = new Map<Element, Map<Element, boolean>>(), above: typeof isAbove = (w, a, b) => {
       let of = told.get(a), is = of?.get(b);
@@ -484,6 +481,15 @@ export function* readingPageUi(win: Window & typeof globalThis, cover?: string, 
       return is;
     };
     let n = 0;
+    const gone = new Set<TextItem | Box>();
+    for (const it of [...out.items, ...out.boxes]) {
+      const el = from.get(it);
+      if (!el) continue;
+      if (++n % 4 === 0) yield;
+      if (isGone(win, panels, el, it, above)) gone.add(it);
+    }
+    out.items = out.items.filter((i) => !gone.has(i));
+    out.boxes = out.boxes.filter((b) => !gone.has(b));
     for (const it of [...out.items, ...out.boxes]) {
       const el = from.get(it);
       if (!el) continue;
@@ -583,15 +589,15 @@ export function modalOf(doc: Document): HTMLDialogElement | undefined { return [
 /** The panels of the page that darken what is behind them. `dark`: how much of it they take, 1 for frosted glass. Menus often lay two or three thin ones over each other. */
 export type Panels = Array<{ el: Element; box: Rect; dark: number }>;
 /** What a filled panel hides from the eyes is not on the screen either. The page may let the mouse through it, so that it cannot be asked what is on top. */
-export function isHidden(win: Window, panels: Panels, el: Element, at: Rect): boolean {
+export function isHidden(win: Window, panels: Panels, el: Element, at: Rect, above = isAbove): boolean {
   const x = at.x + at.w / 2, y = at.y + at.h / 2;
   const over = panels.filter(({ el: p, box: b }) => b !== at && x > b.x && x < b.x + b.w && y > b.y && y < b.y + b.h && !p.contains(el) && !el.contains(p));
   const left = (of: Panels) => of.reduce((n, { dark }) => n * (1 - dark), 1) <= LEFT + 1e-6;
-  return left(over) && left(over.filter((p) => isAbove(win, p.el, el))); // asking what is above takes the most time
+  return left(over) && left(over.filter((p) => above(win, p.el, el))); // asking what is above takes the most time
 }
 /** The same for a card, a picture or words: when a window covers its middle, but not all of it, the rest is still to be seen. */
-export function isGone(win: Window, panels: Panels, el: Element, at: Rect): boolean {
-  return isHidden(win, panels.filter(({ box: b, dark }) => dark < SOLID || !(at.x < b.x - REST || at.y < b.y - REST || at.x + at.w > b.x + b.w + REST || at.y + at.h > b.y + b.h + REST)), el, at);
+export function isGone(win: Window, panels: Panels, el: Element, at: Rect, above = isAbove): boolean {
+  return isHidden(win, panels.filter(({ box: b, dark }) => dark < SOLID || !(at.x < b.x - REST || at.y < b.y - REST || at.x + at.w > b.x + b.w + REST || at.y + at.h > b.y + b.h + REST)), el, at, above);
 }
 /** The panels that lie over a part of it and let nothing through: a window over the cards of a menu. That part is not on the screen either. */
 export function coveredBy(win: Window, panels: Panels, el: Element, at: Rect, above = isAbove): Rect[] {
