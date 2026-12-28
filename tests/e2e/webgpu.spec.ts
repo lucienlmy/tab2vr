@@ -334,11 +334,13 @@ test("effects that the page draws with copies of its camera's matrices are in th
 });
 
 test("the page's own pipeline for each eye, three.js r185: each has its own picture there, too", async ({ page }) => {
-  const errors = await open(page, 'mode=pipeline', true, 'webgpu-r185');
+  const errors = await open(page, 'mode=pipeline&pixels', true, 'webgpu-r185'); // without the glow, which tints the red there
   await enterVr(page);
-  await expect.poll(async () => (await eyes(page, 'red')).right.count, { timeout: 30_000 }).toBeGreaterThan(100);
   // In the first picture three.js has not named its frame yet.
-  await expect.poll(async () => { const red = await eyes(page, 'red'); return red.left.x - red.right.x; }, { message: 'a near object is further right for the left eye', timeout: 20_000 }).toBeGreaterThan(0.01);
+  await expect.poll(async () => {
+    const { left, right } = await eyes(page, 'red');
+    return Math.min(left.count, right.count) > 100 ? left.x - right.x : 'no red box';
+  }, { message: 'a near object is further right for the left eye', timeout: 20_000 }).toBeGreaterThan(0.01);
   expect(errors).toEqual([]);
 });
 
