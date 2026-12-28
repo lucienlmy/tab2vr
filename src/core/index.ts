@@ -2915,7 +2915,7 @@ export class Tab2VR {
       const target = v.gpu?.getOutputRenderTarget() ?? this.xrTarget;
       r.setRenderTarget(target);
       behind.under ??= new UnderPicture(r, v.render, main, target);
-      behind.under.draw(v.render, rig, shown.canvas, lens, behind.up ?? 0, along || this.canvasAside ? this.fitBehind(lens, along) : undefined);
+      behind.under.draw(v.render, rig, shown, lens, behind.up ?? 0, along || this.canvasAside ? this.fitBehind(lens, along) : undefined);
     } catch (e) { behind.failed = true; this.log.error('what is behind the page\'s canvas', e); } finally {
       v.depth--;
       r.setRenderTarget(prev);

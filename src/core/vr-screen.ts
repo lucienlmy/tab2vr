@@ -6,7 +6,7 @@ import { CURSOR, DOT, DOWN, drawArrow, drawDot, drawRay, FlatScreen, onCpu, rayS
 import { placeFar, placeName, type FarMark, type Flat, type Sight } from './far-marks';
 import type { CardPicture } from './hand-cards';
 import type { Laser } from './laser';
-import { domeOf } from './page-behind';
+import { domeOf, type Backdrop } from './page-behind';
 import { paintMark } from './page-drawings';
 import { plainTexture } from './old-three';
 import type { Rig } from './rig';
@@ -111,11 +111,11 @@ export class UnderPicture {
   }
 
   /** `lens`: half of what the page's window sees, a meter away; `up`: how far its middle is above what is straight ahead, radians. `fit`: how many times as wide and high it stands there, and where its middle is, a meter away. */
-  draw(render: WebGLRenderer['render'], rig: Rig, canvas: HTMLCanvasElement, lens: readonly [number, number], up: number, [wide, high, aside, above]: Fit = AS_SEEN): void {
+  draw(render: WebGLRenderer['render'], rig: Rig, { canvas, soft }: Backdrop, lens: readonly [number, number], up: number, [wide, high, aside, above]: Fit = AS_SEEN): void {
     const { now } = this;
     if (!now || now.of !== canvas || lens.some((n, i) => Math.abs(n / now.lens[i]! - 1) > 0.02)) {
       this.drop();
-      const { points, uv, index } = domeOf(lens), [mesh, texture] = this.quad(canvas, 0, points, uv, index);
+      const { points, uv, index } = domeOf(lens, soft), [mesh, texture] = this.quad(canvas, 0, points, uv, index);
       // New colours count for what the picture has let through: one minus its alpha, and one.
       Object.assign(mesh.material, { blending: 5, blendEquation: 100, blendSrc: 207, blendDst: 201, premultipliedAlpha: false });
       mesh.matrixAutoUpdate = false;

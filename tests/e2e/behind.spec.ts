@@ -40,6 +40,16 @@ test('a picture behind the canvas is the right way round', async ({ page }) => {
   for (const eye of [0, 4]) [[0, 0, 255], [0, 255, 0], [255, 0, 255], [255, 255, 0]].forEach((c, i) => { is(at[eye + i]!, c); });
 });
 
+test('a picture behind the canvas is there once: past its edges there is only its light', async ({ page }) => {
+  await seen(page, 'mode=raf&behind=picture', 'blob:');
+  const { ends, below } = await page.evaluate(() => {
+    const { canvas } = (window.__tab2vr as unknown as Inside).behind!.page.shown!, { width: w, height: h } = canvas, ctx = canvas.getContext('2d')!, at = (x: number, y: number) => [...ctx.getImageData(Math.min(w - 1, Math.floor(x * w)), Math.min(h - 1, Math.floor(y * h)), 1, 1).data];
+    return { ends: [[0, 0.5], [1, 0.5], [0.5, 0], [0.5, 1], [0, 0], [1, 1]].map(([x, y]) => at(x!, y!)), below: [0.49, 0.51].map((x) => at(x, 0.85)) };
+  });
+  for (const c of ends) c.forEach((n, k) => { expect(Math.abs(n - ends[0]![k]!), JSON.stringify(ends)).toBeLessThan(6); });
+  below[0]!.forEach((n, k) => { expect(Math.abs(n - below[1]![k]!), 'a sharp edge below the picture').toBeLessThan(40); });
+});
+
 for (const behind of ['dark', 'solid']) test(`nothing is drawn behind the world, ${behind}`, async ({ page }) => {
   await seen(page, `mode=raf&behind=${behind}`, null);
 });
