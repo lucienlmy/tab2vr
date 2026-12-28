@@ -6,12 +6,14 @@ const PLACES = 8;
 const WHILE = 6000; // ms: older places are of another swing
 const WIDE = 0.35; // radians between the first and the furthest of them
 const EXACT = 0.04; // of the way to what it goes round
-const STAYS = 0.03, AGREE = 3; // the same from one guess to the next, and how many: a plane that stalls stands still for a moment as well
+const STAYS = 0.1, HOLDS = 400; // of that way, ms: a plane that stalls stands still as well, but only for a moment
 const BEFORE = 0.8; // cosine: that is in the middle of its picture, more or less
 const RISES = 0.55; // how much of straight up it looks: a camera behind who walks would be under the ground there
 const LOST = 1500; // ms without it in the picture: the page shows something else
 const GONE = 4; // times as far as it was, or as near: a zoom is less
 
+/** `inside`: where it is in the camera's picture: right, up, ahead. */
+interface Found { middle: Vec; far: number; inside: Vec }
 interface Spot { pos: Vec; dir: Vec; up: Vec; at: number }
 const dot = (a: Vec, b: Vec): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const cross = (a: Vec, b: Vec): Vec => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
@@ -27,11 +29,13 @@ export class SwingWatch {
   private spots: Spot[] = [];
   private middle: Vec | null = null;
   private far = 0;
-  private guess: Vec | null = null;
-  private same = 0;
+  private guess: Found | null = null;
+  private held = 0;
   private seen = 0;
 
-  forget(): void { this.on = false; this.spots = []; this.middle = this.guess = null; this.same = 0; }
+  forget(): void { this.on = false; this.spots = []; this.middle = this.guess = null; }
+  /** It may be on in a moment. */
+  get guesses(): boolean { return !!this.guess; }
 
   /** `least`: nearer than that it is the player's own head. Returns whether `on` has changed. */
   poll({ pos, dir, up }: { pos: Vec; dir: Vec; up: Vec }, now: number, least: number): boolean {
@@ -39,10 +43,17 @@ export class SwingWatch {
     if (!last || angle(last.dir, dir) > TURN) {
       this.spots = [...spots.filter((s) => now - s.at < WHILE), { pos, dir, up, at: now }].slice(-PLACES);
       const found = this.spots.length > PLACES / 2 ? this.around(least) : null;
-      const { guess } = this;
-      this.same = found && guess && Math.hypot(found.middle[0] - guess[0], found.middle[1] - guess[1], found.middle[2] - guess[2]) < found.far * STAYS ? this.same + 1 : 0;
-      this.guess = found && found.middle;
-      if (found && this.same >= AGREE && (on || dir[1] > RISES)) { this.middle = found.middle; this.far = found.far; this.seen = now; this.on = true; }
+      if (found) {
+        if (!this.guess) this.held = now;
+        this.guess = found;
+      }
+    }
+    const { guess } = this;
+    if (guess) {
+      const { middle, far, inside } = guess, side = cross(dir, up), off = each((k) => pos[k] + side[k] * inside[0] + up[k] * inside[1] + dir[k] * inside[2] - middle[k]);
+      if (Math.hypot(...off) > far * STAYS) this.guess = null;
+      // Once it is on, a better guess may follow what drifts away slowly.
+      else if (now - this.held > HOLDS && (on || dir[1] > RISES)) { this.middle = middle; this.far = far; this.seen = now; this.on = true; }
     }
     if (this.on && this.middle) {
       const to: Vec = [this.middle[0] - pos[0], this.middle[1] - pos[1], this.middle[2] - pos[2]], far = Math.hypot(...to);
@@ -53,7 +64,7 @@ export class SwingWatch {
   }
 
   /** What stays where it is, and also where it is in the camera's picture, in all these places: pos + turn × inside = middle. */
-  private around(least: number): { middle: Vec; far: number } | null {
+  private around(least: number): Found | null {
     const { spots } = this, n = spots.length;
     if (!spots.some((s) => angle(s.dir, spots[0]!.dir) > WIDE)) return null;
     // Of each place the three sides of the camera: right, up, ahead.
@@ -69,6 +80,6 @@ export class SwingWatch {
     if (!(far > least) || inside[2] < far * BEFORE) return null;
     const at = spots.map((s, i) => each((k) => s.pos[k] + sides[i]![0][k] * inside[0] + sides[i]![1][k] * inside[1] + sides[i]![2][k] * inside[2]));
     const middle = each((k) => at.reduce((sum, p) => sum + p[k], 0) / n);
-    return at.every((p) => Math.hypot(p[0] - middle[0], p[1] - middle[1], p[2] - middle[2]) < far * EXACT) ? { middle, far } : null;
+    return at.every((p) => Math.hypot(p[0] - middle[0], p[1] - middle[1], p[2] - middle[2]) < far * EXACT) ? { middle, far, inside } : null;
   }
 }

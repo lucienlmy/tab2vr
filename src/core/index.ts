@@ -2419,7 +2419,7 @@ export class Tab2VR {
       const ship = this.swing.on;
       if (place && !ship && (this.settings.levelHorizon || this.loops.open) && !this.ui.menu) this.goOver(this.loops.poll(place.dir, place.roll, now()));
       // Where the hand or the head turns the page's view, a look up is the player's own.
-      if (place && !ship && this.settings.levelHorizon && !this.ui.menu && this.controls?.channel && !this.controls.mouse && !this.help?.climbs && [this.rise.poll(place.pos, place.dir, now()), !this.rig?.round.on && !this.planet.guesses && this.globe.poll(place.pos, place.dir, place.up, now())].some(Boolean)) this.goAlong();
+      if (place && !ship && this.settings.levelHorizon && !this.ui.menu && this.controls?.channel && !this.controls.mouse && !this.help?.climbs && [this.rise.poll(place.pos, place.dir, now()) && !this.swing.guesses, !this.rig?.round.on && !this.planet.guesses && this.globe.poll(place.pos, place.dir, place.up, now())].some(Boolean)) this.goAlong();
       if (this.controls && place) {
         this.watchControls(place, hands);
         this.pollCursor(v, place.dir, hands);

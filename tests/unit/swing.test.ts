@@ -45,3 +45,16 @@ it('a plane that stalls stands still for a moment, and falls: not that', () => {
   const w = new SwingWatch(), t = { at: 0 };
   expect(swing(w, 0, 1.3, t, (a, i) => behind(a, 0, [0, 6 * Math.sin(i / 25), -6 * Math.cos(i / 25)]))).toBe(false);
 });
+
+it('a quick climb at 20 frames a second, with a camera that comes after the ship and settles for long', () => {
+  const w = new SwingWatch();
+  let pitch = 0, aim = 0, at = 0, when = 0;
+  for (let i = 0; i < 100; i++) {
+    aim = Math.min(1.4, aim + 0.05);
+    pitch += (aim - pitch) * 0.25;
+    // It lags behind: the ship slides down in its picture as long as it climbs.
+    if (w.poll(behind(pitch, 0, [0, 0, 0], [0, -1.5 - (aim - pitch), -8]), (at += 50), 1)) when ||= at;
+  }
+  expect(w.on).toBe(true);
+  expect(when).toBeLessThan(1800);
+});
