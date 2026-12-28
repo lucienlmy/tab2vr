@@ -405,8 +405,9 @@ export function* readingPageUi(win: Window & typeof globalThis, cover?: string, 
     const selected = chosen && room !== 'screen';
     // Many pages make the shade under a window a button, so that a click beside the window closes it.
     const shade = button && !input && !el.textContent?.trim() && el instanceof win.HTMLElement && el.offsetWidth * el.offsetHeight > width * height * 0.8;
-    if (coloured && !own && (!button || shade) && !selected && !input && el instanceof win.HTMLElement && (!menus || (!full && menus.some((menu) => menu.contains(el))))) { readPlate(el); if (!el.firstChild) readHung(el); readTold(el); return; }
-    if (room === 'window') readPlate(el as HTMLElement); // the light around it tells that this is a menu, but it is a window all the same
+    const inMenu = !menus || (!full && menus.some((menu) => holds(menu, el)));
+    if (coloured && !own && (!button || shade) && !selected && !input && el instanceof win.HTMLElement && inMenu) { readPlate(el); if (!el.firstChild) readHung(el); readTold(el); return; }
+    if (room === 'window' && inMenu) readPlate(el as HTMLElement); // the light around it tells that this is a menu, but it is a window all the same
     if (!button && !selected && !plate && !full && !input && tag !== 'select' && tag !== 'textarea') return;
     const r = el.getBoundingClientRect();
     const { opacity, clip, linear } = inherited(el);
@@ -605,7 +606,7 @@ export type Panels = Array<{ el: Element; box: Rect; dark: number }>;
 /** What a filled panel hides from the eyes is not on the screen either. The page may let the mouse through it, so that it cannot be asked what is on top. */
 export function isHidden(win: Window, panels: Panels, el: Element, at: Rect, above = isAbove): boolean {
   const x = at.x + at.w / 2, y = at.y + at.h / 2;
-  const over = panels.filter(({ el: p, box: b }) => b !== at && x > b.x && x < b.x + b.w && y > b.y && y < b.y + b.h && !p.contains(el) && !el.contains(p));
+  const over = panels.filter(({ el: p, box: b }) => b !== at && x > b.x && x < b.x + b.w && y > b.y && y < b.y + b.h && !holds(p, el) && !holds(el, p));
   const left = (of: Panels) => of.reduce((n, { dark }) => n * (1 - dark), 1) <= LEFT + 1e-6;
   return left(over) && left(over.filter((p) => above(win, p.el, el))); // asking what is above takes the most time
 }
@@ -616,14 +617,14 @@ export function isGone(win: Window, panels: Panels, el: Element, at: Rect, above
 /** The panels that lie over a part of it and let nothing through: a window over the cards of a menu. That part is not on the screen either. */
 export function coveredBy(win: Window, panels: Panels, el: Element, at: Rect, above = isAbove): Rect[] {
   return panels.filter(({ el: p, box: b, dark }) => dark >= SOLID && b !== at && b.x < at.x + at.w && b.x + b.w > at.x && b.y < at.y + at.h && b.y + b.h > at.y &&
-    !p.contains(el) && !el.contains(p) && above(win, p, el)).map(({ box: { x, y, w, h } }) => ({ x, y, w, h }));
+    !holds(p, el) && !holds(el, p) && above(win, p, el)).map(({ box: { x, y, w, h } }) => ({ x, y, w, h }));
 }
 /** How much light of it is left under the panels that let some of it through: the shade that a page lays over its menu when it opens a window on it, 0–1. */
 export function lightOn(win: Window, panels: Panels, el: Element, at: Rect, above = isAbove): number {
   const x = at.x + at.w / 2, y = at.y + at.h / 2;
   let light = 1;
   for (const { el: p, box: b, dark } of panels) {
-    if (dark < SOLID && b !== at && x > b.x && x < b.x + b.w && y > b.y && y < b.y + b.h && !p.contains(el) && !el.contains(p) && above(win, p, el)) light *= 1 - dark;
+    if (dark < SOLID && b !== at && x > b.x && x < b.x + b.w && y > b.y && y < b.y + b.h && !holds(p, el) && !holds(el, p) && above(win, p, el)) light *= 1 - dark;
   }
   return Math.round(light * 20) / 20;
 }
@@ -631,8 +632,27 @@ const SOLID = 0.85; // of what is behind it
 const REST = 4; // px: a thinner edge is not worth drawing
 const PANEL = 0.04; // of the window: a smaller one is a bar or a button
 
+/** `contains` ends at a shadow root: what a page builds in one stands in the element that has it all the same. */
+export function holds(a: Element, b: Element): boolean {
+  if (a.contains(b)) return true;
+  for (let host = hostOf(b); host; host = hostOf(host)) if (a.contains(host)) return true;
+  return false;
+}
+const hostOf = (el: Element): Element | undefined => (el.getRootNode() as Partial<ShadowRoot>).host;
+/** The two as they stand in one tree: what is in a shadow root is where the element that has it is. */
+function inOneTree(a: Element, b: Element): [Element, Element] {
+  const from: Element[] = [];
+  for (let e: Element | undefined = a; e; e = hostOf(e)) from.push(e);
+  for (let e: Element | undefined = b; e; e = hostOf(e)) {
+    const root = e.getRootNode(), same = from.find((f) => f.getRootNode() === root);
+    if (same) return [same, e];
+  }
+  return [a, b];
+}
+
 /** Is `a` painted over `b`? Neither holds the other. */
 export function isAbove(win: Window, a: Element, b: Element): boolean {
+  [a, b] = inOneTree(a, b);
   let top: Element | null = a;
   while (top && !top.contains(b)) top = top.parentElement;
   // Where it stands among all that is in the ancestor of both: the outermost element with a level of its own counts.

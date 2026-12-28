@@ -567,6 +567,33 @@ test('a game with a profile: a shade that the page lays over its world beside th
   expect(await errors(page)).toEqual([]);
 });
 
+for (const profile of [true, false]) test(`${profile ? 'a game with a profile' : 'without a profile'}: what a page builds in a shadow root on its window stands on the window, and a window over it covers it`, async ({ page }) => {
+  if (profile) await page.addInitScript(() => {
+    const find = Array.prototype.find;
+    Array.prototype.find = function (this: Array<{ id?: string }>, ...args: Parameters<typeof find>) {
+      if (!this.some((p) => p?.id === 'ridgeline-mtb')) return find.apply(this, args);
+      Array.prototype.find = find;
+      return { id: 'test', match: [], settings: { hud: true }, menus: '.menu' };
+    } as typeof find;
+  });
+  await open(page, 'three=three');
+  await page.evaluate(() => {
+    const button = (x: number, text: string) => `<button style="position:absolute;left:${x}px;top:420px;width:160px;height:50px">${text}</button>`;
+    document.body.insertAdjacentHTML('beforeend', `<div class="menu" style="position:fixed;inset:0;z-index:5"><div style="position:absolute;left:300px;top:100px;width:680px;height:500px;background:#112">
+      ${button(40, 'Resume')}${button(240, 'Restart')}${button(440, 'Quit')}<div id="strip" style="position:absolute;left:140px;top:150px"></div></div></div>
+      <div class="menu" id="news" hidden style="position:fixed;left:350px;top:150px;width:580px;height:300px;background:#112;z-index:6"><button style="position:absolute;left:200px;top:230px;width:140px;height:50px">Later</button></div>`);
+    document.getElementById('strip')!.attachShadow({ mode: 'open' }).innerHTML = '<button style="width:400px;height:150px;border:0;background:#0ff"></button>';
+  });
+  await page.evaluate(() => { for (const c of document.querySelectorAll<HTMLElement>('canvas')) for (let e: HTMLElement | null = c; e && e !== document.body; e = e.parentElement) e.style.pointerEvents = 'none'; });
+  const seen = async () => { const { left, right } = await eyes(page, 'cyan'); return Math.min(left.count, right.count); };
+  await expect.poll(seen, 'it is on the window').toBeGreaterThan(5000);
+  await page.evaluate(() => { document.getElementById('news')!.hidden = false; });
+  await expect.poll(seen, 'under the other window').toBeLessThan(300);
+  await page.evaluate(() => { document.getElementById('news')!.hidden = true; });
+  await expect.poll(seen, 'that window is closed').toBeGreaterThan(5000);
+  expect(await errors(page)).toEqual([]);
+});
+
 test('a menu that covers the HUD: only it is shown, with its pictures, and a double click works', async ({ page }) => {
   await page.addInitScript(() => {
     const find = Array.prototype.find;
