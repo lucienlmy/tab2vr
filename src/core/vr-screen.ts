@@ -3,7 +3,7 @@ import type { Hung } from './flat-world';
 import type { BufferAttribute, Matrix4, Mesh, MeshBasicMaterial, Quaternion, Texture, Vector3 } from 'three';
 import { meshesOf } from './any-mesh';
 import { CURSOR, DOT, DOWN, drawArrow, drawDot, drawRay, FlatScreen, onCpu, rayStrip, tileCanvas, TILES, type Tile } from './flat-screen';
-import { placeFar, type FarMark, type Flat, type Sight } from './far-marks';
+import { placeFar, placeName, type FarMark, type Flat, type Sight } from './far-marks';
 import type { CardPicture } from './hand-cards';
 import type { Laser } from './laser';
 import { paintMark } from './page-drawings';
@@ -243,7 +243,8 @@ export class VrScreen extends FlatScreen<MeshTile> {
       const { style } = mark.el;
       s.mesh.visible = mark.el.isConnected && style.display !== 'none' && style.visibility !== 'hidden' && style.opacity !== '0' && at.every(Number.isFinite) && Math.abs(at[4]) < size.w * 4 && Math.abs(at[5]) < size.h * 4; // -9999px: it is behind the player
       if (!s.mesh.visible) return;
-      this.put(s.mesh, placeFar(at, { ...box, x: box.x - mx, y: box.y - my }, size, world!.sight, inside(world!.far[i] || distance), !!mark.fit));
+      const part = { ...box, x: box.x - mx, y: box.y - my }, far = inside(world!.far[i] || distance), up = rig.world.elements;
+      this.put(s.mesh, mark.fit || 'getScreenCTM' in mark.el ? placeFar(at, part, size, world!.sight, far, !!mark.fit) : placeName(at, part, size, world!.sight, far, [up[4]!, up[5]!, up[6]!]));
       if (s.key === mark.key || (mark.fit && s.of === mark.el && spent > PAINTING)) return; // the next frame paints it
       const began = win.performance.now();
       s.key = mark.key;

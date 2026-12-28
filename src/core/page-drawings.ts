@@ -152,6 +152,12 @@ export class PageDrawings {
             const inside = p.line ? p.wide / 2 : 0, size: Record<string, number> = { x: p.x + inside, y: p.y + inside, width: p.w - 2 * inside, height: p.h - 2 * inside, rx: Math.max(0, p.round - inside), ry: Math.max(0, p.round - inside) }, o = a * p.a;
             shapes.push({ d: outline('rect', (k) => size[k]!), m: over([sx * kx, 0, 0, sy * ky, (b.left - at[4]) * kx, (b.top - at[5]) * ky], p.turn as unknown as Flat).map((v) => round(v, 1000)), ...(p.fill && { fill: p.fill }), ...(p.line && { line: p.line, w: p.wide }), ...(o < 1 && { a: round(o, 20) }) });
           }
+          const tip = e instanceof win.HTMLElement ? arrowOf(e, cs) : null;
+          if (tip) { // its middle is where that of its rectangle is, however it is turned
+            const l = local(b, 1), turn = cs.transform === 'none' ? NONE : flat(new win.DOMMatrixReadOnly(cs.transform));
+            for (const { d, fill } of tip) shapes.push({ d, m: [turn[0], turn[1], turn[2], turn[3], l.x + l.w / 2, l.y + l.h / 2].map((v) => round(v, 1000)), fill, ...(a < 1 && { a: round(a, 20) }) });
+            continue;
+          }
           if ((!fill && !line) || b.width < 1 || b.height < 1) continue;
           const l = local(b, 1), corner = cs.borderTopLeftRadius, radius = corner.endsWith('%') ? (parseFloat(corner) / 100) * Math.min(l.w, l.h) : parseFloat(corner) || 0, size: Record<string, number> = { x: round(l.x), y: round(l.y), width: round(l.w), height: round(l.h), rx: radius, ry: radius };
           shapes.push({ d: outline('rect', (k) => size[k]!), m: [1, 0, 0, 1, 0, 0], ...(fill && { fill }), ...(line && { line, w: parseFloat(cs.borderTopWidth) }), ...(a < 1 && { a: round(a, 20) }) });
@@ -382,6 +388,16 @@ function pathOf(d: string): Path2D {
 }
 
 /** One piece of it, `s` pixels for one of its own units; the context is set so that (0, 0) is the corner of its box. */
+/** Arrows are often made of nothing but borders: a box without a size, some of whose sides can't be seen. Each of the others is a triangle. About its middle. */
+export function arrowOf(e: HTMLElement, cs: CSSStyleDeclaration): Array<{ d: string; fill: string }> | null {
+  if (e.clientWidth || e.clientHeight || e.firstChild) return null;
+  const side = (n: 'Top' | 'Right' | 'Bottom' | 'Left') => ({ w: cs[`border${n}Style`] === 'none' ? 0 : parseFloat(cs[`border${n}Width`]) || 0, c: cs[`border${n}Color`] });
+  const [t, r, b, l] = [side('Top'), side('Right'), side('Bottom'), side('Left')], all = [t, r, b, l], w = l.w + r.w, h = t.w + b.w;
+  if (!w || !h || !all.some((s) => s.w && alphaOf(s.c) < FAINT) || e.offsetWidth !== Math.round(w) || e.offsetHeight !== Math.round(h)) return null;
+  const at = (x: number, y: number) => `${x - w / 2} ${y - h / 2}`, tip = at(l.w, t.w), [a, c, d, f] = [at(0, 0), at(w, 0), at(w, h), at(0, h)];
+  return all.map((s, i) => ({ s, d: `M${[[a, c], [c, d], [d, f], [f, a]][i]!.join('L')}L${tip}Z` })).filter(({ s }) => s.w && alphaOf(s.c) >= FAINT).map(({ s, d }) => ({ d, fill: s.c }));
+}
+
 export function paintMark(ctx: CanvasRenderingContext2D, { box, shapes, texts, pictures = [] }: FarMark, s: number, tall = 1): void {
   ctx.save();
   ctx.setTransform(s, 0, 0, s, -box.x * s, -box.y * s);

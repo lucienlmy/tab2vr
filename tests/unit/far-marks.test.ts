@@ -1,6 +1,6 @@
 import { Matrix4, PerspectiveCamera, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
-import { MarkPlaces, NONE, over, placeFar, undo, type Flat } from '../../src/core/far-marks';
+import { MarkPlaces, NONE, over, placeFar, placeName, undo, type Flat } from '../../src/core/far-marks';
 
 const camera = new PerspectiveCamera(60, 16 / 9, 0.1, 1000), lens = camera.projectionMatrix.elements;
 camera.position.set(3, 5, -2);
@@ -36,6 +36,23 @@ describe('marks out in the world', () => {
     const eye = new PerspectiveCamera(95, 0.93), wide = { ...sight, lens: eye.projectionMatrix.elements }, box = { x: -10, y: -10, w: 20, h: 20 };
     const size = (s: typeof sight, axis: 0 | 4) => { const m = placeFar([1, 0, 0, 1, 640, 360], box, window, s, 10); return Math.hypot(m[axis]!, m[axis + 1]!, m[axis + 2]!); };
     for (const axis of [0, 4] as const) expect(size(wide, axis)).toBeCloseTo(size(sight, axis));
+  });
+
+  it('a name stands upright and faces the player, on its thing and as large as before, also when the page looks down on it', () => {
+    const above = new PerspectiveCamera(60, 16 / 9, 0.1, 1000);
+    above.position.set(0, 14, 10);
+    above.rotation.set(-0.95, 0, 0);
+    above.updateMatrixWorld();
+    const p = above.projectionMatrix.elements, s = { world: above.matrixWorld.elements, lens: p, own: p }, thing = new Vector3(-6, 1.6, 0), v = thing.clone().project(above);
+    const at: Flat = [1, 0, 0, 1, ((v.x + 1) / 2) * window.w, ((1 - v.y) / 2) * window.h], far = -thing.clone().applyMatrix4(above.matrixWorldInverse).z, box = { x: -30, y: -10, w: 60, h: 20 };
+    const m = new Matrix4().fromArray(placeName(at, box, window, s, far, [0, 1, 0])), was = new Matrix4().fromArray(placeFar(at, box, window, s, far)), axis = (of: Matrix4, i: number) => new Vector3().setFromMatrixColumn(of, i);
+    expect(new Vector3(0.5, 0.5, 0).applyMatrix4(m).distanceTo(thing)).toBeLessThan(1e-3);
+    for (const i of [0, 1]) expect(axis(m, i).length()).toBeCloseTo(axis(was, i).length());
+    expect(axis(m, 0).y, 'level').toBeCloseTo(0);
+    expect(axis(m, 1).y, 'down').toBeLessThan(0);
+    const to = above.position.clone().sub(thing).normalize();
+    for (const i of [0, 1]) expect(axis(m, i).dot(to)).toBeCloseTo(0);
+    expect(axis(m, 0).cross(axis(m, 1).negate()).dot(to), 'its front').toBeGreaterThan(0);
   });
 
   it('hears the camera of the game after that of the title', () => {

@@ -106,6 +106,26 @@ export function placeFar(at: Flat, box: Rect, window: Size, { world: m, lens: p,
   return [...right, 0, ...down, 0, ...turn(0, 0, 1), 0, ...from.map((v, i) => v + m[12 + i]!), 1];
 }
 
+/**
+ * The same for a name: it stands upright before the player and faces him. A page that looks down on its world draws its names level on the screen; as
+ * they lie in the plane of that screen, they would lean to the side for a player who looks straight ahead. `up`: the player's. Its size stays.
+ */
+export function placeName(at: Flat, box: Rect, window: Size, sight: Sight, distance: number, up: readonly [number, number, number]): number[] {
+  const to = placeFar(at, box, window, sight, distance), m = sight.world;
+  if (at[1] || at[2] || !(at[4] || at[5]) || !box.w || !box.h) return to;
+  const one = placeFar(at, { x: 0, y: 0, w: 1, h: 1 }, window, sight, distance), size = (i: number) => Math.hypot(to[i]!, to[i + 1]!, to[i + 2]!);
+  const unit = (v: readonly number[]) => { const n = Math.hypot(v[0]!, v[1]!, v[2]!); return n > 1e-9 ? v.map((x) => x / n) : null; };
+  const cross = (a: readonly number[], b: readonly number[]) => [a[1]! * b[2]! - a[2]! * b[1]!, a[2]! * b[0]! - a[0]! * b[2]!, a[0]! * b[1]! - a[1]! * b[0]!];
+  const back = unit([0, 1, 2].map((i) => m[12 + i]! - one[12 + i]!)), straight = unit(up);
+  if (!back || !straight) return to;
+  const along = Math.abs(back[0]! * straight[0]! + back[1]! * straight[1]! + back[2]! * straight[2]!);
+  const right = unit(cross(along > STEEP ? [m[4]!, m[5]!, m[6]!] : straight, back)); // right above or below him there is no upright: as the page has it
+  if (!right) return to;
+  const down = cross(right, back), w = size(0), h = size(4), x = (box.x / box.w) * w, y = (box.y / box.h) * h;
+  return [...right.map((v) => v * w), 0, ...down.map((v) => v * h), 0, ...back, 0, ...[0, 1, 2].map((i) => one[12 + i]! + right[i]! * x + down[i]! * y), 1];
+}
+const STEEP = 0.97; // 14 degrees from straight up or down
+
 interface Point { x: number; y: number; z: number }
 const MOST = 200, AGREED = 6, CLOSE = 3, ABOVE = 90; // times; px: at the very place, and a name over somebody's head
 
