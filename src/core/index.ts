@@ -134,6 +134,7 @@ const CONTROLS_KEY = 'tab2vr.controls';
 /** The middle of a HUD on a canvas, a fraction of its height: what the page has there to aim with. */
 const AIM_HOLE = 0.1;
 const WORDS_MS = 5000;
+const UPRIGHT = 0.3; // radians that the page's camera still leans to a side
 const MANY_ELEMENTS = 2500; // no game: a page to read, where a press must not wait
 const PADDED_MS = 500; // a page lets go of the mouse in the next frame, but that may be a slow one
 const USED_MS = 2500; // the door of a car takes its time
@@ -1680,6 +1681,7 @@ export class Tab2VR {
     else if (!this.ui.menu) swing.poll(place, now, rig.meter);
     const over = swing.on ? this.loops.poll(place.dir, place.roll, now) : null;
     if (over) rig.ship = over === 'jolt' ? 'tilts' : 'along';
+    else if (rig.ship === 'along' && !this.loops.open && Math.abs(place.roll) < UPRIGHT) rig.ship = 'tilts'; // all the way round, and he need not lean any more
     if ((rig.ship !== 'level') === swing.on) return;
     rig.ship = swing.on ? 'tilts' : 'level';
     this.log.note(swing.on ? 'the page looks up at a ship that stays in its place: the player looks up and down with it' : 'the ship is gone: the player looks level again');
