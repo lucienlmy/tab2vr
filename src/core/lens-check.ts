@@ -10,6 +10,8 @@ import type { Material, Object3D, WebGLRenderer, WebGLRenderTarget } from './thr
 /** Of the way from the middle to the edge; whole pixels of the small picture. */
 const NEAR = 24 / 128, FAR = 72 / 128;
 export const SPOTS = [[NEAR, 0], [-NEAR, 0], [0, NEAR], [0, -NEAR], [FAR, 0], [-FAR, 0], [0, FAR], [0, -FAR]] as const;
+type Spots = readonly (readonly [number, number])[];
+const ACROSS: Spots = SPOTS.filter(([x]) => x), UPRIGHT: Spots = SPOTS.filter(([x]) => !x), NONE: Spots = [];
 const SIDE = 256; // pixels
 export const SPOT = 4 / 128; // half of its size
 const SOON = 3, LATER = 12, AGAIN = 60, LONG = 1500; // frames
@@ -17,6 +19,7 @@ const STEADY = 90; // frames: what changes more often is the time, or the speed 
 const USELESS = 3; // looks at the lens
 const CERTAIN = 0.03; // rain on a windscreen bends the picture too: the same lens comes out this much stronger or weaker
 const ENOUGH = 5; // looks for a smaller difference than that: the one in the middle counts
+const TOGETHER = 0.5; // as bright as this, next to a spot itself, between two of them
 const DOUBTS = 6; // looks one after another that each show something else: then less often
 const TRIES = 5; // to see spots in a picture that is made straight
 const BENT = 0.012; // less than this can't be told from the pixels
@@ -42,13 +45,26 @@ export function comesTo(lit: ArrayLike<number>, dark: ArrayLike<number>, side: n
   return { x: ((sx / sum) / side) * 2 - 1, y: ((sy / sum) / side) * 2 - 1 };
 }
 
+/**
+ * A page that blurs what is near or far, or lets everything bright glow far around, runs the spots next to the middle into each other: each of them seems
+ * to be nearer to it than it is, and that looks like a lens. In a line of its own a spot has the same on either side.
+ */
+export function runTogether(lit: ArrayLike<number>, dark: ArrayLike<number>, side = SIDE): boolean {
+  const at = (x: number, y: number) => {
+    const i = (Math.floor(((y + 1) / 2) * side) * side + Math.floor(((x + 1) / 2) * side)) * 4;
+    return Math.max(0, lit[i]! + lit[i + 1]! + lit[i + 2]! - dark[i]! - dark[i + 1]! - dark[i + 2]!);
+  };
+  const h = NEAR / 2, between = [at(h, h), at(-h, h), at(h, -h), at(-h, -h)].sort((p, q) => p - q), spots = SPOTS.slice(0, 4).map(([x, y]) => at(x, y)).sort((p, q) => p - q);
+  return between[1]! > spots[2]! * TOGETHER; // the player's hands may be over one of them
+}
+
 /** How strong the page's lens has to be for the middle to come out as large as it is, if the page bends its picture. 0: it doesn't. */
 export const strengthOf = (lit: ArrayLike<number>, dark: ArrayLike<number>, side = SIDE): number | null => lensIn(lit, dark, side)?.strength ?? null;
 
-/** The same, and how the picture is bent away from its middle. */
-export function lensIn(lit: ArrayLike<number>, dark: ArrayLike<number>, side = SIDE): Lens | null {
+/** The same, and how the picture is bent away from its middle. `upright`: the picture with the spots above and below the middle, if they have one of their own. */
+export function lensIn(lit: ArrayLike<number>, dark: ArrayLike<number>, side = SIDE, upright = lit): Lens | null {
   const scale: (number | null)[] = SPOTS.map(([x, y]) => {
-    const far = Math.max(Math.abs(x), Math.abs(y)), p = comesTo(lit, dark, side, x, y, far > 0.3 ? 0.24 : 0.09), out = !p ? 0 : x ? p.x / x : p.y / y;
+    const far = Math.max(Math.abs(x), Math.abs(y)), p = comesTo(x ? lit : upright, dark, side, x, y, far > 0.3 ? 0.24 : upright === lit ? 0.09 : 0.18), out = !p ? 0 : x ? p.x / x : p.y / y;
     return !p || Math.abs(x ? p.y : p.x) > 0.05 || out < 0.5 || out > 2 ? null : out;
   });
   // The hands of the player may be over one of them. More: it shakes, or this is something else.
@@ -88,6 +104,8 @@ export class LensCheck {
   private vain = 0;
   /** The numbers of the page's steps, and in which frame each of them was seen to change. */
   private readonly numbers = new WeakMap<object, { value: number; at: number; useless: number; lens: boolean; moved: boolean }>();
+  /** The page's picture runs the spots into each other: those beside the middle and those above and below it are sent one after the other. */
+  private apart = false;
   /** Those of them that may be about the lens. `lens`: it has been seen to change with this one. */
   private readonly suspects = new Set<{ at: number; useless: number; lens: boolean }>();
   private frame = 0;
@@ -113,7 +131,7 @@ export class LensCheck {
   again(waits = LATER): void { this.wanted = this.anew = true; this.waits = waits; this.vain = 0; }
 
   /** The same page, with another camera. */
-  like(other: LensCheck): void { this.strength = other.strength; this.bend = other.bend; this.grid.set(this.bend, this.strength); }
+  like(other: LensCheck): void { this.apart = other.apart; this.strength = other.strength; this.bend = other.bend; this.grid.set(this.bend, this.strength); }
 
   /** The page draws a step of its picture to the screen. */
   step(object: Object3D, camera: FlatCamera, draw: () => void): void {
@@ -143,12 +161,12 @@ export class LensCheck {
     const r = this.renderer, gl = r.getContext() as WebGL2RenderingContext, before = r.getRenderTarget() as WebGLRenderTarget | null;
     if (!gl.fenceSync || !before && !last.ready) return;
     const buffers: WebGLBuffer[] = [];
-    for (const spots of [true, false]) {
+    for (const spots of this.apart ? [ACROSS, UPRIGHT, NONE] : [SPOTS, NONE]) {
       const to = this.target ??= this.make(last);
       if (!to) return;
       this.looking = net ? 'straight' : 'bent';
       this.tried = [];
-      try { into(to, () => last.through((world) => this.paint(world && spots, world), screen)); } finally { this.looking = null; }
+      try { into(to, () => last.through((world) => this.paint(world ? spots : NONE, world), screen)); } finally { this.looking = null; }
       r.setRenderTarget(to);
       const buffer = gl.createBuffer()!, bound = gl.getParameter(gl.PIXEL_PACK_BUFFER_BINDING) as WebGLBuffer | null;
       gl.bindBuffer(gl.PIXEL_PACK_BUFFER, buffer);
@@ -187,18 +205,18 @@ export class LensCheck {
   }
 
   /** Into the page's buffer that is set now: black, and white spots. */
-  private paint(spots: boolean, solid: boolean): void {
+  private paint(spots: Spots, solid: boolean): void {
     const r = this.renderer, { state } = r, gl = r.getContext(), target = r.getRenderTarget() as WebGLRenderTarget;
     state.setScissorTest(false);
     state.buffers.color.setMask(true);
     state.buffers.depth.setMask(true);
     state.buffers.color.setClear(0, 0, 0, solid ? 1 : 0, false);
     gl.clear(gl.COLOR_BUFFER_BIT | (target.depthBuffer ? gl.DEPTH_BUFFER_BIT : 0));
-    if (spots) {
+    if (spots.length) {
       const { x, y, z, w } = target.viewport;
       state.setScissorTest(true);
       state.buffers.color.setClear(1, 1, 1, 1, false);
-      for (const [sx, sy] of SPOTS) {
+      for (const [sx, sy] of spots) {
         const a = Math.round(x + ((sx - SPOT + 1) / 2) * z), b = Math.round(x + ((sx + SPOT + 1) / 2) * z), c = Math.round(y + ((sy - SPOT + 1) / 2) * w), d = Math.round(y + ((sy + SPOT + 1) / 2) * w);
         state.scissor({ x: a, y: c, z: b - a, w: d - c } as never);
         gl.clear(gl.COLOR_BUFFER_BIT);
@@ -225,10 +243,16 @@ export class LensCheck {
     const gl = this.renderer.getContext() as WebGL2RenderingContext, { sync, buffers, tried } = this.sent!;
     if (gl.getSyncParameter(sync, gl.SYNC_STATUS) !== gl.SIGNALED) return;
     const bound = gl.getParameter(gl.PIXEL_PACK_BUFFER_BINDING) as WebGLBuffer | null;
-    const [lit, dark] = buffers.map((b) => { const px = new Uint8Array(SIDE * SIDE * 4); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, b); gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, px); return px; });
+    const pictures = buffers.map((b) => { const px = new Uint8Array(SIDE * SIDE * 4); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, b); gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, px); return px; });
     gl.bindBuffer(gl.PIXEL_PACK_BUFFER, bound);
     this.drop();
-    const lens = lensIn(lit!, dark!);
+    const lit = pictures[0]!, dark = pictures.at(-1)!, upright = pictures.length > 2 ? pictures[1]! : lit;
+    if (!this.apart && runTogether(lit, dark)) {
+      this.apart = true;
+      if (tried) this.untried = true; else { this.wanted = true; this.waits = SOON; }
+      return;
+    }
+    const lens = lensIn(lit, dark, SIDE, upright);
     if (tried) return this.judge(tried, lens);
     if (!lens) return; // nothing to be seen: another try
     const { strength } = lens;

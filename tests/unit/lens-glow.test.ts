@@ -85,3 +85,55 @@ describe('a page that bends its picture', () => {
     expect(said[1]!.frame - 600).toBeLessThan(5);
   });
 });
+
+/** Spots at these places in a picture that is out of focus: each becomes a round one with a soft edge, `blur` pixels wide to each side at half of its light. */
+function unfocused(spots: readonly (readonly number[])[], blur: number, bend = 0): Uint8Array {
+  const out = new Uint8Array(SIDE * SIDE * 4).fill(255);
+  for (let j = 0; j < SIDE; j++) for (let i = 0; i < SIDE; i++) {
+    const x = ((i + 0.5) / SIDE) * 2 - 1, y = ((j + 0.5) / SIDE) * 2 - 1, k = 1 - bend + bend * (x * x + y * y);
+    let light = 0;
+    for (const [sx, sy] of spots) {
+      const d = Math.hypot((x * k - sx!) * (SIDE / 2), (y * k - sy!) * (SIDE / 2));
+      light += Math.max(0, Math.min(1, (blur - d) / 16 + 0.5));
+    }
+    out.fill(Math.round(255 * Math.min(1, light) ** (1 / 2.2)), (j * SIDE + i) * 4, (j * SIDE + i) * 4 + 3);
+  }
+  return out;
+}
+
+/** What the check says about a page that is out of focus, more and less, and how many pictures each look has taken. */
+function saysUnfocused(frames: number, blur: (frame: number) => number, bend = 0): { said: number[]; looks: number[] } {
+  const known = new Map<string, Uint8Array>(), said: number[] = [], looks: number[] = [], set = { set: () => {} };
+  let frame = 0, painted: number[][] = [], bound: Uint8Array | null = null, inLook = 0;
+  const picture = () => { const key = JSON.stringify([painted, blur(frame)]); return known.get(key) ?? (known.set(key, unfocused(painted, blur(frame), bend)), known.get(key)!); };
+  const gl = {
+    fenceSync: () => { looks.push(inLook); inLook = 0; return {}; }, deleteSync: () => {}, getSyncParameter: () => 1, SIGNALED: 1, getParameter: () => null, bufferData: () => {}, readPixels: () => {}, deleteBuffer: () => {}, clear: () => {},
+    createBuffer: () => { inLook++; return picture(); }, bindBuffer: (_: number, b: Uint8Array | null) => { bound = b; }, getBufferSubData: (_: number, __: number, to: Uint8Array) => { to.set(bound!); },
+  };
+  const target = { viewport: { x: 0, y: 0, z: SIDE, w: SIDE }, clone: () => ({ texture: {}, setSize: () => {}, viewport: set, scissor: set }) };
+  const state = {
+    setScissorTest: () => {}, buffers: { color: { setMask: () => {}, setClear: () => {} }, depth: { setMask: () => {} } },
+    scissor: ({ x, y, z, w }: { x: number; y: number; z: number; w: number }) => { painted.push([((x + z / 2) / SIDE) * 2 - 1, ((y + w / 2) / SIDE) * 2 - 1]); },
+  };
+  const last = { numbers: () => [], hasSteps: () => true, ready: true, someTarget: () => target, through: (paint: (world: boolean) => void) => { painted = []; paint(true); } };
+  const renderer = { getContext: () => gl, getRenderTarget: () => target, setRenderTarget: () => {}, getClearAlpha: () => 1, setClearAlpha: () => {}, state };
+  const check = new LensCheck(renderer as never, (strength) => said.push(strength));
+  for (; frame < frames; frame++) { if (frame % 60 === 59) check.again(); check.fetch(); check.poll(last as never, {} as never, (_, draw) => draw()); }
+  return { said, looks };
+}
+
+describe('a page that is out of focus', () => {
+  it('runs the spots into each other, which looks like a lens', () => { expect(strengthOf(unfocused(SPOTS, 17), DARK)).toBeGreaterThan(1.02); });
+  it('has no lens, however much that changes', () => {
+    const { said, looks } = saysUnfocused(600, (frame) => 14 + (Math.floor(frame / 60) % 5));
+    expect(said).toEqual([]);
+    expect(looks[0]).toBe(2);
+    expect(looks.at(-1)).toBe(3);
+  });
+  it('has the lens that it has', () => {
+    const { said } = saysUnfocused(400, () => 17, 0.06);
+    expect(said).toHaveLength(1);
+    expect(said[0]).toBeCloseTo(strengthOf(shown({ bend: 0.06 }), DARK)!, 1);
+  });
+  it('a sharp page takes no more pictures than before', () => { expect(new Set(saysUnfocused(300, () => 5).looks)).toEqual(new Set([2])); });
+});
