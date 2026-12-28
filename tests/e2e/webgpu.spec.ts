@@ -456,6 +456,69 @@ test('a pipeline for each eye: the world is gone through once, and the second ey
   expect(errors).toEqual([]);
 });
 
+test('a pipeline for each eye: in a fight, where who is hit gets another material again and again, nobody is missing from either eye while its shader is built', async ({ page }, info) => {
+  const errors = await open(page, 'mode=pipeline&lights');
+  await page.evaluate(() => { (window.__tab2vr as { profile: unknown }).profile = { id: 'test', match: [], eyePipeline: true }; });
+  await enterVr(page);
+  await keepSize(page);
+  await page.waitForTimeout(1500);
+  const crowd = (visible: boolean) => page.evaluate((visible) => {
+    interface Coat { clone(): Coat; stencilWriteMask: number; color: { set(c: number): void } }
+    interface Thing { isMesh?: boolean; visible: boolean; material: Coat; clone(): Thing; position: { set(x: number, y: number, z: number): void }; scale: { setScalar(s: number): void } }
+    const w = window as unknown as { __crowd?: Thing[]; __shots?: Thing[]; __fight?: { hits: number; stop(): void } };
+    if (!w.__crowd) {
+      const { main } = (window.__tab2vr as unknown as { active: { selector: { main: { traverse(f: (o: Thing) => void): void; add(o: Thing): void } } } }).active.selector;
+      let one: Thing | null = null;
+      main.traverse((o) => { if (o.isMesh && !one) one = o; });
+      const make = (i: number, z: number, y: number) => { const o = one!.clone(); o.material = o.material.clone(); o.position.set((i % 4) * 0.4 - 0.6, y + Math.floor(i / 4) * 0.35, z); o.scale.setScalar(0.18); main.add(o); return o; };
+      w.__crowd = Array.from({ length: 12 }, (_, i) => make(i, 0.4, 1.1));
+      w.__shots = Array.from({ length: 4 }, (_, i) => make(i, 0.4, 0.75));
+      for (const o of w.__shots) { o.material.color.set(0x0000ff); o.visible = false; }
+    }
+    for (const o of w.__crowd) o.visible = visible;
+  }, visible);
+  /** Every hit is a material that the card has never drawn with. */
+  const fight = (on: boolean) => page.evaluate((on) => {
+    interface Coat { clone(): Coat; stencilWriteMask: number }
+    interface Thing { visible: boolean; material: Coat }
+    const w = window as unknown as { __crowd: Thing[]; __shots: Thing[]; __fight?: { hits: number; timer: number } };
+    if (!on) { clearInterval(w.__fight!.timer); return w.__fight!.hits; }
+    const other = (o: Thing, n: number) => { o.material = o.material.clone(); o.material.stencilWriteMask = n; };
+    const f = w.__fight = { hits: 0, timer: 0 };
+    f.timer = window.setInterval(() => {
+      const n = ++f.hits, shot = w.__shots[n % 4]!;
+      other(w.__crowd[(n * 5) % 12]!, n % 250);
+      shot.visible = !shot.visible;
+      if (shot.visible) other(shot, (n + 100) % 250);
+    }, 120);
+    return 0;
+  }, on);
+  const late = () => page.evaluate(() => { const { late } = window.__tab2vr as unknown as { late: { told: { late: number; before: number; longest: number } } | null }; return { ...late!.told }; });
+  await crowd(false);
+  await page.waitForTimeout(800);
+  const none = await eyes(page, 'red');
+  await crowd(true);
+  await page.waitForTimeout(1500);
+  const calm = await eyes(page, 'red'), before = await late();
+  await fight(true);
+  const during: Array<Awaited<ReturnType<typeof eyes>>> = [];
+  for (let i = 0; i < 10; i++) { during.push(await eyes(page, 'red')); if (i === 5) await info.attach('fight', { body: await page.screenshot(), contentType: 'image/png' }); }
+  const hits = await fight(false), told = await late();
+  await page.waitForTimeout(1500);
+  const over = await eyes(page, 'red');
+  info.annotations.push({ type: 'numbers', description: JSON.stringify({ none, calm, during, over, hits, before, told }) });
+  expect(told.late - before.late).toBeGreaterThan(5);
+  for (const side of ['left', 'right'] as const) {
+    const each = Math.abs(calm[side].count - none[side].count) / 12; // they stand before the red box
+    expect(each).toBeGreaterThan(20);
+    for (const d of [...during, over]) expect(Math.abs(d[side].count - calm[side].count)).toBeLessThan(each * 0.5);
+  }
+  await page.evaluate(() => window.__tab2vr.exit());
+  await expect.poll(() => page.evaluate(() => window.__tab2vr.presenting)).toBe(false);
+  expect((await report(page)).log.filter((l) => /error/i.test(l))).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
 test('a pipeline for each eye: things that read what the page draws before it are gone through once, and have the picture of their own eye', async ({ page }, info) => {
   const errors = await open(page, 'mode=pipeline&hardware&lights&early&shaded');
   await headsetLenses(page);
