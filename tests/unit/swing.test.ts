@@ -58,3 +58,15 @@ it('a quick climb at 20 frames a second, with a camera that comes after the ship
   expect(w.on).toBe(true);
   expect(when).toBeLessThan(1800);
 });
+
+it('from a map down to the ship, which climbs already: the way there does not count, and what is left of the climb is enough', () => {
+  const w = new SwingWatch();
+  let pitch = -1.5, far = 40000, at = 0, when = 0;
+  for (let i = 0; i < 120; i++) {
+    pitch += (1.4 - pitch) * 0.09;
+    far = Math.max(8, far * 0.7);
+    if (w.poll(behind(pitch, 0, [0, 0, 0], [0, -far * 0.18, -far]), (at += 40), 1)) when ||= at;
+  }
+  expect(w.on).toBe(true);
+  expect(when).toBeLessThan(2600);
+});
