@@ -439,8 +439,10 @@ export class UiMirror {
     yield;
     const world = this.game && this.worldSeen ? this.drawings.overWorld() : [], apart = this.state !== 'menu' && !!this.unreached?.();
     let names = this.game && this.labels ? yield* this.labels.finding(!this.hole, apart) : [];
+    // A profile picks what is shown of the HUD. An open menu is shown as on any other page: without its plates and shades a window that opens over it lets the menu through.
+    const opened = !this.game && !!this.page.menus && anyVisible(this.win.document, this.page.menus);
     let shaped = was === 'menu' || this.first || this.overGame; // what comes over the game is likely a menu
-    const read = () => readingPageUi(this.win, this.page.menusCover ? this.page.menus : undefined, this.hints, this.page.pinned, this.page.bars, this.page.plates, !!this.game, names.length ? [...world, ...names] : world, this.art, this.gameCanvas?.(), shaped);
+    const read = () => readingPageUi(this.win, this.page.menusCover ? this.page.menus : undefined, this.hints, this.page.pinned, this.page.bars, this.page.plates, !!this.game || opened, names.length ? [...world, ...names] : world, this.art, this.gameCanvas?.(), shaped);
     let layout = yield* read();
     yield;
     // While the card still has to hand over what is on them, they are the ones we have found before: without them nobody would need it, and it would be asked for again and again.
@@ -471,7 +473,7 @@ export class UiMirror {
     }
     if (content.state === 'menu' && this.state !== 'menu') screen.snap = true;
     if (pictures && content.state !== 'empty' && !settingsOpen) {
-      content.pictures = yield* readingPictures(this.win.document, this.page.pictures ?? found, content.state === 'menu' && this.page.menusCover ? this.page.menus : undefined, this.page.picturesHole, this.art, this.page.pictures || sheet ? undefined : layout.panels);
+      content.pictures = yield* readingPictures(this.win.document, this.page.pictures ?? found, content.state === 'menu' && this.page.menusCover ? this.page.menus : undefined, this.page.picturesHole, this.art, (this.page.pictures && !opened) || sheet ? undefined : layout.panels);
       if (sheet) for (const p of content.pictures) p.back = this.win.getComputedStyle(sheet).backgroundColor;
       else if (!this.page.pictures) for (const p of content.pictures) if (large(p) && 'getContext' in p.canvas) this.pieces.watch(p.canvas);
       for (const { canvas } of content.pictures) if ('getContext' in canvas && !this.renamed.has(canvas)) this.renamed.set(canvas, renameKeyCaps(canvas, () => this.hints));

@@ -509,6 +509,38 @@ for (const [what, html] of Object.entries({
   expect(await errors(page)).toEqual([]);
 });
 
+test('a game with a profile: a window that opens over its menu covers what is under it, buttons and pictures', async ({ page }) => {
+  await page.addInitScript(() => {
+    const find = Array.prototype.find;
+    Array.prototype.find = function (this: Array<{ id?: string }>, ...args: Parameters<typeof find>) {
+      if (!this.some((p) => p?.id === 'ridgeline-mtb')) return find.apply(this, args);
+      Array.prototype.find = find;
+      return { id: 'test', match: [], settings: { hud: true }, menus: '.menu', menusCover: true, pictures: '.icon' };
+    } as typeof find;
+  });
+  await open(page, 'three=three');
+  await page.evaluate(() => {
+    const c = Object.assign(document.createElement('canvas'), { width: 64, height: 64 }).getContext('2d')!;
+    c.fillStyle = '#0ff';
+    c.fillRect(0, 0, 64, 64);
+    document.body.insertAdjacentHTML('beforeend', `<div class="menu" style="position:fixed;inset:0">
+      <img class="icon" src="${c.canvas.toDataURL()}" style="position:absolute;left:360px;top:200px;width:400px;height:150px">
+      <button style="position:absolute;left:360px;top:350px;width:400px;height:150px;border:0;background:#0ff"></button><button style="position:absolute;left:360px;top:600px;width:200px;height:50px">Play</button></div>
+      <div class="menu" id="news" hidden style="position:fixed;left:520px;top:150px;width:500px;height:400px;background:#112"><button style="position:absolute;left:180px;top:320px;width:140px;height:50px">Later</button></div>`);
+  });
+  // The eyes are drawn on a canvas over the page: for whoever asks what is where it is not.
+  await page.evaluate(() => { for (const c of document.querySelectorAll<HTMLElement>('canvas')) for (let e: HTMLElement | null = c; e && e !== document.body; e = e.parentElement) e.style.pointerEvents = 'none'; });
+  const seen = async () => { const { left, right } = await eyes(page, 'cyan'); return Math.min(left.count, right.count); };
+  await expect.poll(seen, 'the whole of it').toBeGreaterThan(5000);
+  await page.waitForTimeout(500);
+  const whole = await seen(), left = async () => (await seen()) / whole;
+  await page.evaluate(() => { document.getElementById('news')!.hidden = false; });
+  await expect.poll(async () => { const n = await left(); return n > 0.3 && n < 0.5; }, 'what the window leaves of it: 160 of 400').toBe(true);
+  await page.evaluate(() => { document.getElementById('news')!.hidden = true; });
+  await expect.poll(left, 'the window is closed').toBeGreaterThan(0.9);
+  expect(await errors(page)).toEqual([]);
+});
+
 test('a menu that covers the HUD: only it is shown, with its pictures, and a double click works', async ({ page }) => {
   await page.addInitScript(() => {
     const find = Array.prototype.find;
