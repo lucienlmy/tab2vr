@@ -26,6 +26,12 @@ describe('standOf', () => {
     c.zoom = 2; c.updateProjectionMatrix();
     expect(standOf(c, [16 / 9])!.away).toBeCloseTo(before / 2, 5);
   });
+  it('is still that world when the page gives its camera the shape of an eye, and no other shape', () => {
+    const wide = slanted([40, 30, 45], [10, 0, 15]), eye = slanted([40, 30, 45], [10, 0, 15], 10, 0.9), shapes = [16 / 9, 0.9];
+    expect(standOf(eye, [16 / 9])).toBeNull();
+    for (const c of [wide, eye]) expect(standOf(c, shapes)!.away).toBeCloseTo(standOf(wide, [16 / 9])!.away, 5);
+    expect(standOf(slanted([40, 30, 45], [10, 0, 15], 10, 1.2), shapes)).toBeNull();
+  });
   it('is not for gauges, a map from above, a lamp, or a camera with perspective', () => {
     expect(standOf(slanted([0, 5, 20], [0, 5, 0]), [16 / 9])).toBeNull();
     expect(standOf(slanted([0, 50, 0.001], [0, 0, 0]), [16 / 9])).toBeNull();

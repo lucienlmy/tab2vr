@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { enterVr, eyes, frames } from './helpers';
+import { enterVr, eyes, frames, pass, pull } from './helpers';
 
 // Games about building and puzzles show their world at a slant, with a camera without perspective. There is no other camera on such a page.
 interface Report { picture: { mode: string } | null; sceneFound: boolean; log: string[] }
@@ -41,4 +41,32 @@ for (const slant of ['up', 'map']) test(`no world to step into: a camera without
   await page.waitForTimeout(1500);
   expect((await report(page)).sceneFound).toBe(false);
   await expect(page.locator('.bar span')).toContainText('without depth');
+});
+
+test('a game about building whose camera takes the shape of an eye goes on in VR, and the trigger builds where the right hand points', async ({ page }) => {
+  const errors = await open(page, 'mode=raf&slant=build');
+  await enterVr(page);
+  const shape = () => page.evaluate(() => { const c = (window as unknown as { __slant: { left: number; right: number; top: number; bottom: number } }).__slant; return (c.right - c.left) / (c.top - c.bottom); });
+  await expect.poll(shape, { message: 'the page was told another shape' }).toBeLessThan(1.5);
+  const cyan = async () => { const { left, right } = await eyes(page, 'cyan'); return Math.min(left.count, right.count); };
+  expect(await cyan()).toBe(0);
+  for (const [n, place] of ([[1.5, 0, 1], [-1.2, 0, 2.6]] as const).entries()) {
+    await page.evaluate((to) => {
+      type V = { x: number; y: number; z: number; clone(): V; set(...a: number[]): V; applyMatrix4(m: object): V; multiplyScalar(k: number): V };
+      const { rig, active } = window.__tab2vr as unknown as { rig: { world: { clone(): { invert(): object } }; meter: number }; active: { camera: { position: V } } };
+      const { position: head, controllers } = window.__xrDevice, hand = controllers.right!, at = active.camera.position.clone().set(...to).applyMatrix4(rig.world.clone().invert()).multiplyScalar(1 / rig.meter);
+      hand.position.set(head.x + 0.2, head.y - 0.3, head.z);
+      const d = [at.x - hand.position.x, at.y + 0.3, at.z - hand.position.z] as const, yaw = Math.atan2(-d[0], -d[2]), pitch = Math.atan2(d[1], Math.hypot(d[0], d[2]));
+      const [sy, cy, sp, cp] = [Math.sin(yaw / 2), Math.cos(yaw / 2), Math.sin(pitch / 2), Math.cos(pitch / 2)];
+      hand.quaternion.set(cy * sp, sy * cp, -sy * sp, cy * cp);
+    }, place);
+    await pass(page, 1200, 30);
+    await pull(page);
+    const built = () => page.evaluate(() => (window as unknown as { __built: number[][] }).__built);
+    await expect.poll(async () => (await built()).length, { message: 'the trigger is a click' }).toBe(n + 1);
+    const [x, , z] = (await built())[n]!;
+    expect(Math.hypot(x! - place[0], z! - place[2]), `built at ${x}, ${z}`).toBeLessThan(0.25);
+  }
+  await expect.poll(cyan, { message: 'and the player sees it', timeout: 15_000 }).toBeGreaterThan(100);
+  expect(errors).toEqual([]);
 });

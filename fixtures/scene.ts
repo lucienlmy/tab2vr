@@ -61,6 +61,8 @@
 //                                               frame. resized: and it sets the size of its canvas by its window, in a frame, whenever it has another one
 //   ?flat=on | corner                   raf: draws two marks over its world with a flat camera, sprites without a mesh; corner: only into a small part of its picture
 //   ?slant=on | up | map                raf, composer: a camera without perspective shows its world, at a slant from the side; up: straight ahead, as gauges are drawn; map: straight down
+//   ?slant=build                       raf: such a world with flat ground, whose camera takes the shape of the window again whenever that changes; a click puts a cyan
+//                                               block where the mouse is, and window.__built has the places
 //   ?trail=on                           composer: what has been seen fades out over the next frames
 //   ?drive=walk | steps | car | plane | board | above | range     game: W, A, S and D walk, drive a car, or steer what flies by itself
 //   ?cull=own                           looks up, and leaves out the red box itself when that is not in view
@@ -124,12 +126,34 @@ above.position.y = 20;
 above.lookAt(0, 0, 0);
 camera.position.set(0, 1.6, 3);
 let foot = 0.05;
-const tall = 2, slant = params.has('slant') ? new THREE.OrthographicCamera((-tall * innerWidth) / innerHeight / 2, (tall * innerWidth) / innerHeight / 2, tall / 2, -tall / 2, 0.1, 60) : null;
+const builds = params.get('slant') === 'build', tall = builds ? 8 : 2, slant = params.has('slant') ? new THREE.OrthographicCamera((-tall * innerWidth) / innerHeight / 2, (tall * innerWidth) / innerHeight / 2, tall / 2, -tall / 2, 0.1, 60) : null;
 if (slant) {
   const how = params.get('slant');
   if (how === 'map') slant.up.set(0, 0, -1);
   slant.position.set(how === 'on' ? 8 : 0, how === 'up' ? 1.6 : 11.6, how === 'map' ? 1.8 : 11.8);
-  slant.lookAt(0, 1.6, 1.8);
+  if (builds) slant.position.set(8, 10, 11.8);
+  slant.lookAt(0, builds ? 0 : 1.6, 1.8);
+}
+if (slant && builds) {
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(60, 60), new THREE.MeshBasicMaterial({ color: 0x406040 })), built: number[][] = [], mouse = new THREE.Raycaster();
+  floor.rotation.x = -Math.PI / 2;
+  scene.add(floor);
+  addEventListener('resize', () => {
+    renderer.setSize(innerWidth, innerHeight);
+    const half = (tall * innerWidth) / innerHeight / 2;
+    Object.assign(slant, { left: -half, right: half });
+    slant.updateProjectionMatrix();
+  });
+  renderer.domElement.addEventListener('click', (e) => {
+    mouse.setFromCamera(new THREE.Vector2((e.clientX / innerWidth) * 2 - 1, 1 - (e.clientY / innerHeight) * 2), slant);
+    const at = mouse.intersectObject(floor)[0]?.point;
+    if (!at) return;
+    built.push(at.toArray());
+    const block = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.6, 0.6), new THREE.MeshBasicMaterial({ color: 0x00ffff }));
+    block.position.copy(at);
+    scene.add(block);
+  });
+  Object.assign(window, { __built: built, __slant: slant });
 }
 scene.add(new THREE.HemisphereLight(0xffffff, 0x404040, finished ? (mode === 'raf' && Number(THREE.REVISION) >= 152 ? 0.15 : mode === 'raf' ? 0.6 : 1) : 3)); // the others leave out the curve of the screen, which makes them darker
 

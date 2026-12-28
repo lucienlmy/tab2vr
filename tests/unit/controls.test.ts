@@ -142,6 +142,17 @@ describe('what a page is played with', () => {
     range.run(200);
     expect([range.c.channel, range.c.points]).toEqual(['gamepad', false]);
   });
+  it('a world at a slant: the right hand points at a place in it, also when nobody was seen to look at the cursor', () => {
+    const { c, run } = game();
+    run(120, { slants: true });
+    expect([c.channel, c.points]).toEqual(['keys', true]);
+    expect(c.keys).toMatchObject({ 'right-trigger': 'Button0', 'left-trigger': 'Button2' });
+    for (let i = 0; i < 400; i++) c.cursor.put({ x: 100 + i * 2, y: 300 });
+    run(200, { slants: true });
+    expect(c.points).toBe(true);
+    run(5, { slants: false });
+    expect(c.points, 'another world, seen as others are').toBe(false);
+  });
   it('a cue turns to what the right hand points at, until nobody looks at the cursor', () => {
     const cue = game(), other = game();
     for (const g of [cue, other]) { g.c.words.readList([{ keys: 'A/D', does: 'adjusts aim' }]); g.c.words.pulls = g === cue; g.c.learn(); g.run(120); }
