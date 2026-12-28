@@ -81,4 +81,15 @@ describe('a page that looks up at a thing', () => {
     many.setMatrixAt(1, new Matrix4().makeTranslation(0, 0, 20));
     expect(onShow(scene as never, 1, [0, 0, 0], [0, 0, -1], [0, 1, 0])).toBe(null);
   });
+  it('looks a large thing over in many frames, not in one', () => {
+    const { scene, cam } = stage(24, 1600), shape = new BoxGeometry(1, 1, 1), look = new MeshBasicMaterial();
+    for (let i = 0; i < 2500; i++) { const m = new Mesh(shape, look); m.position.set(i % 50, Math.floor(i / 50), 0); scene.add(m); }
+    scene.updateMatrixWorld(true);
+    let ms = 0, longest = 0, frames = 0; // a clock that goes on by a hundredth with every look at it
+    const below = new FromBelow(() => scene as never, () => true, () => PANE, Vector3 as never, () => (ms += 0.01));
+    for (let now = 0; now < 4000; now += 14) { const before = ms; below.poll(cam as never, [0, 1, 0], now); longest = Math.max(longest, ms - before); if (ms > before) frames++; }
+    expect(below.found).not.toBe(null);
+    expect(frames).toBeGreaterThan(20);
+    expect(longest).toBeLessThan(2.1);
+  });
 });

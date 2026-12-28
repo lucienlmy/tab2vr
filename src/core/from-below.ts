@@ -68,6 +68,11 @@ const less = (a: Readonly<V3>, b: Readonly<V3>): V3 => [a[0] - b[0], a[1] - b[1]
 
 /** How far away the middle of it all is, along `look`. Null: some of it is beside or behind who looks, or there is a floor below him. */
 export function onShow(scene: Object3D, layers: number, from: V3, look: V3, up: V3): number | null {
+  const job = shown(scene, layers, from, look, up);
+  for (;;) { const step = job.next(); if (step.done) return step.value; }
+}
+/** The same, a thing at a time. */
+function* shown(scene: Object3D, layers: number, from: V3, look: V3, up: V3): Generator<void, number | null> {
   let nearest = Infinity, furthest = 0;
   for (const box of boxes(scene, layers)) {
     if (!box) return null;
@@ -76,6 +81,7 @@ export function onShow(scene: Object3D, layers: number, from: V3, look: V3, up: 
     const top = Math.max(...high), sides = [1, 2, 4].map((i) => Math.hypot(...less(box[i]!, box[0]!))).sort((a, b) => a - b);
     if (top < 0 && top - Math.min(...high) < THIN * sides[1]! && sides[1]! > Math.min(...away)) return null;
     nearest = Math.min(nearest, ...away); furthest = Math.max(furthest, ...away);
+    yield;
   }
   return furthest ? (nearest + furthest) / 2 : null;
 }
@@ -91,6 +97,7 @@ export class FromBelow {
   private last = 0;
   private rest: { pos: V3; look: V3; since: number } | null = null;
   private looked = -Infinity;
+  private weighs: Generator<void, number | null> | null = null;
   private job: Generator<void, V3 | null> | null = null;
   private look: V3 = [0, 0, -1];
   private place: V3 = [0, 0, 0];
@@ -106,7 +113,7 @@ export class FromBelow {
     this.look = look; this.place = pos;
     const rises = Math.asin(Math.max(-1, Math.min(1, dot(look, up)))), took = Math.min(100, Math.max(0, now - this.last));
     this.last = now;
-    if (!this.may() || rises < (this.on ? STILL_UP : LEAST) || rises > 80 * RAD) { this.on = false; this.rest = null; this.job = null; } else this.watch(cam, pos, look, up, now);
+    if (!this.may() || rises < (this.on ? STILL_UP : LEAST) || rises > 80 * RAD) { this.on = false; this.rest = null; this.job = this.weighs = null; } else this.watch(cam, pos, look, up, now);
     this.way = Math.max(0, Math.min(1, this.way + (this.on ? took : -took) / GLIDE));
     const { found } = this;
     if (!found || !this.way) { this.middle = null; if (!this.on) this.found = null; return null; }
@@ -118,15 +125,23 @@ export class FromBelow {
   private watch(cam: PerspectiveCamera, pos: V3, look: V3, up: V3, now: number): void {
     const { rest } = this, far = this.found?.far ?? 0;
     if (!rest || Math.acos(Math.min(1, dot(look, rest.look))) > TURN || Math.hypot(...less(pos, rest.pos)) > SWAY * (far || Math.hypot(...pos) || 1)) {
-      this.rest = { pos, look, since: now }; this.on = false; this.job = null; this.looked = -Infinity;
+      this.rest = { pos, look, since: now }; this.on = false; this.job = this.weighs = null; this.looked = -Infinity;
       return;
     }
     if (now - rest.since < CALM) return;
     if (this.job) return this.go(cam, now);
-    if (now - this.looked < AGAIN) return;
-    this.looked = now;
-    const scene = this.scene(), about = scene && onShow(scene, cam.layers.mask, pos, look, up);
-    if (!about) { this.on = false; return; }
+    const scene = this.scene();
+    if (!this.weighs) {
+      if (now - this.looked < AGAIN) return;
+      this.looked = now;
+      if (scene) this.weighs = shown(scene, cam.layers.mask, pos, look, up);
+    }
+    let about: number | null = null;
+    for (const t = this.clock(); this.weighs;) {
+      const step = this.weighs.next();
+      if (step.done) { about = step.value; this.weighs = null; } else if (this.clock() - t >= BUDGET) return;
+    }
+    if (!about || !scene) { this.on = false; return; }
     if (this.on) return;
     this.about = about;
     const e = this.aside(cam, 1), dir = less(moved(cam.matrixWorld.elements, [e[0], e[1], -1]), pos), l = Math.hypot(...dir);
