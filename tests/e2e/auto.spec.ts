@@ -894,6 +894,31 @@ test('a button that a page fills with a gradient is filled in VR too: dark lette
   expect(errors).toEqual([]);
 });
 
+for (const shade of [0, 0.62]) test(`the words of a menu end where a window that opens over it begins${shade ? ', and are dark under the shade that comes with it' : ''}`, async ({ page }) => {
+  const errors = await open(page, 'mode=composer');
+  await page.evaluate((shade) => {
+    document.body.insertAdjacentHTML('beforeend', `<div style="position:fixed;left:360px;top:200px;color:#0ff;font:100px/300px monospace;white-space:nowrap">\u2588\u2588\u2588\u2588\u2588\u2588</div><button style="position:fixed;left:360px;top:600px;width:200px;height:50px">Play</button>
+      <div id="news" hidden style="position:fixed;inset:0;background:rgba(0,0,0,${shade})"><div style="position:absolute;left:500px;top:150px;width:500px;height:400px;background:#112"><button style="position:absolute;left:180px;top:300px;width:140px;height:50px">Later</button></div></div>`);
+  }, shade);
+  await enterVr(page);
+  // Here the eyes are drawn on the canvas of the game, and it has to be on top for a screenshot: for whoever asks what is where it is not.
+  await page.evaluate(() => { document.querySelector<HTMLElement>('canvas[data-engine]')!.style.pointerEvents = 'none'; });
+  const seen = async () => { const { left, right } = await eyes(page, 'cyan'); return Math.min(left.count, right.count); };
+  const show = (on: boolean) => page.evaluate((on) => { document.getElementById('news')!.hidden = !on; }, on);
+  const state = () => page.evaluate(() => (window.__tab2vr as unknown as { ui: { state: string } }).ui.state);
+  await expect.poll(seen).toBeGreaterThan(100);
+  await page.waitForTimeout(500);
+  const whole = await seen();
+  await show(true);
+  await expect.poll(state).toBe('menu');
+  await expect.poll(async () => { const n = (await seen()) / whole; return shade ? n < 0.02 : n > 0.28 && n < 0.5; }, 'what is left of it: 140 of 360').toBe(true);
+  // Dark, but not gone.
+  if (shade) expect(await page.evaluate(() => (window.__tab2vr as unknown as { ui: { drawn: string } }).ui.drawn.includes('\u2588\u2588\u2588'))).toBe(true);
+  await show(false);
+  await expect.poll(async () => (await seen()) / whole, 'the window is closed').toBeGreaterThan(0.9);
+  expect(errors).toEqual([]);
+});
+
 for (const kind of ['picture', 'button'] as const) test(`a window that a page opens over a part of a ${kind} covers that part in VR too`, async ({ page }) => {
   const errors = await open(page, 'mode=composer');
   await page.evaluate((kind) => {

@@ -3,7 +3,7 @@
 import { flat, isOverWorld, movedLabel, NONE, over, piecesOf, stretched, undo, type FarMark, type FarPicture, type FarText, type Flat, type Shadow } from './far-marks';
 import { gradientColor, shownPart, type PageArt } from './page-art';
 import { isReadable, stillOf } from './page-canvases';
-import { alphaOf, coveredBy, hungOn, isGone, isHidden, modalOf, PANEL_TAG, type Panels, type Picture, type Rect } from './page-ui';
+import { alphaOf, coveredBy, hungOn, lightOn, isGone, isHidden, modalOf, PANEL_TAG, type Panels, type Picture, type Rect } from './page-ui';
 import type { Fitted } from './world-labels';
 
 const SHAPES = 'path,circle,ellipse,rect,line,polyline,polygon';
@@ -28,7 +28,8 @@ const MANY = 240; // of a screen in a cockpit
 /** One shape: `d` in its own units, `m` to px of the page. */
 export interface Shape { d: string; m: number[]; fill?: string; rule?: CanvasFillRule; line?: string; w?: number; dash?: number[]; shift?: number; cap?: CanvasLineCap; join?: CanvasLineJoin; a?: number }
 /** `solid`: parts of it that texts can be read on; `open`: how far it goes, over its edges or not. */
-export interface Drawing extends Rect { shapes: Shape[]; solid?: Rect[]; open?: Rect }
+/** `light`: how much of it comes through what the page has laid over it. */
+export interface Drawing extends Rect { shapes: Shape[]; solid?: Rect[]; open?: Rect; light?: number }
 
 /** From where to where a container shows what is in it, px down the window. */
 type Cut = readonly [number, number] | null;
@@ -216,7 +217,8 @@ export class PageDrawings {
         // An icon of the HUD is not on top of the menu that opened over it.
         if (panels && isGone(win, panels, svg, place)) continue;
         const found = this.opacityOf(svg, opacities) > 0.5 ? this.art.of(svg) : null, over = found && panels ? coveredBy(win, panels, svg, place) : [];
-        if (found) pictures.push({ ...found, ...place, ...(over.length && { without: over }) });
+        const light = found && panels ? lightOn(win, panels, svg, place) : 1;
+        if (found) pictures.push({ ...found, ...place, ...(over.length && { without: over }), ...(light < 1 && { opacity: light }) });
         continue;
       }
       const shapes: Shape[] = [], solid: Rect[] = [], texts = !!svg.querySelector('text'), open = win.getComputedStyle(svg).overflowX === 'visible';
@@ -235,7 +237,8 @@ export class PageDrawings {
         [left, top, right, bottom] = [Math.min(left, r.left - line), Math.min(top, r.top - line), Math.max(right, r.right + line), Math.max(bottom, r.bottom + line)];
       }
       if (whole) { n = before; i--; continue; }
-      if (shapes.length) drawings.push({ ...place, shapes, ...(solid.length && { solid }), ...(open && { open: { x: Math.floor(left), y: Math.floor(top), w: Math.ceil(right) - Math.floor(left), h: Math.ceil(bottom) - Math.floor(top) } }) });
+      const light = shapes.length && panels ? lightOn(win, panels, svg, place) : 1;
+      if (shapes.length) drawings.push({ ...place, shapes, ...(light < 1 && { light }), ...(solid.length && { solid }), ...(open && { open: { x: Math.floor(left), y: Math.floor(top), w: Math.ceil(right) - Math.floor(left), h: Math.ceil(bottom) - Math.floor(top) } }) });
     }
     return { drawings, pictures };
   }
@@ -418,12 +421,12 @@ function paintShape(ctx: CanvasRenderingContext2D, base: DOMMatrix, { d, m, fill
 
 /** `s`: pixels for a px of the page; the context is set so that (0, 0) is the page's corner. */
 export function paintDrawings(ctx: CanvasRenderingContext2D, drawings: readonly Drawing[], s: number): void {
-  for (const { shapes, open, ...r } of drawings) {
+  for (const { shapes, open, light, ...r } of drawings) {
     ctx.save();
     if (!open) { ctx.beginPath(); ctx.rect(r.x * s, r.y * s, r.w * s, r.h * s); ctx.clip(); }
     ctx.scale(s, s);
     const base = ctx.getTransform();
-    for (const shape of shapes) paintShape(ctx, base, shape);
+    for (const shape of shapes) paintShape(ctx, base, light === undefined ? shape : { ...shape, a: (shape.a ?? 1) * light });
     ctx.restore();
   }
 }

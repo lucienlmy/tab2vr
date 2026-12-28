@@ -42,6 +42,8 @@ export interface TextItem extends Rect {
   slant?: number;
   /** wider than the page has room for: `x` and `w` are of the part that shows, these are of all of it, and whether it ends with dots */
   whole?: { x: number; w: number; dots: boolean };
+  /** what lies over a part of it and lets nothing through */
+  without?: Rect[];
 }
 export interface Box extends Rect {
   /** text: the backing of a paragraph */
@@ -63,6 +65,8 @@ export interface Box extends Rect {
   fade?: Fade;
   /** what lies over a part of it and lets nothing through */
   without?: Rect[];
+  /** how much of its light comes through what the page has laid over it, see `lightOn` */
+  light?: number;
   /** checkbox: 0 / 1; slider and bar: 0…1 */
   value?: number;
   /** plate: it lies over the pictures of a button, under its words, see `readOver` */
@@ -148,7 +152,7 @@ export function* readingPageUi(win: Window & typeof globalThis, cover?: string, 
   const from = new Map<TextItem | Box, Element>(), panels: Panels = [], wide: Array<[Element, Wide, Box]> = [];
   out.from = from;
   const numbers: LiveNumber[] = out.numbers = [];
-  const isUnder = (it: TextItem): boolean => { const el = from.get(it); return !!el && isHidden(win, panels, el, it); };
+  const isUnder = (it: TextItem): boolean => { const el = from.get(it); return !!el && isGone(win, panels, el, it); };
 
   const addText = (r: DOMRect, text: string, cs: CSSStyleDeclaration, opacity: number, own: boolean, zoom: number, slant = 0, clip: Clip | null = null, dots = false) => {
     const left = Math.max(r.left, clip?.left ?? -Infinity), right = Math.min(r.right, clip?.right ?? Infinity);
@@ -470,9 +474,27 @@ export function* readingPageUi(win: Window & typeof globalThis, cover?: string, 
     yield;
     out.items = out.items.filter((i) => !isUnder(i));
     out.boxes = out.boxes.filter((b) => { const el = from.get(b); return !el || !isGone(win, panels, el, b); });
+    // The words of a paragraph are all in one place, and asking what is above that takes the most time.
+    const told = new Map<Element, Map<Element, boolean>>(), above: typeof isAbove = (w, a, b) => {
+      let of = told.get(a), is = of?.get(b);
+      if (!of) told.set(a, (of = new Map()));
+      if (is === undefined) of.set(b, (is = isAbove(w, a, b)));
+      return is;
+    };
+    let n = 0;
+    for (const it of [...out.items, ...out.boxes]) {
+      const el = from.get(it);
+      if (!el) continue;
+      if (++n % 4 === 0) yield;
+      const over = coveredBy(win, panels, el, it, above), light = lightOn(win, panels, el, it, above);
+      if (over.length) it.without = over;
+      if (light < 1) { if ('text' in it) it.opacity = Math.round(it.opacity * light * 100) / 100; else it.light = light; }
+    }
+    // The backing of a paragraph is ours, not the page's: it goes with the words on it.
     for (const b of out.boxes) {
-      const el = from.get(b), over = el ? coveredBy(win, panels, el, b) : [];
-      if (over.length) b.without = over;
+      if (b.kind !== 'text') continue;
+      const on = out.items.find((i) => i.backed && i.without && i.x >= b.x && i.y >= b.y && i.x + i.w <= b.x + b.w && i.y + i.h <= b.y + b.h);
+      if (on) b.without = on.without!;
     }
   }
   if (wide.length) out.wide = wide.filter(([el, , at]) => !isGone(win, panels, el, at)).map(([, box]) => box);
@@ -565,14 +587,23 @@ export function isHidden(win: Window, panels: Panels, el: Element, at: Rect): bo
   const left = (of: Panels) => of.reduce((n, { dark }) => n * (1 - dark), 1) <= LEFT + 1e-6;
   return left(over) && left(over.filter((p) => isAbove(win, p.el, el))); // asking what is above takes the most time
 }
-/** The same for a card or a picture: when a window covers its middle, but not all of it, the rest is still to be seen. */
+/** The same for a card, a picture or words: when a window covers its middle, but not all of it, the rest is still to be seen. */
 export function isGone(win: Window, panels: Panels, el: Element, at: Rect): boolean {
   return isHidden(win, panels.filter(({ box: b, dark }) => dark < SOLID || !(at.x < b.x - REST || at.y < b.y - REST || at.x + at.w > b.x + b.w + REST || at.y + at.h > b.y + b.h + REST)), el, at);
 }
 /** The panels that lie over a part of it and let nothing through: a window over the cards of a menu. That part is not on the screen either. */
-export function coveredBy(win: Window, panels: Panels, el: Element, at: Rect): Rect[] {
+export function coveredBy(win: Window, panels: Panels, el: Element, at: Rect, above = isAbove): Rect[] {
   return panels.filter(({ el: p, box: b, dark }) => dark >= SOLID && b !== at && b.x < at.x + at.w && b.x + b.w > at.x && b.y < at.y + at.h && b.y + b.h > at.y &&
-    !p.contains(el) && !el.contains(p) && isAbove(win, p, el)).map(({ box: { x, y, w, h } }) => ({ x, y, w, h }));
+    !p.contains(el) && !el.contains(p) && above(win, p, el)).map(({ box: { x, y, w, h } }) => ({ x, y, w, h }));
+}
+/** How much light of it is left under the panels that let some of it through: the shade that a page lays over its menu when it opens a window on it, 0–1. */
+export function lightOn(win: Window, panels: Panels, el: Element, at: Rect, above = isAbove): number {
+  const x = at.x + at.w / 2, y = at.y + at.h / 2;
+  let light = 1;
+  for (const { el: p, box: b, dark } of panels) {
+    if (dark < SOLID && b !== at && x > b.x && x < b.x + b.w && y > b.y && y < b.y + b.h && !p.contains(el) && !el.contains(p) && above(win, p, el)) light *= 1 - dark;
+  }
+  return Math.round(light * 20) / 20;
 }
 const SOLID = 0.85; // of what is behind it
 const REST = 4; // px: a thinner edge is not worth drawing
@@ -805,6 +836,8 @@ export function* readingPictures(doc: Document, selector: string | readonly Elem
       const over = panels?.length ? coveredBy(doc.defaultView!, panels, el, p) : [];
       if (over.some((b) => b.x <= p.x && b.y <= p.y && b.x + b.w >= p.x + p.w && b.y + b.h >= p.y + p.h)) continue;
       if (over.length) p.without = [...(p.without ?? []), ...over];
+      const light = panels?.length ? lightOn(doc.defaultView!, panels, el, p) : 1;
+      if (light < 1) p.opacity = (p.opacity ?? 1) * light;
       out.push(p);
     }
     yield;
@@ -1346,10 +1379,12 @@ export function drawPageUi(
     for (const g of fade?.layers ?? []) paintGauge(ctx, g, x, y, s);
     if (gauge) paintGauge(ctx, gauge, x, y, s);
   };
-  const uncovered = (b: Box, draw: () => void) => {
-    if (!b.without) return draw();
+  const uncovered = (b: Box | TextItem, draw: () => void) => {
+    const light = 'light' in b ? b.light : undefined;
+    if (!b.without && light === undefined) return draw();
     ctx.save();
-    for (const r of b.without) leave({ x: b.x - 16, y: b.y - 16, w: b.w + 32, h: b.h + 32 }, r); // with its edge
+    if (light !== undefined) ctx.globalAlpha *= light;
+    for (const r of b.without ?? []) leave({ x: b.x - 16, y: b.y - 16, w: b.w + 32, h: b.h + 32 }, r); // with its edge
     draw();
     ctx.restore();
   };
@@ -1404,8 +1439,7 @@ export function drawPageUi(
       const grey = quiet(i.color ?? '');
       if (grey) for (const t of 'text' in i ? [i] : content.items) if (t === i || (t.backed && inside(t, i))) lighter.set(t, grey);
       ctx.fillStyle = !grey && isDark(i.color ?? '') ? LIGHT : 'rgba(0,0,0,0.55)';
-      shape(i.x * s - pad, i.y * s - pad / 2, i.w * s + pad * 2, i.h * s + pad, 12);
-      ctx.fill();
+      uncovered(i, () => { shape(i.x * s - pad, i.y * s - pad / 2, i.w * s + pad * 2, i.h * s + pad, 12); ctx.fill(); });
     };
     const ground = (p: Picture) => { for (const i of texts) if (inside(i, p)) backing(i); paint([p]); }; // the backing only shows where the picture lets it through
     content.wide?.forEach(lay);
@@ -1467,7 +1501,7 @@ export function drawPageUi(
   paint(front?.filter((p) => p.src || p.face)); // icons are often inside buttons
   if (backdrop !== 'solid') content.boxes.filter((b) => b.over).forEach(lay);
   ctx.textBaseline = 'middle';
-  for (const i of content.items) {
+  const write = (i: TextItem) => {
     ctx.globalAlpha = Math.min(1, i.opacity);
     ctx.fillStyle = lighter.get(i) ?? i.color;
     ctx.font = `${i.style} ${i.weight} ${i.size * s}px ${i.family}`;
@@ -1478,13 +1512,14 @@ export function drawPageUi(
       if (lean) ctx.transform(1, 0, lean, 1, -lean * y, 0);
       ctx.fillText(i.text, (i.x + aside) * s, y, (i.w - aside * 2) * s * 1.08 + 4);
       if (lean) toView();
-      continue;
+      return;
     }
     ctx.save();
     ctx.beginPath(); ctx.rect(i.x * s, (i.y - i.h) * s, i.w * s, i.h * 3 * s); ctx.clip();
     ctx.fillText(whole.dots ? withDots(ctx, i.text, (i.x + i.w - whole.x) * s) : i.text, whole.x * s, y, most);
     ctx.restore();
-  }
+  };
+  for (const i of content.items) uncovered(i, () => write(i));
   if (message) {
     toPicture();
     ctx.globalAlpha = 1;
