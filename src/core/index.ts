@@ -2089,6 +2089,7 @@ export class Tab2VR {
         return null;
       });
       const next = await entry.wait(this.nextView(entry, v), limits.renderer, `nothing new in ${limits.renderer / 1000} s`);
+      this.ownLimit.forget();
       await this.connect(next, session, entry);
       if (this.session !== session) return;
       this.play(session);

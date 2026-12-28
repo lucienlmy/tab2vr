@@ -47,6 +47,24 @@ describe('a page with a limit of its own', () => {
     expect(play(60, early(60)).limit.active).toBe(false);
     expect(play(120, early(60.1), 12, 0).limit.active).toBe(false);
   });
+  test('what a title came to says nothing about the game that another renderer draws after it, whenever that is', () => {
+    const wrong = (forgets: boolean): number => {
+      let n = 0;
+      for (let frames = 30; frames < 500; frames += 10) {
+        const title = early(60), notes: boolean[] = [], limit = new OwnLimit((own) => { notes.push(own); });
+        let time = 5000, left = 0;
+        for (let i = 0; i < frames; i++, time += 1000 / 72) { const told = limit.next(time); limit.done(time, told !== null, told !== null && title(told)); }
+        time += 1300; // the shaders of the game
+        if (forgets) limit.forget();
+        const before = notes.length;
+        for (let i = 0; i < 600; i++, time += 1000 / 72) { const told = limit.next(time); if (told === null) left++; limit.done(time, told !== null, told !== null); }
+        if (left || notes.length > before) n++;
+      }
+      return n;
+    };
+    expect(wrong(false)).toBeGreaterThan(0);
+    expect(wrong(true)).toBe(0);
+  });
   test('a page that stops in a menu keeps its frames, and is not made up for a halt', () => {
     const page = early(60), r = play(72, (t) => (t % 9000 > 7000 ? false : page(t)), 20);
     expect(r.notes).toEqual([true]);

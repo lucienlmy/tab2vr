@@ -47,6 +47,15 @@ export class OwnLimit {
   /** The page gets frames as from a screen with 60. */
   get active(): boolean { return this.state === 'settling' || this.state === 'trying' || this.state === 'on'; }
 
+  /** The page goes on with another renderer: what was counted before, with the pause in between, says nothing about its new pace. */
+  forget(): void {
+    this.tell(false, 0);
+    this.state = 'watching';
+    this.tries = this.stepTries = this.rested = 0;
+    this.due = this.last = NaN;
+    this.again(NaN);
+  }
+
   /** The time that the page is told in the headset's frame at `time`. Null: it gets none in this one. */
   next(time: number): number | null {
     if (!this.active) return time;
