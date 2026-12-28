@@ -1,0 +1,38 @@
+import { describe, expect, it } from 'vitest';
+import { aboutDots, partOf, type Sight } from '../../src/core/dots';
+
+const shader = (size: string, head = '') => `uniform mat4 projectionMatrix;\n${head}\nvoid main() {\n  vec4 mvPosition = vec4(1.0);\n  ${size}\n  gl_Position = projectionMatrix * mvPosition;\n}\n`;
+const page: Sight = { height: 1080, density: 1, lens: 1.28 }, eye: Sight = { height: 2304, density: 2, lens: 1 };
+
+describe('points of a page', () => {
+  it('finds the numbers a size is made of, through other words too', () => {
+    const about = aboutDots(shader('float s = uSize * uScale; gl_PointSize = clamp(s / -mvPosition.z, 1.0, 20.0);', 'uniform float uSize, uScale;\nuniform float uTime;'));
+    expect(about?.numbers.sort()).toEqual(['uScale', 'uSize']);
+    expect(about?.three).toBeNull();
+  });
+  it('sees that a size goes by the lens already', () => {
+    expect(aboutDots(shader('gl_PointSize = 9.0 * projectionMatrix[1][1] / -mvPosition.z;'))?.lens).toBe(true);
+    expect(aboutDots(shader('gl_PointSize = 9.0 / -mvPosition.z;'))?.lens).toBe(false);
+  });
+  it('leaves alone points of one pixel, points without a world, and words in a comment', () => {
+    expect(aboutDots(shader('gl_PointSize = 1.0;'))).toBeNull();
+    expect(aboutDots('void main() { gl_PointSize = 5.0; gl_Position = vec4(0.0); }')).toBeNull();
+    expect(aboutDots(shader('// gl_PointSize = 5.0;'))).toBeNull();
+  });
+});
+
+describe('a number that may follow the picture', () => {
+  it('knows the height, half of it, and one pixel of it', () => {
+    const by = 2304 / 1080;
+    expect(partOf(2304, 1080, page, eye)).toBeCloseTo(by);
+    expect(partOf(1152, 540, page, eye)).toBeCloseTo(by);
+    expect(partOf(1 / 2304, 1 / 1080, page, eye)).toBeCloseTo(by);
+  });
+  it('knows the density', () => expect(partOf(2, 1, page, eye)).toBe(2));
+  it('sees a height that is still the one of the window', () => expect(partOf(1080, 1080, page, eye)).toBe('old'));
+  it('takes a small number for one of the page, and does not guess about a large one', () => {
+    expect(partOf(3.2, 3.2, page, eye)).toBe(1);
+    expect(partOf(3.5, 3.2, page, eye)).toBe(1);
+    expect(partOf(777, 500, page, eye)).toBeNull();
+  });
+});
