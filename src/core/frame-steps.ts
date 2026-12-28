@@ -8,6 +8,7 @@ import type { Eye } from './eye-pipeline';
 import type { Corners, FlatWorld } from './flat-world';
 import { holdMatrices, withSize } from './eye-pipeline';
 import { GpuCanvas, partOf, type Part } from './gpu-canvas';
+import { quadsAtOnce, type Builder } from './quads-at-once';
 import { evenLens, boxesOf, withBox, withWindow, standsWith } from './eye-frames';
 import { EyeMemory, isSummary, type PageTexture } from './eye-memory';
 import { shiftOfLens, type LensMiddle, type Shift } from './lens-middle';
@@ -188,6 +189,7 @@ export class FrameSteps {
     const canvas = renderer.domElement;
     this.before = canvas.parentElement ? [canvas, canvas.parentElement] : [canvas];
     this.watchBackend();
+    this.restore.push(quadsAtOnce(gpu.backend as unknown as Builder, () => this.drawing));
     this.watchSize();
     this.keepBuffer();
     middle.start();
@@ -550,7 +552,16 @@ export class FrameSteps {
   /** Told when the world has been drawn into a picture of the page's own for the first eye, while the camera still looks through that. */
   onWorld: ((target: WebGLRenderTarget | null, camera: PerspectiveCamera) => void) | null = null;
 
+  /** Is this drawn for the headset? */
+  private drawing = false;
+
   private drawFor(i: number, step: Step): void {
+    const outer = this.drawing;
+    this.drawing = true;
+    try { this.drawThrough(i, step); } finally { this.drawing = outer; }
+  }
+
+  private drawThrough(i: number, step: Step): void {
     const eye = this.eyes[i]!, { camera } = step;
     const back = camera ? this.through(camera, eye, this.window ? step.home : null) : null;
     const { quad: sheet, look } = step.state, quad = sheet?.material, own = quad?.vertexNode, worn = look?.object.material;

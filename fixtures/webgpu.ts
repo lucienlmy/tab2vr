@@ -36,6 +36,7 @@
 //   ?told                               rows of boxes, each told by the page where the camera is: upper row all the same, lower row how far it is
 //                                       from that box. Magenta: that is not where the camera of the picture is
 //   ?aside                              the page has its shaders built aside, and leaves out what waits for its own
+//   ?aside=always                       the same, with a builder of its own that waits whatever it is told
 //   ?listed                             the page puts its own method over the renderer's to list what it draws, then deletes it; with animloop
 //                                       `__fixture.pauseLoop()` stops its loop and gives the renderer back the one it had
 //   ?rebuilds                           with pipeline: drawn by setAnimationLoop, `__fixture.rebuild(true)` stops it and leaves a half-built pipeline and
@@ -489,7 +490,13 @@ function frame(time?: number): void {
 }
 
 await renderer.init();
-if (params.has('aside')) {
+if (params.get('aside') === 'always') {
+  type Build = (o: object, promises?: Array<Promise<void>> | null) => void;
+  const r = renderer as unknown as { backend: { createRenderPipeline: Build }; _renderObjectDirect(...a: unknown[]): void };
+  const build = r.backend.createRenderPipeline.bind(r.backend), draw = r._renderObjectDirect.bind(r);
+  r.backend.createRenderPipeline = (o) => { build(o, []); };
+  r._renderObjectDirect = (...a) => { try { draw(...a); } catch { /* it waits for its own */ } };
+} else if (params.has('aside')) {
   const list = (renderer as unknown as { _pipelines: { updateForRender(o: object): void; getForRender(o: object, promises: Array<Promise<void>>): void } })._pipelines;
   list.updateForRender = (o) => { list.getForRender(o, []); };
 }
