@@ -86,6 +86,7 @@ import { SwingWatch } from './swing';
 import { GpuGround, groundAlong } from './gpu-ground';
 import { AutoWatch, choosePicture, type Choice } from './auto-mode';
 import { FinishPass, PageFinish, type Finish } from './page-finish';
+import { asideOf, MenuAside } from './menu-aside';
 import { MenuButton, ResumeButton } from './menu-button';
 import { PauseKey, PauseWays, type Shown, type Way } from './pause';
 import type { Profile } from './profile';
@@ -395,6 +396,8 @@ export class Tab2VR {
   readonly framed: GameFrame;
   private restarting = false;
   private recenterPending = false;
+  private menuAside = new MenuAside();
+  private asideLook = 0;
   /** until the headset has told for sure where the head is */
   private firstPose: FirstPose | null = null;
   private space: XRReferenceSpace | null = null;
@@ -1334,6 +1337,8 @@ export class Tab2VR {
     if (v.gpu) fewerWrites(v.gpu);
     { const old = v.gpu ? null : modernXr(v.renderer, v.camera!), past = v.gpu ? null : colorsPastShaders(v.renderer), places = placeEyesInWorld(v.renderer), lens = reverseEyes(v.renderer, v.camera!), colors = v.gpu && finishColors(v.gpu, v.renderer.domElement, () => { v.render.call(v.renderer, v.selector.main!, v.camera!); }), texture = v.gpu && holdTexture(v.gpu, threeRevision(this.win)), lights = v.gpu && lightsForLenses(v.gpu); this.restoreOldXr = () => { lights?.(); texture?.(); colors?.(); lens(); places(); past?.(); old?.(); }; }
     this.rig = new Rig(v.camera!, this.profile?.followPitch);
+    this.menuAside = new MenuAside();
+    this.asideLook = 0;
     this.rig.up = (camera) => {
       const { worldUp } = this, was = worldUp.z;
       worldUp.see(camera, v.slant?.has(camera) ? camera : v.selector.main); // a camera of `slant` has been looked at already: it is told of z only if that is up
@@ -1670,6 +1675,18 @@ export class Tab2VR {
   }
 
   private middleOf(v: View): { x: number; y: number } { const { x, y, w, h } = this.areaOf(v); return { x: x + w / 2, y: y + h / 2 }; }
+
+  /** A world that the page shows beside its menu is beside it in the headset, too. */
+  private turnToMenu(v: View, now: number): void {
+    const { rig, settings, menuAside } = this;
+    if (!rig || now < this.asideLook) return;
+    this.asideLook = now + 200;
+    const box = this.ui.menu && settings.menuScreen && v.camera ? v.renderer.domElement.getBoundingClientRect?.() : null;
+    if (menuAside.poll(box ? asideOf(box, this.win.innerWidth, v.camera!.projectionMatrix.elements, { width: settings.menuWidth, distance: settings.menuDistance }) : 0, now)) {
+      this.log.note(menuAside.now ? `the world is beside the menu, as on the page: ${Math.round((menuAside.now * 180) / Math.PI)}°` : 'the world is straight ahead again');
+    }
+    rig.aside = menuAside.now;
+  }
 
   /** What of the window the game is drawn on. */
   private areaOf(v: View): Area {
@@ -2503,6 +2520,7 @@ export class Tab2VR {
     const now = () => this.win.performance.now();
     this.frameStats.begin(now());
     this.frameStats.menu = this.ui.state === 'menu';
+    this.turnToMenu(v, now());
     this.timer?.begin(this.frameStats.menu, !!(this.detail?.eager || this.detail?.pressed) && this.settings.autoSharp);
     if (this.frameStats.frames === 1) {
       this.log.info('step 4/4: first headset frame');

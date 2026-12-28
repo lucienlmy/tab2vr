@@ -29,6 +29,8 @@ export class Rig {
   own = 1;
   /** Where the body faces, radians, when the page's camera turns by itself (it follows the player's hand). */
   heading: number | null = null;
+  /** How far he is turned to the left of the page's camera, radians, so that its world is beside the page's menu as on the flat screen. */
+  aside = 0;
   /** Where the player stands instead of the page's camera, which goes round its hero as the hand aims. */
   stand: ((pos: Vector3, look: Quaternion) => void) | null = null;
   /** A page that looks at its world from above: the player stands where he sees the same before him. `down`: radians, how steeply it looks. */
@@ -128,7 +130,7 @@ export class Rig {
       if (!below && !this.pitch && this.ship === 'level' && !s.chase && !this.zUp) this.above?.(this.pos, down, { x: -Math.sin(this.eul.y), z: -Math.cos(this.eul.y) }, this.meter, { far: cam.far, layers: cam.layers.mask, ...(cam.fov > 0 && { lens: Math.tan((cam.fov * Math.PI) / 360) / (cam.zoom || 1) }) });
     }
     this.ease(s.levelHorizon ? this.ship : 'along', performance.now());
-    const rest = this.rest(), yaw = this.goneYaw + (this.left?.yaw ?? 0) * rest;
+    const rest = this.rest(), yaw = this.goneYaw + (this.left?.yaw ?? 0) * rest + this.aside;
     if (yaw) this.quat.premultiply(this.turned.setFromEuler(this.eul.set(0, yaw, 0, 'YXZ')));
     if (this.left) this.pos.addScaledVector(this.left.by, rest);
     this.mat.compose(this.stood.copy(this.pos.add(this.gone)), this.quat, this.one);
