@@ -5,7 +5,7 @@ import type { Matrix4 } from 'three';
 import type { Mesh, Object3D, PerspectiveCamera, Scene, WebGLRenderer, WebGLRenderTarget } from '../../src/core/three';
 
 interface Dot { distance: number; yaw: number; pitch: number; /** degrees: how much further apart (+: too close) the eyes see it than they should */ across: number; /** degrees: one eye sees it higher */ up: number; /** degrees: how far from its place both see it */ off: number; /** 1: as real, 0: flat; null: too far to tell */ depth: number | null }
-export interface World { name: string; main: boolean; /** it is all around the player, like a cockpit */ around: boolean; dots: Dot[]; unseen: number; /** looks at a moment when the page did not draw this world */ away: number; /** places where each look has found something else */ odd: number; ok: boolean; why: string }
+export interface World { name: string; main: boolean; /** it is all around the player, like a cockpit */ around: boolean; dots: Dot[]; unseen: number; /** looks at a moment when the page did not draw this world */ away: number; /** places where each look has found something else; more of them than dots: the few that are left are such things, too */ odd: number; ok: boolean; why: string }
 export interface Depth { ok: boolean; eyes: { apart: number; expected: number }; worlds: World[] }
 interface Layer { scene: Scene; camera: PerspectiveCamera; main: boolean }
 type Eye = { matrixWorld: Matrix4; projectionMatrix: Matrix4; viewport: { x: number; y: number; z: number; w: number } };
@@ -188,7 +188,7 @@ export async function measure(options: { distances?: number[]; places?: Array<[n
     const around = !l.main && isAround(l.scene, l.camera), most = (k: 'across' | 'up' | 'off') => dots.map((d) => Math.abs(d[k])).sort((a, b) => b - a)[Math.floor(dots.length / 4)] ?? 0; // drops on a window and a mirror of the dot in a wet floor may take some of them
     // What the player holds is shown less deep on purpose: it may be flatter than real, but never apart.
     const flatter = !l.main && !around && dots.every((d) => d.across < LIMIT.across && (d.depth === null || d.depth > -0.05));
-    const why = !dots.length ? 'not seen' : most('up') > LIMIT.up ? 'one eye higher' : most('across') > LIMIT.across && !flatter ? 'seen double' : l.main || around ? (most('off') > LIMIT.off ? 'not in its place' : '') : '';
+    const why = !dots.length || odd > dots.length ? 'not seen' : most('up') > LIMIT.up ? 'one eye higher' : most('across') > LIMIT.across && !flatter ? 'seen double' : l.main || around ? (most('off') > LIMIT.off ? 'not in its place' : '') : '';
     worlds.push({ name: l.scene.name || (l.main ? 'world' : 'world ' + worlds.length), main: l.main, around, dots, unseen, away, odd, ok: !why || (why === 'not seen' && !l.main), why });
   }
   if (hadOwn) renderer.render = draws; else delete (renderer as Partial<WebGLRenderer>).render;
