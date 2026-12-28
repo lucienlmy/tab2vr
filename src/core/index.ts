@@ -727,7 +727,7 @@ export class Tab2VR {
       v.scenes += scenes;
       try { if (self.quiet && self.active === v) self.quiet.draw(() => self.onRender(v, args)); else self.onRender(v, args); } finally { v.depth--; v.scenes -= scenes; }
       if (self.active && self.active !== v && !v.depth) self.ui.drewBeside(renderer.domElement);
-      if (!v.depth) { v.usedAt = win.performance.now(); self.seeNext(v); }
+      if (!v.depth) { v.usedAt = win.performance.now(); if (self.session && self.active !== v) self.seeNext(v); }
     };
     const setAnimationLoop: WebGLRenderer['setAnimationLoop'] = (cb) => {
       if (cb || (v.pageLoop && this.active !== v)) this.dropStill(v);
@@ -2060,8 +2060,8 @@ export class Tab2VR {
    * The world is then where the page draws now, `v`. A game that only stands still keeps its canvas in the window, and stays.
    */
   private seeNext(v: View): void {
-    const { active } = this, now = this.win.performance.now();
-    if (!active || active === v || !this.session || this.changing || this.exitReason || !!active.gpu !== !!v.gpu) return;
+    const { active } = this, now = v.usedAt;
+    if (!active || this.changing || this.exitReason || !!active.gpu !== !!v.gpu) return;
     if (now - active.usedAt < LEFT_MS || !v.selector.main || !v.camera || now - v.drawnAt > RECENT || isLost(v)) return;
     if (inWindow(active) || inWindow(v) < (this.win.innerWidth * this.win.innerHeight) / 2) return;
     this.win.setTimeout(() => { if (this.active === active && !this.changing) void this.changeRenderer(active, 'the page has gone on in another 3D view'); }); // the page is in the middle of a frame
