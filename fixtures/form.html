@@ -2,13 +2,15 @@
 <html lang="en">
 <meta charset="utf-8">
 <title>tab2vr test: a game that asks for a name first</title>
-<style>body { margin: 0; overflow: hidden; background: #123; color: #fff } canvas { display: block } form { position: fixed; left: 40%; top: 40% }</style>
+<style>body { margin: 0; overflow: hidden; background: #123; color: #fff } canvas { display: block } form { position: fixed; left: 40%; top: 40%; z-index: 1 }</style>
 <body>
 <form><input name="name" placeholder="Your name"><button>Play</button></form>
 <script type="module">
   // The world is made ?after ms after the name is given: until then the page has no 3D at all.
-  const form = document.querySelector('form'), after = Number(new URLSearchParams(location.search).get('after') ?? 500);
-  form.addEventListener('submit', (e) => { e.preventDefault(); window.__player = form.elements.name.value; form.remove(); setTimeout(() => import('./three.js'), after); });
+  // ?behind: the world comes by itself in so many ms, and the form stays over it.
+  const form = document.querySelector('form'), ask = new URLSearchParams(location.search), after = Number(ask.get('after') ?? 500), behind = ask.get('behind');
+  if (behind) setTimeout(() => import('./three.js'), Number(behind));
+  form.addEventListener('submit', (e) => { e.preventDefault(); window.__player = form.elements.name.value; form.remove(); if (!behind) setTimeout(() => import('./three.js'), after); });
 </script>
 </body>
 </html>

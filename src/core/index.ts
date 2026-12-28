@@ -611,7 +611,7 @@ export class Tab2VR {
     if (this.back.asks) return;
     this.asked = false; // not a try yet: what the panel says stays
     this.log.info('no 3D scene yet: VR opens when there is one');
-    this.back.ask();
+    this.back.ask(() => { const s = this.startState; return s.ready || mayCome(s); });
     this.panel.refresh();
   }
   forgetAsked(): void { this.back.forget(); this.log.info('VR is not asked for any more'); this.panel.refresh(); }

@@ -72,6 +72,33 @@ test('a world that comes long after the last press waits for the next one', asyn
   expect(await page.evaluate(() => (window as unknown as { __asks: number }).__asks)).toBe(1);
 });
 
+for (const by of ['Enter', 'Play']) test(`a world that comes behind the form does not cut the name short, ${by} opens VR`, async ({ page }) => {
+  await open(page, '/form.html?behind=2500');
+  await strict(page);
+  await enter(page).click();
+  await page.getByPlaceholder('Your name').click();
+  await page.keyboard.type('De');
+  await expect(said(page)).toContainText('The 3D world is there', { timeout: 20_000 });
+  await page.keyboard.type('nis', { delay: 400 });
+  await page.waitForTimeout(500);
+  const asks = () => page.evaluate(() => (window as unknown as { __asks: number }).__asks);
+  expect([await inVr(page), await asks()]).toEqual([false, 0]);
+  if (by === 'Enter') await page.keyboard.press('Enter'); else await page.getByRole('button', { name: 'Play' }).click();
+  await expect.poll(() => inVr(page)).toBe(true);
+  expect([await page.evaluate(() => (window as unknown as { __player: string }).__player), await asks()]).toEqual(['Denis', 1]);
+});
+
+test('a world that is there already opens with a key, too', async ({ page }) => {
+  await open(page, '/form.html?after=7000');
+  await strict(page);
+  await enter(page).click();
+  await page.getByRole('button', { name: 'Play' }).click();
+  await expect(said(page)).toContainText('click anywhere to open VR', { timeout: 25_000 });
+  expect(await inVr(page)).toBe(false);
+  await page.keyboard.press('Space');
+  await expect.poll(() => inVr(page)).toBe(true);
+});
+
 test('VR asked for early can be taken back', async ({ page }) => {
   await open(page, '/form.html');
   await enter(page).click();

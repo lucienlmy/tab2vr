@@ -8,6 +8,7 @@ const FRESH_MS = 60_000; // from one page to the next
 const WAIT_MS = 180_000; // for the game to load, and for the press
 const ASKED_MS = 600_000; // to type a name, choose, and load
 const LOOK_MS = 100;
+const NEVER_MS = 3000; // a page may look hopeless for a moment while it loads
 export const BACK = 'Another page of the game has opened: click anywhere to go back into VR';
 export const ASKED = 'VR will open when the 3D world is there: start the game here as usual, then put on the headset';
 export const ASKED_READY = 'The 3D world is there: click anywhere to open VR';
@@ -20,10 +21,19 @@ export function justLeft(at: string | null, now: number): boolean {
   return ago >= 0 && ago < FRESH_MS;
 }
 
+/** Something to write in, such as a name. */
+export function isText(at: EventTarget | null | undefined): boolean {
+  const e = at as HTMLInputElement | null | undefined;
+  if (e?.localName === 'input') return !/^(button|submit|reset|image|checkbox|radio|range|color|file|hidden)$/.test(e.type);
+  return e?.localName === 'textarea' || !!e?.isContentEditable;
+}
+/** A game may leave the field where it was, and only make it invisible. */
+const isSeen = (e: Element): boolean => e.checkVisibility?.({ opacityProperty: true, visibilityProperty: true }) ?? true;
+
 export class WayBack {
   private until = 0;
   private asked = false;
-  private ownPress = -Infinity;
+  private starts = false;
   /** `ready`: is there something to go into; `own`: the tag of our panel, its buttons do what they say. */
   constructor(private readonly win: Win, private readonly ready: () => boolean, private readonly enter: () => void, private readonly own: string) {
     const at = this.storage((s) => { const v = s.getItem(KEY); s.removeItem(KEY); return v; });
@@ -34,11 +44,17 @@ export class WayBack {
   private readonly press = (e: PointerEvent): void => {
     if (!this.waits) return this.stop();
     if (!e.isTrusted || e.button !== 0) return;
-    const own = (e.target as Element | null)?.localName === this.own;
-    if (own) this.ownPress = this.win.performance.now();
-    if (!this.ready() || (own && this.asked)) return;
+    const own = (e.target as Element | null)?.localName === this.own, name = isText(e.composedPath()[0]);
+    if (!own) this.starts = !name;
+    if (!this.ready() || name || (own && this.asked)) return;
     this.stop();
     if (!own) this.enter();
+  };
+
+  /** Letters of a name are presses for the browser, too: they start nothing, Enter after them does. */
+  private readonly key = (e: KeyboardEvent): void => {
+    if (!e.isTrusted || e.isComposing || /^(Tab|Shift|Control|Alt|Meta|Escape)$/.test(e.key) || (e.target as Element | null)?.localName === this.own) return;
+    this.starts = e.key === 'Enter' || !isText(e.composedPath()[0]);
   };
 
   private wait(ms: number): void {
@@ -47,21 +63,39 @@ export class WayBack {
     this.win.addEventListener('pointerdown', this.press, true);
   }
 
-  private stop(): void { this.until = 0; this.asked = false; this.win.removeEventListener('pointerdown', this.press, true); }
+  private stop(): void {
+    this.until = 0;
+    this.asked = false;
+    this.win.removeEventListener('pointerdown', this.press, true);
+    this.win.removeEventListener('keydown', this.key, true);
+  }
 
   /** The player has asked for VR, and there is nothing to go into yet. */
   get asks(): boolean { return this.asked && this.waits; }
 
-  ask(): void {
+  /** `may`: can there still be something to go into? */
+  ask(may: () => boolean): void {
     this.wait(ASKED_MS);
     this.asked = true;
-    this.ownPress = -Infinity;
+    this.win.addEventListener('keydown', this.key, true);
+    // The press on Enter VR itself is enough for a page that only loads, not for one that waits for a name.
+    this.starts = ![...this.win.document.querySelectorAll('input,textarea')].some((e) => isText(e) && isSeen(e));
+    let hoped = this.win.performance.now();
     const until = this.until, look = () => {
       if (!this.asks || this.until !== until) return;
+      const ready = this.ready(), now = this.win.performance.now();
+      if (ready || may()) hoped = now; else if (now - hoped > NEVER_MS) return this.stop();
       // A world is often there only seconds after the press that starts the game, or after Enter in a form: that press still counts for the browser.
-      if (this.ready() && this.win.navigator.userActivation?.isActive && this.win.performance.now() - this.ownPress > 6000) { this.stop(); this.enter(); } else this.win.setTimeout(look, LOOK_MS);
+      if (ready && this.starts && this.win.navigator.userActivation?.isActive && !this.writes) { this.stop(); this.enter(); } else this.win.setTimeout(look, LOOK_MS);
     };
     look();
+  }
+
+  /** The player is in the middle of a name: a world may be there behind the form already. */
+  private get writes(): boolean {
+    let e = this.win.document.activeElement;
+    while (e?.shadowRoot?.activeElement) e = e.shadowRoot.activeElement;
+    return isText(e) && isSeen(e as Element);
   }
 
   forget(): void { this.stop(); }

@@ -29,10 +29,10 @@ const FLAT = 'This view is drawn without depth, so there is nothing to step into
 const LATE = 'tab2vr came too late to see this game: reload the page';
 export const READY = 'Ready: press Enter VR and put on the headset';
 
-/** The line of the panel until the player presses Enter VR. */
 /** Nothing to go into yet, and nothing known that would keep the player out once there is. */
 export const mayCome = (s: StartState): boolean => s.secure && s.webxr && s.headset !== false && !s.gpu && !s.ready && (s.views > 0 || !s.other);
 
+/** The line of the panel until the player presses Enter VR. */
 export function startAdvice(s: StartState): string {
   if (!s.secure) return NOT_SECURE;
   if (!s.webxr) return NO_WEBXR;
