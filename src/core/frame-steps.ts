@@ -28,7 +28,7 @@ interface Backend {
   compute(group: unknown, node: unknown, bindings: Bindings, ...rest: unknown[]): void;
 }
 interface OutputNode { renderOutput?(toneMapping: number, colorSpace: string): OutputNode }
-interface FinishedMaterial { fragmentNode?: OutputNode | null }
+interface FinishedMaterial { fragmentNode?: OutputNode | null; colorNode?: OutputNode | null; outputNode?: object | null; isMeshBasicNodeMaterial?: boolean }
 interface Computes { compute(...args: unknown[]): unknown; clear(...args: unknown[]): unknown }
 interface Color { r: number; g: number; b: number }
 /** `value`: as it was, or how the page made it of its camera's matrices. */
@@ -386,12 +386,14 @@ export class FrameSteps {
   /** On its way to the screen three.js turns the page's light into the colours of a screen. The headset's buffer takes the numbers as they are. */
   private finish(object: Object3D): void {
     const { toneMapping, outputColorSpace } = this.gpu, material = (object as Mesh).material as unknown as FinishedMaterial | undefined;
-    const node = material?.fragmentNode;
-    if (!node?.renderOutput || this.finished.has(node) || (toneMapping === 0 && outputColorSpace === 'srgb-linear')) return;
-    const own = node, done = node.renderOutput(toneMapping, outputColorSpace);
+    if (!material) return;
+    // A square with a colour and no light on it is finished by its colour.
+    const slot = !material.fragmentNode && !material.outputNode && material.isMeshBasicNodeMaterial && (object as { isQuadMesh?: boolean }).isQuadMesh ? 'colorNode' : 'fragmentNode', own = material[slot];
+    if (!own?.renderOutput || this.finished.has(own) || (toneMapping === 0 && outputColorSpace === 'srgb-linear')) return;
+    const done = own.renderOutput(toneMapping, outputColorSpace);
     this.finished.add(done);
-    Object.assign(material!, { fragmentNode: done, needsUpdate: true });
-    this.restore.push(() => { if (material!.fragmentNode === done) Object.assign(material!, { fragmentNode: own, needsUpdate: true }); });
+    Object.assign(material, { [slot]: done, needsUpdate: true });
+    this.restore.push(() => { if (material[slot] === done) Object.assign(material, { [slot]: own, needsUpdate: true }); });
   }
 
   private isPlayers(camera: PerspectiveCamera): boolean { return camera === this.camera || standsWith(camera, this.camera); }
