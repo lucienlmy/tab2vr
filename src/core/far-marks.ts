@@ -122,10 +122,12 @@ export class MarkPlaces {
   /** What it turned into px in its last frame: -1..1, as `Vector3.project` gives it. */
   last: ReadonlyArray<readonly [number, number, number]> = [];
   private stop: (() => void) | null = null;
+  /** The one that draws the world now: many pages show their title with another one than their game. */
+  private camera: object | null = null;
 
   /** `vector`: any of the page's. Call after each of its frames. Returns how far they are, 0: nobody knows. */
   poll(places: readonly Flat[], window: Size, eye: Size, lens: ArrayLike<number>, camera: object, vector: object): number[] {
-    this.stop ??= this.listen(Object.getPrototypeOf(vector) as { project?: (this: Point, c: object) => Point }, camera);
+    this.hear(camera, vector);
     const { seen } = this, find = (s: Size, p: Flat, above: number) => seen.find(([x, y]) => {
       const up = ((1 - y) / 2) * s.h - p[5];
       return Math.abs(((x + 1) / 2) * s.w - p[4]) < CLOSE && up > -CLOSE && up < above;
@@ -141,19 +143,25 @@ export class MarkPlaces {
 
   /** After each frame of a page that has no marks yet: its calculations tell which of its elements are some. */
   listenOn(camera: object, vector: object): void {
-    this.stop ??= this.listen(Object.getPrototypeOf(vector) as { project?: (this: Point, c: object) => Point }, camera);
+    this.hear(camera, vector);
     if (!this.asked) this.turn();
     this.asked = false;
   }
 
   private turn(): void { this.last = this.seen.splice(0); }
 
-  private listen(proto: { project?: (this: Point, c: object) => Point }, camera: object): () => void {
-    const { project } = proto, { seen } = this; // `seen` is emptied, never replaced
+  private hear(camera: object, vector: object): void {
+    if (camera !== this.camera) this.seen.length = 0; // places in another picture
+    this.camera = camera;
+    this.stop ??= this.listen(Object.getPrototypeOf(vector) as { project?: (this: Point, c: object) => Point });
+  }
+
+  private listen(proto: { project?: (this: Point, c: object) => Point }): () => void {
+    const { project } = proto, { seen } = this, me = this; // `seen` is emptied, never replaced
     if (!project) return () => {};
     const heard = function (this: Point, c: object): Point {
       const p = project.call(this, c);
-      if (c === camera) { seen.push([p.x, p.y, p.z]); if (seen.length > MOST * 2) seen.splice(0, MOST); } // it tries places first, and puts its marks there last
+      if (c === me.camera) { seen.push([p.x, p.y, p.z]); if (seen.length > MOST * 2) seen.splice(0, MOST); } // it tries places first, and puts its marks there last
       return p;
     };
     proto.project = heard;

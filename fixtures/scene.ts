@@ -935,7 +935,7 @@ function play(time: number): void {
   }
   if (own) handCamera.updateMatrix();
   handCamera.updateMatrixWorld();
-  const p = red.position.clone().project(camera);
+  const p = red.position.clone().project(title ?? camera);
   const size = renderer.getSize(new THREE.Vector2());
   // Names over things as most pages have them: HTML, moved to where three.js says the thing is.
   if (tag?.localName === 'button') { // out of sight, it stays in the window
@@ -955,6 +955,9 @@ function play(time: number): void {
 // A mark on the red box, drawn over the whole window. `tags=press`: it can be pressed.
 if (params.has('tags')) document.body.insertAdjacentHTML('beforeend', `<div class="tags" style="position:fixed;inset:0;overflow:hidden;pointer-events:none">${params.get('tags') === 'press' ? '<button style="pointer-events:auto;cursor:pointer;border:0;font:inherit;' : '<div style="'}position:absolute;background:#0ff;border-radius:12px;padding:6px 14px;color:#0ff"><span>Matterhorn</span></${params.get('tags') === 'press' ? 'button' : 'div'}></div>`);
 const tag = document.querySelector<HTMLElement>('.tags > *');
+// `title`: the page shows its title with a camera of its own, until `__fixture.begin()`.
+let title = params.has('title') ? camera.clone() : null;
+Object.assign(state, { begin: () => { title = null; } });
 // `sheet`: stretched over the red box, as words are over a screen in a cockpit. `canvas`, `video`: a picture instead of a colour, a film.
 if (params.has('sheet')) document.body.insertAdjacentHTML('beforeend', `<div class="sheets" style="position:fixed;inset:0;overflow:hidden;pointer-events:none"><div style="position:absolute;${/canvas|video/.test(params.get('sheet')!) ? '' : 'background:#0ff'}">${params.get('sheet') === 'canvas' ? '<canvas width="64" height="64" style="width:100%;height:100%;display:block"></canvas>' : params.get('sheet') === 'video' ? '<video muted playsinline style="width:100%;height:100%;display:block;object-fit:cover"></video>' : ''}</div></div>`);
 const sheet = document.querySelector<HTMLElement>('.sheets > *'), half = new THREE.Vector3();
@@ -1216,7 +1219,7 @@ function frame(time = 0): void {
     if (inset) { renderer.setClearColor(0x203040, 1); renderer.setViewport(0, 0, innerWidth, innerHeight); }
     shine?.update(renderer, scene);
     if (face?.drawn) drawFace(face); // only when somebody asks for a new one
-    renderer.render(scene, slant ?? camera);
+    renderer.render(scene, title ?? slant ?? camera);
     inset?.();
   }
   wetAfter?.();

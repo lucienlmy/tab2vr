@@ -38,6 +38,20 @@ describe('marks out in the world', () => {
     for (const axis of [0, 4] as const) expect(size(wide, axis)).toBeCloseTo(size(sight, axis));
   });
 
+  it('hears the camera of the game after that of the title', () => {
+    const title = new PerspectiveCamera(50, 16 / 9), places = new MarkPlaces(), thing = new Vector3(-4, 3.5, -5);
+    places.listenOn(title, title.position);
+    thing.clone().project(title);
+    places.listenOn(title, title.position);
+    expect(places.last.length).toBe(1);
+    places.listenOn(camera, camera.position); // the game has begun
+    thing.clone().project(title);
+    const { x, y, z } = thing.clone().project(camera);
+    places.listenOn(camera, camera.position);
+    expect(places.last).toEqual([[x, y, z]]);
+    places.dispose();
+  });
+
   it('tells by the page\'s own calculations how far a thing is, and which px the page goes by; a name is over its owner', () => {
     const thing = new Vector3(-4, 3.5, -5), far = -thing.clone().applyMatrix4(camera.matrixWorldInverse).z, eye = { w: 2150, h: 2304 };
     for (const size of [window, eye]) {
