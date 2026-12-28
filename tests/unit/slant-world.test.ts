@@ -67,7 +67,22 @@ describe('how high the things lie', () => {
     const { y } = see(c, 10).position;
     c.position.x += 40; expect(see(c, 400).position.y).toBeCloseTo(y, 4);
     all.children[0]!.position.y = 30; all.children[0]!.updateMatrixWorld();
-    expect(see(c, 400).position.y).toBeCloseTo(y + 31 - 0, -1);
+    expect(see(c, 400).position.y).toBeCloseTo(y, 4); // these may be roofs
+    for (let i = 0; i < 9; i++) { c.position.x += 5; see(c, 70); }
+    expect(see(c).position.y).toBeCloseTo(y + 31, 0);
+  });
+  it('is not taken in by a roof for a long time either, when the page stands still', () => {
+    const floor = block(0, -1, 0, 900, 2), see = world(scene(floor)), c = slanted([40, 40, 40], [0, 0, 0]), { y } = see(c, 10).position;
+    floor.position.y += 30; floor.updateMatrixWorld();
+    expect(see(c, 1500).position.y).toBeCloseTo(y, 4);
+    expect(see(c, 1000).position.y).toBeCloseTo(y + 30, 4);
+  });
+  it('goes along at once when the page goes up with its ground, and when there is nothing up here any more', () => {
+    const floor = block(0, -1, 0, 900, 2), see = world(scene(floor)), c = slanted([40, 40, 40], [0, 0, 0]), { y } = see(c, 10).position, lift = (h: number) => { floor.position.y += h; floor.updateMatrixWorld(); };
+    lift(30); c.position.y += 30;
+    expect(see(c, 200).position.y).toBeCloseTo(y + 30, 4);
+    lift(-30);
+    expect(see(c, 200).position.y).toBeCloseTo(y, 4);
   });
   it('points at a place where the page finds the same one, and sees it there', () => {
     let now = 0;
@@ -82,5 +97,29 @@ describe('how high the things lie', () => {
     expect(at.far).toBeCloseTo(-place.clone().applyMatrix4(own.matrixWorldInverse).z, 4);
     expect(slants.wayTo(c, [0, 1, 0], [0, -1, 0])).toBeNull();
   });
-  it('goes by most of what is seen', () => { expect(groundOf([0, 0, 0, 9, 0].map((height) => ({ height, higher: 0 })))).toEqual({ level: 0, top: 9 }); expect(groundOf([])).toBeNull(); });
+  it('stays where it is in a town, whatever roofs come between', () => {
+    // The page follows somebody down a street. Now most of its picture shows roofs, now all of it, now the street again.
+    const roofs = Array.from({ length: 7 }, () => block(0, 0, 0, 5, 1)), see = world(scene(block(0, -1, 0, 2000, 2), ...roofs)), c = slanted([40, 40, 40], [0, 0, 0], 60), ys: number[] = [];
+    const spots = [[0, 0], [-0.5, 0], [0.5, 0], [0, 0.5], [0, -0.5], [-0.4, 0.4], [0.4, -0.4]], ground = new Vector3(), look = new Vector3(0, 0, -1).transformDirection(c.matrixWorld);
+    for (const [under, high] of [[0, 0], [5, 45], [7, 60], [2, 45], [6, 30], [7, 45], [0, 0], [7, 60], [6, 60]] as const) {
+      c.position.x += 25; c.updateMatrixWorld();
+      roofs.forEach((roof, i) => { // the first is in the middle, so that is the last one to be covered
+        ground.set(...(spots[i] as [number, number]), 0).unproject(c);
+        roof.position.copy(ground).addScaledVector(look, (ground.y - (i >= 7 - under ? high : -50)) / -look.y); roof.updateMatrixWorld();
+      });
+      for (let i = 0; i < 4; i++) ys.push(see(c, 63).position.y);
+    }
+    expect(Math.max(...ys) - Math.min(...ys)).toBeLessThan(0.01);
+  });
+  it('takes the low things for the ground, but not a hole, and keeps to it as long as it is seen', () => {
+    const of = (...heights: number[]) => heights.map((height, i) => ({ height, middle: !i }));
+    expect(groundOf(of(0, 0, 0, 9, 0))).toEqual({ level: 0, top: 0 });
+    expect(groundOf(of(9, 0, 0, 9, 0))).toEqual({ level: 0, top: 9 });
+    expect(groundOf(of(0, 0, 30, 40, 50, 60, 70))).toEqual({ level: 0, top: 0 });
+    expect(groundOf(of(0, 0, 0, 0, 0, 0, -20))!.level).toBe(0);
+    expect(groundOf(of(30, 40, 50, 60, 70, 0.2), 0, 1)!.level).toBe(0);
+    expect(groundOf(of(30, 30, 31, 30), 0, 1)!.level).toBe(30);
+    expect(groundOf(of(44, 0, 0, 44, 0, 44, 44), 44, 1)!.level).toBe(0);
+    expect(groundOf([])).toBeNull();
+  });
 });

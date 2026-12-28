@@ -27,15 +27,22 @@ const ROOM = 0.6;
 const EVERY = 1000, LEAST_MS = 1, APART = 5; // ms: between two looks, of a frame for a look, between two bites of it
 /** Of the way to the middle: so much nearer or further is another place, and not only another roof; and two looks that say the same. */
 const ELSEWHERE = 0.5, SAME = 0.15;
+/** Looks in a row that all say so. Roofs lie above the ground, and nothing much below it; and when the page's camera has gone up as far as the ground
+ * has, both know it. But ground that is only higher than before may be the roofs of a town, until the player should be through. As long as the page
+ * stays where it is, a look tells nothing new: it counts for a quarter. */
+const SOON = 2, LATE = 8, AGAIN = 0.25;
 
-/** What the rays have found, in units of the page. `level`: how high the things lie; `top`: how high in the middle of the picture something would be that
- * is as near as the nearest of them. */
+/** What the rays have found, in units of the page. `level`: how high the ground lies; `top`: how high the thing is that the middle of the picture shows.
+ * What stands beside that may be nearer to the player than the middle is: the page sees the middle, so nothing is in the way from there to him. */
 export interface Ground { level: number; top: number }
-/** `higher`: how much higher than the middle of the picture the spot is where it is seen. */
-export function groundOf(met: readonly { height: number; higher: number }[]): Ground | null {
+interface Met { height: number; middle?: boolean }
+/** Among tall houses most rays may end on a roof: the ground is what lies low, but not a single hole. And it is no higher than it was, as long as a
+ * ray still meets it there, give or take `about`: otherwise a player who goes through a town is thrown up and down with every roof. */
+export function groundOf(met: readonly Met[], was = Infinity, about = 0): Ground | null {
   if (!met.length) return null;
-  const sorted = met.map((m) => m.height).sort((a, b) => a - b), level = sorted[sorted.length >> 1]!;
-  return { level, top: Math.max(level, ...met.map((m) => m.height - Math.max(0, m.higher))) }; // the ground itself comes nearer further down
+  const sorted = met.map((m) => m.height).sort((a, b) => a - b), low = sorted[sorted.length >> 2]!;
+  const level = low > was && sorted.some((h) => Math.abs(h - was) <= about) ? was : low;
+  return { level, top: Math.max(level, met.find((m) => m.middle)?.height ?? level) };
 }
 
 /** Null: this camera shows no world at a slant, or not one for a picture of these `shapes`, as a lamp's view of its shadows. */
@@ -55,7 +62,10 @@ function placeIn(camera: Flat, x: number, y: number): V3 {
   return [0, 1, 2].map((k) => e[12 + k]! + e[k]! * right + e[4 + k]! * up) as V3;
 }
 
-interface Known { own: PerspectiveCamera; stand: Stand | null; scene: Scene | null; ground: Ground | null; next: Ground | null; job: Generator<void, Ground | null> | null; seen: number; at: number; bite: number }
+interface Known { own: PerspectiveCamera; stand: Stand | null; scene: Scene | null; ground: Ground | null; next: Ground | null;
+  /** Which way the last looks say that all has gone, and how many of them; how high the page's camera was when the ground was found, and where at the last look. */
+  way: number; looks: number; high: number; last: V3 | null;
+  job: Generator<void, Met[]> | null; seen: number; at: number; bite: number }
 
 export class SlantWorlds {
   private readonly made = new WeakMap<OrthographicCamera, Known>();
@@ -102,7 +112,7 @@ export class SlantWorlds {
     if (!known) {
       const C = this.Camera ??= this.find(camera);
       if (!C) return null;
-      known = { own: new C(), stand: null, scene: null, ground: null, next: null, job: null, seen: 0, at: -Infinity, bite: -Infinity };
+      known = { own: new C(), stand: null, scene: null, ground: null, next: null, way: 0, looks: 0, high: 0, last: null, job: null, seen: 0, at: -Infinity, bite: -Infinity };
       this.made.set(camera, known);
       this.ours.set(known.own, camera);
     }
@@ -140,13 +150,22 @@ export class SlantWorlds {
     }
   }
 
-  /** The first look counts at once. Later the player stays where he is, unless two looks in a row say that all lies elsewhere now. */
-  private found(known: Known, ground: Ground | null, camera: OrthographicCamera): void {
+  /** The first look counts at once. Later the player stays where he is, unless several looks in a row say that all lies elsewhere now. */
+  private found(known: Known, met: readonly Met[], camera: OrthographicCamera): void {
+    const { ground: was, next, last } = known, e = camera.matrixWorld.elements, unit = e[9]! / camera.projectionMatrix.elements[5]! / HALF; // heights are told in it
+    const ground = groundOf(met, was?.level, SAME * unit), at: V3 = [e[12]!, e[13]!, e[14]!];
     if (!ground) return;
-    const { ground: was, next } = known, away = 1 / camera.projectionMatrix.elements[5]! / HALF, down = camera.matrixWorld.elements[9]!;
-    const apart = (a: Ground, b: Ground) => Math.max(Math.abs(a.level - b.level), Math.max(0, a.top - b.top)) / down / away;
-    if (!was || (next && apart(ground, was) > ELSEWHERE && apart(ground, next) < SAME)) { known.ground = ground; known.next = null; }
-    else known.next = ground;
+    const stays = !!last && Math.hypot(...at.map((v, k) => v - last[k]!)) < SAME * unit;
+    if (!stays) known.last = at;
+    const take = () => { Object.assign(known, { ground, next: null, high: at[1] }); };
+    if (!was) { take(); return; }
+    const up = (ground.level - was.level) / unit, taller = (ground.top - ground.level - was.top + was.level) / unit;
+    const elsewhere = Math.abs(up) > ELSEWHERE, way = elsewhere ? Math.sign(up) : Math.abs(taller) > ELSEWHERE ? 2 * Math.sign(taller) : 0;
+    if (!way) { known.next = null; return; }
+    const sure = elsewhere && (up < 0 || Math.abs(at[1] - known.high - up * unit) < SAME * unit) && !!next && Math.abs(next.level - ground.level) < SAME * unit;
+    known.looks = next && way === known.way ? known.looks + (stays && !sure ? AGAIN : 1) : 1;
+    if (known.looks >= (sure ? SOON : LATE)) take();
+    else Object.assign(known, { next: ground, way });
   }
 
   /** A page like this may have no such camera, but three.js itself has: those of its headset. */
@@ -163,13 +182,13 @@ export class SlantWorlds {
   }
 }
 
-function* heights(scene: Scene, camera: OrthographicCamera): Generator<void, Ground | null> {
-  const e = [...camera.matrixWorld.elements], dir: V3 = [-e[8]!, -e[9]!, -e[10]!], { near, far } = camera, found: { height: number; higher: number }[] = [], middle = placeIn(camera, 0, 0)[1];
+function* heights(scene: Scene, camera: OrthographicCamera): Generator<void, Met[]> {
+  const e = [...camera.matrixWorld.elements], dir: V3 = [-e[8]!, -e[9]!, -e[10]!], { near, far } = camera, found: Met[] = [];
   // All from one moment: the page's camera moves on.
-  const starts = SPOTS.map(([x, y]) => placeIn(camera, x, y)).map((at) => ({ from: at.map((v, k) => v + dir[k]! * near) as V3, higher: at[1] - middle }));
-  for (const { from, higher } of starts) {
+  const starts = SPOTS.map(([x, y]) => ({ from: placeIn(camera, x, y).map((v, k) => v + dir[k]! * near) as V3, middle: !x && !y }));
+  for (const { from, middle } of starts) {
     const met = yield* meets(scene, from, dir, far - near, true, camera.layers.mask, camera.position.constructor as never);
-    if (met) found.push({ height: met[1], higher });
+    if (met) found.push({ height: met[1], middle });
   }
-  return groundOf(found);
+  return found;
 }
