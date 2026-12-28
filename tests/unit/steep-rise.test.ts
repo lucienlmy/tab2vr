@@ -27,3 +27,8 @@ it('not for who looks up while he walks or stands', () => {
   expect(rises(60, 0)).toBeNull();
   expect(rises(60, 60, { speed: 0 })).toBeNull();
 });
+it('not for a camera that comes to rest behind a ship: it creeps on for seconds, straight ahead and by next to nothing', () => {
+  expect(rises(81, 81, { speed: 0.0005 })).toBeNull();
+  expect(rises(81, 81, { speed: 1 })).toBeNull();
+  expect(rises(60, 60, { speed: 5 })).not.toBeNull();
+});

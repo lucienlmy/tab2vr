@@ -134,6 +134,7 @@ const CONTROLS_KEY = 'tab2vr.controls';
 /** The middle of a HUD on a canvas, a fraction of its height: what the page has there to aim with. */
 const AIM_HOLE = 0.1;
 const WORDS_MS = 5000;
+const AGAIN_MS = 3000; // a flight is kept for the page only when it is seen again so much later
 const UPRIGHT = 0.3; // radians that the page's camera still leans to a side
 const MANY_ELEMENTS = 2500; // no game: a page to read, where a press must not wait
 const PADDED_MS = 500; // a page lets go of the mouse in the next frame, but that may be a slow one
@@ -1647,9 +1648,21 @@ export class Tab2VR {
     this.keys.tap(this.controls!.words.pauseKey ?? 'Pause');
   }
 
-  /** What flies here turns over in every way, and a level horizon would tear the player away from it. Once for a page: then the player's own choice counts. */
-  private goAlong(): void {
-    if (this.savedControls.over || !this.settings.levelHorizon) return;
+  /**
+   * What flies here turns over in every way, and a level horizon would tear the player away from it. Once for a page: then the player's own choice counts.
+   * Not `sure`, it goes along for now, and is kept for the page only when the same is seen again a while later.
+   */
+  private goAlong(sure = true): void {
+    const now = this.win.performance.now(), { along } = this;
+    if (this.savedControls.over || (along ? !sure && now - along < AGAIN_MS : !this.settings.levelHorizon)) return;
+    if (!sure && !along) {
+      this.along = now;
+      this.settings.levelHorizon = false;
+      this.settingsChanged(['levelHorizon']);
+      this.log.note('controls: it seems to fly steeply up or round a planet, the horizon goes along for now');
+      return;
+    }
+    this.along = 0;
     this.change({ levelHorizon: false });
     try { safeLocalStorage()?.setItem(CONTROLS_KEY, JSON.stringify({ ...this.savedControls, over: true })); } catch { /* no room */ }
     this.log.note('controls: it flies over, steeply up or round a planet, the horizon goes along');
@@ -1658,7 +1671,7 @@ export class Tab2VR {
   /** The horizon goes along from the first moment, or the view would turn over. It is kept, and said, only when that was no jolt. */
   private goOver(what: ReturnType<LoopWatch['poll']>): void {
     if (!what || this.savedControls.over) return;
-    this.settings.levelHorizon = what !== 'over';
+    if (!this.along) this.settings.levelHorizon = what !== 'over';
     if (what === 'loop') this.goAlong();
   }
 
@@ -1671,6 +1684,8 @@ export class Tab2VR {
     try { if (controls.hear(this.ui.menu, () => [controls.words.read(body), this.help!.read(body)].some(Boolean))) { this.log.note('controls: keys of the page: ' + controls.words); } } catch (e) { this.log.error('keys of the page', e); }
   }
 
+  /** Since when the horizon goes along without being kept for the page, or 0. */
+  private along = 0;
   private readonly loops = new LoopWatch();
   private readonly rise = new SteepRise();
   private readonly globe = new GlobeWatch();
@@ -1680,8 +1695,13 @@ export class Tab2VR {
   private watchSwing(v: View, place: Place, now: number): void {
     const { controls, swing } = this, rig = this.rig!, scene = v.selector.main;
     if (scene !== this.swingIn) { this.swingIn = scene; swing.forget(); }
-    if (!this.settings.levelHorizon || !controls?.channel || controls.mouse || this.help?.climbs || rig.round.on) swing.forget();
-    else if (!this.ui.menu) swing.poll(place, now, rig.meter);
+    if (!(this.settings.levelHorizon || this.along) || !controls?.channel || controls.mouse || this.help?.climbs || rig.round.on) swing.forget();
+    else swing.poll(place, now, rig.meter, this.ui.menu);
+    if (swing.on && this.along) { // it was that ship, and no flight
+      this.along = 0;
+      this.settings.levelHorizon = true;
+      this.settingsChanged(['levelHorizon']);
+    }
     const over = swing.on ? this.loops.poll(place.dir, place.roll, now) : null;
     if (over) rig.ship = over === 'jolt' ? 'tilts' : 'along';
     else if (rig.ship === 'along' && !this.loops.open && Math.abs(place.roll) < UPRIGHT) rig.ship = 'tilts'; // all the way round, and he need not lean any more
@@ -2097,6 +2117,10 @@ export class Tab2VR {
   }
 
   change(changed: Partial<Settings>): void {
+    if (this.along && 'levelHorizon' in changed) { // the player has chosen: it is not asked again
+      this.along = 0;
+      try { safeLocalStorage()?.setItem(CONTROLS_KEY, JSON.stringify({ ...this.savedControls, over: true })); } catch { /* no room */ }
+    }
     Object.assign(this.settings, changed);
     saveSettings(changed);
     this.settingsChanged(Object.keys(changed));
@@ -2105,6 +2129,7 @@ export class Tab2VR {
   resetSettings(): void {
     clearSettings();
     Object.assign(this.settings, loadSettings(this.firstSettings));
+    this.along = 0;
     if (this.controls?.rolls || this.savedControls.over) this.settings.levelHorizon = false;
     this.settingsChanged(Object.keys(this.settings));
   }
@@ -2427,9 +2452,10 @@ export class Tab2VR {
       if (place && this.rig) this.watchSwing(v, place, now());
       // What follows is kept for the whole page. A ship in its place is only one level of it, and has been seen to already.
       const ship = this.swing.on;
-      if (place && !ship && (this.settings.levelHorizon || this.loops.open) && !this.ui.menu) this.goOver(this.loops.poll(place.dir, place.roll, now()));
+      const level = this.settings.levelHorizon || !!this.along;
+      if (place && !ship && (level || this.loops.open) && !this.ui.menu) this.goOver(this.loops.poll(place.dir, place.roll, now()));
       // Where the hand or the head turns the page's view, a look up is the player's own.
-      if (place && !ship && this.settings.levelHorizon && !this.ui.menu && this.controls?.channel && !this.controls.mouse && !this.help?.climbs && [this.rise.poll(place.pos, place.dir, now()) && !this.swing.guesses, !this.rig?.round.on && !this.planet.guesses && this.globe.poll(place.pos, place.dir, place.up, now())].some(Boolean)) this.goAlong();
+      if (place && !ship && level && !this.ui.menu && this.controls?.channel && !this.controls.mouse && !this.help?.climbs && [this.rise.poll(place.pos, place.dir, now(), this.rig?.meter) && !this.swing.guesses, !this.rig?.round.on && !this.planet.guesses && this.globe.poll(place.pos, place.dir, place.up, now())].some(Boolean)) this.goAlong(false);
       if (this.controls && place) {
         this.watchControls(place, hands);
         this.pollCursor(v, place.dir, hands);

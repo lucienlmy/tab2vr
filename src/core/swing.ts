@@ -38,8 +38,11 @@ export class SwingWatch {
   /** It may be on in a moment. */
   get guesses(): boolean { return !!this.guess; }
 
-  /** `least`: nearer than that it is the player's own head. Returns whether `on` has changed. */
-  poll({ pos, dir, up }: { pos: Vec; dir: Vec; up: Vec }, now: number, least: number): boolean {
+  /**
+   * `least`: nearer than that it is the player's own head. `menu`: the page shows one. The camera may swing up behind it, and then rest: that is
+   * remembered, but nothing changes until the menu is gone. Returns whether `on` has changed.
+   */
+  poll({ pos, dir, up }: { pos: Vec; dir: Vec; up: Vec }, now: number, least: number, menu = false): boolean {
     const { on, spots } = this, last = spots.at(-1);
     if (!last || angle(last.dir, dir) > TURN) {
       this.spots = [...spots.filter((s) => now - s.at < WHILE), { pos, dir, up, at: now }].slice(-PLACES);
@@ -51,13 +54,14 @@ export class SwingWatch {
       }
     }
     const { guess } = this;
+    if (menu) this.seen = now;
     if (guess) {
       const { middle, far, inside } = guess, side = cross(dir, up), off = each((k) => pos[k] + side[k] * inside[0] + up[k] * inside[1] + dir[k] * inside[2] - middle[k]);
       if (Math.hypot(...off) > far * STAYS) this.guess = null;
       // Once it is on, a better guess may follow what drifts away slowly.
-      else if (now - this.held > HOLDS && (on || dir[1] > RISES)) { this.middle = middle; this.far = far; this.seen = now; this.on = true; }
+      else if (!menu && now - this.held > HOLDS && (on || dir[1] > RISES)) { this.middle = middle; this.far = far; this.seen = now; this.on = true; }
     }
-    if (this.on && this.middle) {
+    if (this.on && this.middle && !menu) {
       const to: Vec = [this.middle[0] - pos[0], this.middle[1] - pos[1], this.middle[2] - pos[2]], far = Math.hypot(...to);
       if (dot(to, dir) > far * BEFORE && far < this.far * GONE && far > this.far / GONE) this.seen = now;
       else if (now - this.seen > LOST) this.forget();

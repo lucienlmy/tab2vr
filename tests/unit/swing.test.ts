@@ -70,3 +70,13 @@ it('from a map down to the ship, which climbs already: the way there does not co
   expect(w.on).toBe(true);
   expect(when).toBeLessThan(2600);
 });
+
+it('the camera swings up behind a menu and rests there: the ship is known as soon as the menu is gone, and not lost behind the next one', () => {
+  const w = new SwingWatch(), t = { at: 0 }, menu = (from: number, to: number, n: number) => { for (let i = 0; i <= n; i++) w.poll(behind(from + ((to - from) * i) / n), (t.at += FRAME), 1, true); return w.on; };
+  expect(menu(0, 1.3, 60)).toBe(false);
+  expect(menu(1.3, 1.41, 60), 'nothing changes behind a menu').toBe(false);
+  expect(swing(w, 1.41, 1.41, t, undefined, 5)).toBe(true);
+  for (let i = 0; i < 300; i++) w.poll(behind(-1, 2, [900, 0, 0]), (t.at += FRAME), 1, true);
+  expect(w.on, 'the menu has its own picture').toBe(true);
+  expect(swing(w, 1.41, 1.41, t, undefined, 5)).toBe(true);
+});

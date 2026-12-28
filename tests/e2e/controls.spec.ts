@@ -1037,3 +1037,38 @@ for (const [name, ms, level] of [['a jolt throws a camera that looks steeply up 
   expect(await page.evaluate(() => (window.__tab2vr.report() as { log: string[] }).log.some((l) => l.includes('the horizon goes along')))).toBe(!level);
   if (level) { expect(up.least, 'the player stands upright all the time').toBeGreaterThan(0.9); expect(up.last).toBeCloseTo(1, 2); }
 });
+
+test('a steep climb takes the horizon along at once, and is kept for the page only when it goes on; a camera that rests behind a ship is none, and what was a ship is let go again', async ({ page }) => {
+  await open(page, 'mode=shooter&behind=6');
+  await page.evaluate(() => {
+    const { look, camera } = window.__fixture as unknown as Game, at = camera.position as unknown as { x: number; y: number; z: number; add(v: object): object }, { add } = at, fly = { speed: 0, y: 0, z: 0, last: performance.now() };
+    Object.assign(window, { __fly: fly });
+    at.add = function (v) { add.call(this, v); const now = performance.now(), way = (fly.speed * (now - fly.last)) / 1000; fly.last = now; this.y += fly.y += way * Math.sin(look.pitch); this.z += fly.z -= way * Math.cos(look.pitch); return this; };
+  });
+  const fly = (speed: number, pitch: number, ms: number) => page.evaluate(async ([speed, pitch, ms]) => { (window as unknown as { __fly: { speed: number } }).__fly.speed = speed!; (window.__fixture as unknown as Game).look.pitch = pitch!; await new Promise((f) => setTimeout(f, ms)); }, [speed, pitch, ms] as const);
+  const level = () => page.evaluate(() => window.__tab2vr.settings.levelHorizon), over = () => page.evaluate(() => [localStorage.getItem('tab2vr.controls'), localStorage.getItem('tab2vr.settings')].join().match(/"over":true|"levelHorizon":false/g));
+  await fly(0.0005, 1.2, 2500);
+  expect(await level(), 'it only creeps').toBe(true);
+  await fly(20, 1.2, 1700);
+  expect(await level(), 'it climbs').toBe(false);
+  expect(await over(), 'not kept yet').toBeNull();
+  // It stops, and the camera swings round what stays there.
+  await page.evaluate(async () => {
+    const { look } = window.__fixture as unknown as Game; (window as unknown as { __fly: { speed: number } }).__fly.speed = 0;
+    for (let i = 0; i <= 80; i++) { look.pitch = 1.2 - 0.9 * Math.sin((i / 80) * Math.PI); await new Promise((f) => setTimeout(f, 16)); }
+    await new Promise((f) => setTimeout(f, 900));
+  });
+  expect(await level(), 'it was a ship').toBe(true);
+  expect(await over()).toBeNull();
+});
+
+test('a steep climb that goes on for seconds is kept for the page', async ({ page }) => {
+  await open(page, 'mode=shooter&behind=6');
+  await page.evaluate(() => {
+    const { look, camera } = window.__fixture as unknown as Game, at = camera.position as unknown as { y: number; z: number; add(v: object): object }, { add } = at, start = performance.now();
+    at.add = function (v) { add.call(this, v); const way = (performance.now() - start) / 50; this.y += way * Math.sin(look.pitch); this.z -= way * Math.cos(look.pitch); return this; };
+    look.pitch = 1.2;
+  });
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('tab2vr.controls')), { timeout: 12000 }).toContain('"over":true');
+  expect(await page.evaluate(() => window.__tab2vr.settings.levelHorizon)).toBe(false);
+});

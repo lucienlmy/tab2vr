@@ -91,25 +91,29 @@ export class LoopWatch {
 const RISES = 0.55; // how much of straight up it looks: from about there a page has the ground out of its picture, and need not draw it
 const ALONG = 0.95; // it goes where it looks
 const RISE_MS = 1000;
+const RISE = 3; // meters in that time: a camera that comes to rest behind a ship creeps on for seconds, a hair's breadth a second
 
 /** The page's camera flies steeply up behind something, on and on. With a level horizon the player would lose that out of sight, and look down at a world that the page has stopped drawing. */
 export class SteepRise {
   private was: Vec | null = null;
+  private from: Vec | null = null;
   private last = 0;
   private ms = 0;
 
-  /** True once it has gone up like that for a while. */
-  poll(pos: Vec, dir: Vec, now: number): boolean {
+  /** True once it has gone up like that for a while. `meter`: how long that is in the page's world. */
+  poll(pos: Vec, dir: Vec, now: number, meter = 1): boolean {
     const { was } = this, dt = Math.min(100, now - this.last);
     this.was = pos;
     this.last = now;
     if (!was) return false;
     const x = pos[0] - was[0], y = pos[1] - was[1], z = pos[2] - was[2], way = Math.hypot(x, y, z);
     if (!way && dir[1] > RISES) return false; // the page draws less often than the headset
+    if (!this.ms) this.from = was;
     this.ms = dir[1] > RISES && x * dir[0] + y * dir[1] + z * dir[2] > way * ALONG ? this.ms + dt : 0;
     if (this.ms < RISE_MS) return false;
     this.ms = 0;
-    return true;
+    const from = this.from!;
+    return Math.hypot(pos[0] - from[0], pos[1] - from[1], pos[2] - from[2]) > RISE * meter;
   }
 }
 
