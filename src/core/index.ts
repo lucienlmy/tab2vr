@@ -1299,7 +1299,7 @@ export class Tab2VR {
     const canvas = { width: v.renderer.domElement.width, height: v.renderer.domElement.height, ratio: v.renderer.getPixelRatio() }; // three.js gives it the size of the headset's picture
     const { limits } = this;
     const ended = endOf(session);
-    if (!v.gpu) this.attempt('dots', () => dotsOf(v.renderer.getContext())?.before(v.renderer.getPixelRatio()));
+    if (!v.gpu) this.attempt('dots', () => dotsOf(v.renderer.getContext())?.before(v.renderer.getPixelRatio(), v.camera ? lensPower(v.camera) : 0));
     if (!v.gpu) await entry.wait(this.adapt(v), limits.connect, `the graphics card was not ready in ${limits.connect / 1000} s`);
     if (this.picksPicture) {
       this.finish = v.finish?.find() ?? null;

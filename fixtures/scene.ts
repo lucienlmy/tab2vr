@@ -164,6 +164,14 @@ if (params.has('dots')) { // a point beside a plane of about the same width: of 
     : new THREE.ShaderMaterial({ uniforms: { height }, vertexShader: `uniform float height; void main() { vec4 p = modelViewMatrix * vec4(position, 1.0); gl_PointSize = ${own} / -p.z; gl_Position = projectionMatrix * p; }`, fragmentShader: 'void main() { gl_FragColor = vec4(0.0, 1.0, 1.0, 1.0); }' }));
   dot.onBeforeRender = () => { height.value = renderer.getDrawingBufferSize(size).y; };
   scene.add(plane, dot);
+  if (params.has('opens')) { // the page sees as much to the sides in a narrow picture as in a wide one
+    const open = () => {
+      requestAnimationFrame(open);
+      const by = Math.max(1, 16 / 9 / camera.aspect), fov = (Math.atan(Math.tan((35 * Math.PI) / 180) * by) * 360) / Math.PI;
+      if (Math.abs(fov - camera.fov) > 0.01) { camera.fov = fov; camera.updateProjectionMatrix(); }
+    };
+    requestAnimationFrame(open);
+  }
   if (params.has('dotmap')) { // the same shader leaves a mark in a square map, which has its own size and lens
     const map = new THREE.WebGLRenderTarget(128, 128), marks = new THREE.Scene(), over = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 10), px = new Uint8Array(128 * 128 * 4), page = window as { __mark?: number };
     const mark = new THREE.Points(dot.geometry.clone(), dot.material);

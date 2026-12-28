@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { aboutDots, isEyes, partOf, type Sight } from '../../src/core/dots';
+import { aboutDots, isEyes, opened, partOf, type Sight } from '../../src/core/dots';
 
 const shader = (size: string, head = '') => `uniform mat4 projectionMatrix;\n${head}\nvoid main() {\n  vec4 mvPosition = vec4(1.0);\n  ${size}\n  gl_Position = projectionMatrix * mvPosition;\n}\n`;
 const page: Sight = { height: 1080, density: 1, lens: 1.28 }, eye: Sight = { height: 2304, density: 2, lens: 1 };
@@ -19,6 +19,15 @@ describe('points of a page', () => {
     expect(aboutDots('void main() { gl_PointSize = 5.0; gl_Position = vec4(0.0); }')).toBeNull();
     expect(aboutDots(shader('// gl_PointSize = 5.0;'))).toBeNull();
   });
+});
+
+it('takes a lens that the page opens for a narrow picture for the one it had on the monitor', () => {
+  const shapes = { page: 1920 / 1080, eye: 2150 / 2304 };
+  expect(1.036 * opened(1.732, 1.036, shapes)).toBeCloseTo(1.732); // What the water keeps
+  expect(opened(1.28, 1.28, shapes)).toBe(1);
+  expect(opened(1.28, 2.4, shapes)).toBe(1); // it aims
+  expect(opened(4, 1, shapes)).toBe(1); // another camera
+  expect(opened(0, 1, shapes)).toBe(1);
 });
 
 it('tells the picture of an eye, whole or smaller, from a map and from a picture of the shape of the window', () => {

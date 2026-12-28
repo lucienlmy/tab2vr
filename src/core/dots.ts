@@ -42,6 +42,16 @@ const withDot = (source: string): string => source.replace(/\bvoid\s+main\s*\(\s
  */
 export const isEyes = (width: number, height: number, eye: { width: number; height: number }): boolean => Math.abs((width * eye.height) / (height * eye.width) - 1) < 0.03;
 
+/**
+ * Many pages open their lens in a narrow picture, so that as much is seen to the sides. An eye's picture is narrow, but the eye has a lens of its
+ * own, so what counts for the size of things is the lens the page had on the monitor. How many times that one was stronger; 1 if the page has
+ * done no such thing. `flat`, `own`: its lens before VR and now. `shapes`: how wide each picture is for its height.
+ */
+export const opened = (flat: number, own: number, shapes: { page: number; eye: number }): number => {
+  const by = flat / own;
+  return flat > 0 && by > 1.01 && by < (shapes.page / shapes.eye) * 1.05 ? by : 1;
+};
+
 /** A picture: its height in pixels, how many of them the page counts as one, and how much the lens makes things larger. */
 export interface Sight { height: number; density: number; lens: number }
 
@@ -83,6 +93,11 @@ export class Dots {
   /** The part of a picture that is drawn into now, and how wide an eye's is. */
   private into: { width: number; height: number } | null = null;
   private across = 0;
+  /** The page's lens and the shape of its picture on the monitor; how much it has opened the lens for the headset, looked at in the first frames. */
+  private flat = 0;
+  private shape = 1;
+  private opened = 1;
+  private heard = 0;
 
   constructor(private readonly gl: Gl) {
     const { shaderSource, attachShader, useProgram, uniform1f, deleteProgram } = gl;
@@ -120,8 +135,12 @@ export class Dots {
   }
 
   /** The headset comes next: until now the page has drawn for its window. */
-  before(density: number): void {
+  before(density: number, lens: number): void {
     if (this.eye) return;
+    this.flat = lens;
+    this.shape = this.gl.drawingBufferWidth / this.gl.drawingBufferHeight;
+    this.opened = 1;
+    this.heard = 0;
     this.page = { height: this.gl.drawingBufferHeight, density, lens: 0 };
     this.wide = this.narrow = 0;
     for (const [program, p] of this.programs) {
@@ -137,7 +156,8 @@ export class Dots {
     if (!page || !this.programs.size || !(own > 0) || !(lens > 0) || !(height > 0) || !(width > 0)) return;
     this.across = width;
     if (!this.wide || own < this.wide) { this.wide = own; this.narrow = 0; } else if (own > this.wide * 1.01 && ++this.narrow > 700) { this.wide = own; this.narrow = 0; } else if (own <= this.wide * 1.01) this.narrow = 0;
-    page.lens = this.wide;
+    if (this.heard < FRAMES - 1 && ++this.heard > FRAMES / 2) this.opened = opened(this.flat, own, { page: this.shape, eye: width / height });
+    page.lens = this.wide * this.opened;
     const eye = this.eye = { height, density, lens }, all = (height * lens) / (page.height * page.lens);
     let other = false;
     for (const [program, p] of this.programs) {

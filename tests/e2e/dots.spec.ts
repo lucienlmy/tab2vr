@@ -11,7 +11,7 @@ async function beside(page: Page): Promise<number> {
   return Math.sqrt((await count('cyan')) / plane);
 }
 
-for (const mode of ['raf', 'cockpit']) for (const dots of ['three', 'number', 'height']) {
+for (const mode of ['raf', 'cockpit']) for (const dots of ['three', 'number', 'height', 'number&opens']) {
   test(`points are as large as on the monitor: ${mode}, ${dots}`, async ({ page }) => {
     await sameSharpness(page);
     await page.addInitScript({ path: 'dist/test/emulator.js' });
