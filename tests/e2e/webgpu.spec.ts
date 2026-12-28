@@ -1138,8 +1138,9 @@ for (const mode of ['pipeline', 'closed']) test(`a page that draws the world abo
   expect(errors).toEqual([]);
 });
 
-test('a page that has its shaders built aside, and leaves out what waits for its own: its picture is there at once in VR, not when the last of a long row is done', async ({ page }, info) => {
-  const errors = await open(page, 'mode=pipeline&aside');
+for (const [mode, aside] of [['pipeline', 'aside'], ['pipeline', 'aside=always'], ['steps', 'aside'], ['steps', 'aside=always']] as const) test(`a page that has its shaders built aside (${mode}, ${aside}), and leaves out what waits for its own: its picture is there at once in VR, not when the last of a long row is done`, async ({ page }, info) => {
+  const errors = await open(page, `mode=${mode}&${aside}`);
+  if (mode === 'steps') await page.evaluate(() => { (window.__tab2vr as { profile: unknown }).profile = { id: 'test', match: [], frameSteps: true }; });
   await expect.poll(async () => (await eyes(page, 'red')).left.count, 'the page without VR').toBeGreaterThan(100);
   await page.evaluate(() => {
     const { prototype: p } = GPUDevice, build = p.createRenderPipelineAsync;
