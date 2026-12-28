@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { sameSharpness, aimAt, button, enterVr, expectReadyMenu, eyes, frames, noteShaders, pull, putCardsAway, xrFrames, zeroSettled, headsetLenses } from './helpers';
+import { sameSharpness, aimAt, button, colorsAt, enterVr, expectReadyMenu, eyes, frames, noteShaders, pull, putCardsAway, xrFrames, zeroSettled, headsetLenses } from './helpers';
 
 // WebGPU on the processor: works on any machine, slowly.
 test.use({ launchOptions: { args: ['--enable-unsafe-webgpu', '--enable-features=Vulkan', '--use-webgpu-adapter=swiftshader', '--use-vulkan=swiftshader', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] } });
@@ -457,10 +457,16 @@ test('a pipeline for each eye: the world is gone through once, and the second ey
 });
 
 test('a pipeline for each eye: in a fight, where who is hit gets another material again and again, nobody is missing from either eye while its shader is built', async ({ page }, info) => {
+  test.setTimeout(180_000); // a dozen pictures, and the processor may draw them with other tests beside
   const errors = await open(page, 'mode=pipeline&lights');
   await page.evaluate(() => { (window.__tab2vr as { profile: unknown }).profile = { id: 'test', match: [], eyePipeline: true }; });
   await enterVr(page);
   await keepSize(page);
+  await page.evaluate(() => { // from here on a shader takes a while on every computer: some of them always wait for theirs
+    const device = globalThis.GPUDevice.prototype, build = device.createRenderPipelineAsync;
+    device.createRenderPipelineAsync = async function (what) { const made = await build.call(this, what); await new Promise((r) => setTimeout(r, 300)); return made; };
+  });
+  await page.evaluate(() => (window.__tab2vr as unknown as { say(text: string, ms: number): void }).say('', 0)); // the tip about the menu would lie over the wall, and go in the middle of this
   await page.waitForTimeout(1500);
   const crowd = (visible: boolean) => page.evaluate((visible) => {
     interface Coat { clone(): Coat; stencilWriteMask: number; color: { set(c: number): void } }
@@ -471,8 +477,9 @@ test('a pipeline for each eye: in a fight, where who is hit gets another materia
       let one: Thing | null = null;
       main.traverse((o) => { if (o.isMesh && !one) one = o; });
       const make = (i: number, z: number, y: number) => { const o = one!.clone(); o.material = o.material.clone(); o.position.set((i % 4) * 0.4 - 0.6, y + Math.floor(i / 4) * 0.35, z); o.scale.setScalar(0.18); main.add(o); return o; };
-      w.__crowd = Array.from({ length: 12 }, (_, i) => make(i, 0.4, 1.1));
-      w.__shots = Array.from({ length: 4 }, (_, i) => make(i, 0.4, 0.75));
+      w.__crowd = Array.from({ length: 12 }, (_, i) => make(i, 0.4, 2.65)); // on the dark wall above the lamps: the glow of a lamp would wash out who stands before it
+      w.__shots = Array.from({ length: 4 }, (_, i) => make(i, 0.4, 0.3));
+      for (const o of w.__crowd) o.material.color.set(0x00a000); // neither the wall nor its lights are green
       for (const o of w.__shots) { o.material.color.set(0x0000ff); o.visible = false; }
     }
     for (const o of w.__crowd) o.visible = visible;
@@ -495,24 +502,51 @@ test('a pipeline for each eye: in a fight, where who is hit gets another materia
   }, on);
   const late = () => page.evaluate(() => { const { late } = window.__tab2vr as unknown as { late: { told: { late: number; before: number; longest: number } } | null }; return { ...late!.told }; });
   await crowd(false);
+  await putCardsAway(page);
   await page.waitForTimeout(800);
-  const none = await eyes(page, 'red');
+  const none = (await page.screenshot()).toString('base64');
   await crowd(true);
   await page.waitForTimeout(1500);
-  const calm = await eyes(page, 'red'), before = await late();
+  const calm = (await page.screenshot()).toString('base64'), before = await late();
+  /** Where they stand, twelve for each eye: what the picture has with them and not without them. Not a count of the colors: the shots and the glow of the page change that too. */
+  const places = await page.evaluate(async (pictures) => {
+    const [none, calm] = await Promise.all(pictures.map(async (data) => {
+      const img = new Image();
+      img.src = 'data:image/png;base64,' + data;
+      await img.decode();
+      const c = document.createElement('canvas');
+      c.width = img.width; c.height = img.height;
+      const ctx = c.getContext('2d')!;
+      ctx.drawImage(img, 0, 0);
+      return ctx.getImageData(0, 0, c.width, c.height);
+    })) as [ImageData, ImageData];
+    const { width: w, height: h } = none, differs = new Uint8Array(w * h), found: Array<{ x: number; y: number; size: number }> = [];
+    for (let i = 80 * w; i < w * h; i++) differs[i] = +([0, 1, 2].some((k) => Math.abs(none.data[i * 4 + k]! - calm.data[i * 4 + k]!) > 80)); // below the panel
+    for (let i = 0; i < w * h; i++) {
+      if (!differs[i]) continue;
+      const todo = [i], sum = { x: 0, y: 0, size: 0 };
+      differs[i] = 0;
+      for (let at = todo.pop(); at !== undefined; at = todo.pop()) {
+        sum.x += at % w; sum.y += Math.floor(at / w); sum.size++;
+        for (const next of [at - 1, at + 1, at - w, at + w]) if (differs[next]) { differs[next] = 0; todo.push(next); }
+      }
+      if (sum.size > 40) found.push({ x: (sum.x / sum.size + 0.5) / w, y: (sum.y / sum.size + 0.5) / h, size: sum.size });
+    }
+    return found;
+  }, [none, calm]);
+  const stand = await colorsAt(page, places);
   await fight(true);
-  const during: Array<Awaited<ReturnType<typeof eyes>>> = [];
-  for (let i = 0; i < 10; i++) { during.push(await eyes(page, 'red')); if (i === 5) await info.attach('fight', { body: await page.screenshot(), contentType: 'image/png' }); }
+  const during: number[][][] = [];
+  for (let i = 0; i < 10; i++) { during.push(await colorsAt(page, places)); if (i === 5) await info.attach('fight', { body: await page.screenshot(), contentType: 'image/png' }); }
   const hits = await fight(false), told = await late();
   await page.waitForTimeout(1500);
-  const over = await eyes(page, 'red');
-  info.annotations.push({ type: 'numbers', description: JSON.stringify({ none, calm, during, over, hits, before, told }) });
+  const over = await colorsAt(page, places);
+  /** Who has another color than before the fight: the wall is seen there. */
+  const missing = [...during, over].map((now) => now.flatMap((c, i) => c.some((v, k) => Math.abs(v - stand[i]![k]!) > 40) ? [i] : []));
+  info.annotations.push({ type: 'numbers', description: JSON.stringify({ places, stand, missing, hits, before, told }) });
+  expect([places.filter((p) => p.x < 0.5).length, places.filter((p) => p.x > 0.5).length]).toEqual([12, 12]);
   expect(told.late - before.late).toBeGreaterThan(5);
-  for (const side of ['left', 'right'] as const) {
-    const each = Math.abs(calm[side].count - none[side].count) / 12; // they stand before the red box
-    expect(each).toBeGreaterThan(20);
-    for (const d of [...during, over]) expect(Math.abs(d[side].count - calm[side].count)).toBeLessThan(each * 0.5);
-  }
+  expect(missing).toEqual(missing.map(() => []));
   await page.evaluate(() => window.__tab2vr.exit());
   await expect.poll(() => page.evaluate(() => window.__tab2vr.presenting)).toBe(false);
   expect((await report(page)).log.filter((l) => /error/i.test(l))).toEqual([]);
