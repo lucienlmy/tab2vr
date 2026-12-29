@@ -196,6 +196,15 @@ export function dottedIn(text: string): Said['keys'] {
   return [];
 }
 
+const CALLED = /(["'`])(SPACE|SHIFT|ENTER|ARROWS|ARROW KEYS|WASD|[A-Z]) TO ([A-Z][A-Z ]{2,20})\1/g;
+/** "ARROWS TO STEER", "SPACE TO BOOST": what a page calls out over the game, often on a canvas, where nobody can read it. */
+export function calledOutIn(text: string): Said['keys'] {
+  const out = new Map<string, string>();
+  for (const [, , keys, does] of text.matchAll(CALLED)) if (!out.has(keys!)) out.set(keys!, does!.toLowerCase());
+  const all = [...out].map(([keys, does]) => ({ keys: keys.length > 1 ? keys[0] + keys.slice(1).toLowerCase() : keys, does }));
+  return all.length > 1 && all.some((p) => !/^(?:other|none)$/.test(actOf(p.does))) ? all : [];
+}
+
 /** A key with a colon; without several of them the slow search for the whole text is not worth it. */
 const KEYED = /(?:\b[A-Z]|\b(?:SHIFT|Shift|SPACE|Space|Esc|ESC|Tab|TAB|Ctrl|CTRL|click|arrows|Arrows)): [A-Za-z]/g;
 /** "W / S: loop &nbsp; Q / E: roll<br>Shift: boost &nbsp; Space / click: fire": the help that a page shows only before the game. */
@@ -654,7 +663,7 @@ export function readSources(win: Window & typeof globalThis, done: (said: Said) 
   let reads: Said['pad'] = {}, lined: Said['pad'] = {}, listed: Said['pad'] = {}, told: Said['pad'] | null = null;
   const found = (p: Said['pad']) => (Object.keys(p).length ? p : null);
   let sides: Said['keys'] = [], keyed: Said['keys'] = [];
-  let coded: Said['keys'] = [], dotted: Said['keys'] = [], colons: Said['keys'] = [], flips = false, escapes = false;
+  let coded: Said['keys'] = [], called: Said['keys'] = [], dotted: Said['keys'] = [], colons: Said['keys'] = [], flips = false, escapes = false;
   const named = { codes: new Set<string>(), letters: false, arms: false };
   const lines: string[] = [], translated = /^en/i.test(doc.documentElement.lang);
   const english = new OwnEnglish();
@@ -671,6 +680,7 @@ export function readSources(win: Window & typeof globalThis, done: (said: Said) 
     if (!coded.length) coded = codedIn(piece);
     if (!dotted.length) dotted = dottedIn(piece);
     if (!colons.length) colons = colonsIn(piece);
+    if (!called.length) called = calledOutIn(piece);
     said.menu ||= menuIn(piece);
     said.drags ||= dragsIn(piece);
     said.moves ||= movesIn(endsOff(piece, first, last));
@@ -705,7 +715,7 @@ export function readSources(win: Window & typeof globalThis, done: (said: Said) 
   const next = async (): Promise<void> => {
     while (ahead.length < AHEAD && waits.length) ahead.push(load(waits.shift()!));
     const from = ahead.shift();
-    if (from === undefined || (said.keys.length && Object.keys(said.pad).length)) { if (from || !whole) said.moves ||= undefined; else { said.moves ??= false; Object.assign(said, onlyThese(named)); } if (!said.keys.length) said.spare = english.list(); if (!said.keys.length) said.keys = hintsIn(lines.join('\n'), translated); if (!said.keys.length) said.keys = keyed.length ? keyed : dotted.length ? dotted : colons.length ? colons : coded; said.keys = [...said.keys, ...sides]; if (flips && !escapes) said.pause ??= 'KeyP'; if (!Object.keys(said.pad).length) said.pad = found(reads) ?? found(listed) ?? found(lined) ?? spelledIn(wordsOf(doc.body)); for (const b in said.pad) if (!said.pad[b]!.name && lined[b]) said.pad[b]!.name = lined[b]!.name; return done(said); }
+    if (from === undefined || (said.keys.length && Object.keys(said.pad).length)) { if (from || !whole) said.moves ||= undefined; else { said.moves ??= false; Object.assign(said, onlyThese(named)); } if (!said.keys.length) said.spare = english.list(); if (!said.keys.length) said.keys = hintsIn(lines.join('\n'), translated); if (!said.keys.length) said.keys = keyed.length ? keyed : dotted.length ? dotted : colons.length ? colons : coded.length ? coded : called; said.keys = [...said.keys, ...sides]; if (flips && !escapes) said.pause ??= 'KeyP'; if (!Object.keys(said.pad).length) said.pad = found(reads) ?? found(listed) ?? found(lined) ?? spelledIn(wordsOf(doc.body)); for (const b in said.pad) if (!said.pad[b]!.name && lined[b]) said.pad[b]!.name = lined[b]!.name; return done(said); }
     read(await from, 0);
   };
   void next();

@@ -30,16 +30,17 @@ const OPPOSITE = [['up', 'down'], ['left', 'right']] as const;
 
 // In a sentence only what can't be a usual word there; letters must be capitals.
 const WORDS = '[Ll]eft [Mm]ouse(?: [Bb]utton)?|[Rr]ight [Mm]ouse(?: [Bb]utton)?|[Ll]eft[ -][Cc]lick|[Rr]ight[ -][Cc]lick|(?:LEFT|RIGHT) CLICK|(?:[Mm]ouse|[Ss]croll) [Ww]heel|[Ll]eft (?:[Ss]hift|[Cc]trl)|' +
-  '[Ss]pace(?:bar)?|SPACE|[Ss]hift|SHIFT|[Cc]trl|CTRL|[Ee]sc(?:ape)?|ESC|[Ee]nter|ENTER|[Tt]ab|TAB|[LR]MB|[Cc]lick|CLICK|[Ww]heel|[Mm]ouse|MOUSE|[Aa]rrow keys|[LR][BT]';
+  '[Ss]pace(?:bar)?|SPACE|[Ss]hift|SHIFT|[Cc]trl|CTRL|[Ee]sc(?:ape)?|ESC|[Ee]nter|ENTER|[Tt]ab|TAB|[LR]MB|[Cc]lick|CLICK|[Ww]heel|[Mm]ouse|MOUSE|[Aa]rrow keys|ARROW(?:S| KEYS)(?= TO )|[LR][BT]';
 const KEY = `(?:${WORDS}|[WASD]{4}|[A-Z] ?/ ?[A-Z]|[A-Z]{1,2})(?![\\w'’])`;
 const STICK_KEYS = /\[[A-Z]\](?:\s?\[[A-Z]\]){1,3}/g; // [W][A][S][D]
 const BRACKETS = /\[\s*([^[\]]{1,18}?)\s*\]/g;
 const VERB = new RegExp(`\\b(press|hold|tap|hit|mash|release|pressing|holding|releasing)( down)?( the)? (${KEY})( key| button)?`, 'gi');
 /** "E to use", "Q or right click to zoom", "Shift — boost": at the start of a phrase, with a purpose after it. */
 const NEXT = '(?:\\s*/\\s*|\\s+(?:or|and)\\s+(?:the\\s+)?)';
-const PHRASE = new RegExp(`(^\\s*|[,;.·•|(/]\\s*|:\\s+|\\b(?:or|and)\\s+(?:the\\s+)?)(${KEY})(?=(?:${NEXT}${KEY})*(?:\\s+(?:to|for)\\s|\\s*[—–]\\s))`, 'g');
+const PHRASE = new RegExp(`(^\\s*|[,;.·•|(/]\\s*|:\\s+|\\b(?:or|and)\\s+(?:the\\s+)?)(${KEY})(?=(?:${NEXT}${KEY})*(?:\\s+(?:to|for|TO|FOR)\\s|\\s*[—–]\\s))`, 'g');
 /** "W · Accelerate": a sign with a key and what it does. */
 const SIGN = new RegExp(`(^\\s*|[,;•|·]\\s*)(${KEY}|[↑↓])(?=\\s*[·•|]\\s*\\p{L})`, 'gu');
+const CALLED_OUT = /^\s*[A-Z][A-Z ]* (?:TO|FOR) [A-Z][A-Z !]*$/;
 /** Nothing else is called that. */
 const SURE = /^(?:[lr]mb|(?:left|right)[ -]click|(?:left )?shift|(?:left )?ctrl|esc)$/i;
 const OR_ARROW = /^\s*(?:or|\/)\s*[↑↓]/i;
@@ -110,9 +111,11 @@ export class Hints {
       const key = m[2]!, start = m.index + m[1]!.replace(/the\s+$/, '').length;
       const rest = text.slice(m.index + m[0].length), does = this.byDeed(key, rest);
       if (!does && /^[WASD]$/.test(key)) continue; // "A to B"
-      if (/^arrow keys$/i.test(key)) { // the same as the letters named before them
+      if (/^arrow(?:s| keys)$/i.test(key)) { // the same as the letters named before them
         const last = found.find((e) => e.end <= start && JOINED.test(text.slice(e.end, start)));
+        const stick = !last && /^ARROW/.test(key) && (this.stickOf(['KeyA', 'KeyD']) ?? this.stickOf(['KeyW', 'KeyA', 'KeyS', 'KeyD']));
         if (last) last.end = m.index + m[0].length;
+        else if (stick) add(start, m.index + m[0].length, { text: stick });
         continue;
       }
       add(start, m.index + m[0].length, does ?? this.label(key, /^\s*[—–]/.test(rest)));
@@ -130,7 +133,8 @@ export class Hints {
       const [a, b] = [found[i - 1]!, found[i]!];
       if (a.alone === b.alone && JOINED.test(text.slice(a.end, b.start))) { a.end = b.end; found.splice(i, 1); }
     }
-    return found.map(({ start, end, text: t }) => ({ start, end, text: t }));
+    const loud = CALLED_OUT.test(text); // "SPACE TO BOOST"
+    return found.map(({ start, end, text: t }) => ({ start, end, text: loud ? t.toUpperCase() : t }));
   }
 
   /** `sure`: it is a key for certain. A letter that no control presses then must not pass for a button of the controller. */

@@ -34,9 +34,11 @@ const ARROW: Record<string, string> = { up: '↑', down: '↓', left: '←', rig
 const USUAL: Record<string, Act> = { Space: 'jump', ShiftLeft: 'sprint', KeyR: 'reload', KeyE: 'use', KeyC: 'crouch', Wheel: 'swap' };
 /** … and in a car. */
 const IN_CAR: Record<string, Act> = { KeyC: 'camera', KeyR: 'respawn' };
+/** One word of a car is little to steer by, but enough not to promise "Crouch" and "Reload" at its wheel. */
+const onWheels = (words: KeyWords): boolean => words.drives && words.words.some((w) => /^(?:handbrake|boost|gear)$/.test(w.act)) && !words.words.some((w) => /^(?:fire|aim|missile|reload|melee|use|crouch)$/.test(w.act));
 function usualOf(words: KeyWords, code: string, flies: boolean): Act | undefined {
   if (words.walks) return undefined;
-  if (words.car) return words.scripted.uses?.includes(code) ? IN_CAR[code] : undefined;
+  if (words.car || onWheels(words)) return words.scripted.uses?.includes(code) ? IN_CAR[code] : undefined;
   if (flies && code !== 'Wheel') return undefined; // nobody runs or ducks in the air: no name is better than a wrong one
   const { reads, uses, arms } = words.scripted;
   if (reads && !(code === 'Wheel' ? uses : reads)?.includes(code)) return undefined; // the page has nothing on it

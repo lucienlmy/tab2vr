@@ -7,7 +7,7 @@ import { CardWatch, Ring } from '../../src/core/hand-cards';
 import { VirtualGamepad } from '../../src/core/input';
 import { keysNamed, onlyThese } from '../../src/core/page-source';
 import { KeyWords, padStrip } from '../../src/core/key-words';
-import { listedIn, codedIn, dottedIn, flipsIn, flyKeyIn, hintedIn, OwnEnglish, hintsIn, linedIn, menuIn, movesIn, padIn, pairsIn, pauseKeyIn, readSources, readsIn, spelledIn, toldIn, unpackedIn, wheelIn, colonsIn } from '../../src/core/page-source';
+import { listedIn, codedIn, dottedIn, flipsIn, flyKeyIn, hintedIn, OwnEnglish, hintsIn, linedIn, menuIn, movesIn, padIn, pairsIn, pauseKeyIn, readSources, readsIn, spelledIn, toldIn, unpackedIn, wheelIn, colonsIn, calledOutIn } from '../../src/core/page-source';
 
 const LIST = "x=[['Move','W A S D'],['Sprint','SHIFT'],['Aim / discharge','RMB / LMB'],['Evade','SPACE'],['Recharge','R'],['Interact','E'],['Pulse','Q'],['Seal suit','H'],['Headlamp','F'],['Locate target','TAB'],['Free look','ALT'],['Hide HUD','V'],['Pause','ESC / P']]";
 const PAD = 'a={gamepad:{Space:0,evade:1,reloadOrSwap:2,KeyV:3,KeyQ:4,KeyE:5,aim:6,fire:7,ShiftLeft:10,KeyC:11,KeyG:13}}';
@@ -342,6 +342,15 @@ describe('flight and names of the buttons', () => {
     expect(Object.values(keys), 'a word about its menu').not.toContain('Enter');
     expect(rows).toEqual(expect.arrayContaining(['right trigger Gas', 'left trigger Brake', 'left grip Boost', 'right grip Drift', 'right upper View']));
     expect(rows.filter((r) => /Reset|Crouch|Use/.test(r))).toEqual([]);
+  });
+  it('one word of a car is enough not to promise what people do on foot, unless the page names a weapon too', () => {
+    const rows = (...list: [string, string][]): string[] => {
+      const w = new KeyWords(); w.readList(list.map(([keys, does]) => ({ keys, does })));
+      return rowsOf(state({ channel: 'keys', aims: false, drives: true, words: w, keys: layoutOf('keys', { words: w }) })).map((r) => r.text);
+    };
+    expect(rows(['Arrows', 'Steer'], ['Space', 'Boost']).filter((t) => /Crouch|Reload|Use/.test(t))).toEqual([]);
+    expect(rows(['Arrows', 'Steer'], ['Space', 'Boost'])).toContain('Boost');
+    expect(rows(['WASD', 'Drive'], ['Shift', 'Boost'], ['F', 'Fire'])).toContain('Reload');
   });
   it('the names of all keys that React brings along are no way to walk; a table of the page with its letters is', () => {
     const names = '{Esc:`Escape`,Spacebar:` `,Left:`ArrowLeft`,Up:`ArrowUp`,Right:`ArrowRight`,Down:`ArrowDown`,Del:`Delete`,Scroll:`ScrollLock`,MozPrintableKey:`Unidentified`}';
@@ -766,4 +775,9 @@ it('a button that calls out the name of what it does', () => {
   const pad = readsIn("const gp=navigator.getGamepads()[0];const b=i=>gp.buttons[i]?.value||0;if(b(7)>.04){th=Math.max(th,b(7))}if(b(6)>.04){br=Math.max(br,b(6))}edge(14,()=>{this.tap=-1});edge(3,()=>this.acts.push('mode'));edge(11,()=>this.acts.push('view'));edge(9,()=>this.acts.push('pause'));edge(8,()=>this.acts.push('restart'));edge(2,()=>this.acts.push('flash'))");
   expect(pad).toMatchObject({ 6: { name: 'brake' }, 7: { name: 'gas' }, 8: { name: 'restart' }, 9: { name: 'pause' }, 11: { name: 'view' }, 14: { name: 'd-pad left' } });
   expect(pad[12]).toBeUndefined();
+});
+
+it('keys that a page only calls out over its game', () => {
+  expect(calledOutIn('t?`SWIPE UP: BOOST`:`SPACE TO BOOST`,u?`DRAG TO STEER`:`ARROWS TO STEER`')).toEqual([{ keys: 'Space', does: 'boost' }, { keys: 'Arrows', does: 'steer' }]);
+  expect(calledOutIn('"PRESS A TO JUMP","WELCOME TO SPACE","SPACE TO THINK"')).toEqual([]);
 });
