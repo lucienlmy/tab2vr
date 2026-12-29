@@ -237,6 +237,8 @@ They need no browser flag:
 
 ## Games that are not on the list
 
+Looking for more browser games to try? [Awesome Claude Opus 5.6 Games](https://github.com/JackChen-me/awesome-claude-opus-5.6-games) is a collection of them. We have not tried them all, and not every one works in VR.
+
 tab2vr works out by itself how such a game is played: with a gamepad, or with keys and the mouse. If the game knows a gamepad, the controllers are one. If not, they press the game's keys:
 
 | Controller | On foot | In a car | In the air |
