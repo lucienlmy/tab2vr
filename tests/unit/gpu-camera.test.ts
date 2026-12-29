@@ -33,7 +33,8 @@ it('other matrices are not cameras', () => {
 const ASPECT = 1.6;
 /** What a page writes: its matrix, the inverse, the eye. */
 const buffer = (c: PageCamera, rest: number[] = []) => new Float32Array([...viewProjection(c), ...matricesOf(c).viewProjectionInverse, ...c.at, 1, ...rest]);
-const look = (f: CameraFinder, data: Float32Array, before: PageCamera | null = null) => {
+const look = (f: CameraFinder, data: Float32Array, before: PageCamera | null = null, sameFrame = false) => {
+  if (!sameFrame) f.nextFrame();
   const seen = f.camera(data, 0, data.length * 4, ASPECT)!;
   f.confirm(seen.key);
   return { camera: seen.camera, spots: f.spots(data, 0, data.length * 4, seen.camera, before) };
@@ -111,6 +112,26 @@ it('another view with the same shaders teaches nothing', () => {
   const { camera: main } = look(f, data);
   expect(f.spots(buffer(camera([0, 30, 0], [0.1, -1, 0])), 0, data.length * 4, main, null)).toEqual([]);
   expect(look(f, data).spots).toHaveLength(3);
+});
+
+it('vectors of another view beside the matrix of the player teach nothing either', () => {
+  const f = new CameraFinder(), sides = (c: PageCamera) => [...c.right, 0, ...c.up, 0, ...c.forward, 0];
+  const frame = (c: PageCamera, ...others: number[][]) => [look(f, buffer(c, sides(c))).spots.length, ...others.map((o) => look(f, buffer(c, o), null, true).spots.length)];
+  const cube = [1, 0, 0, 0, 0, 0, -1, 0, 0, 1, 0, 0], a = camera([5, 2, 5], [1, -0.1, 0.3]), b = camera([6, 2, 5], [1, -0.2, 0.5]);
+  expect(frame(a, cube, cube)).toEqual([6, 3, 3]);
+  expect(frame(b, cube), 'the page goes on').toEqual([6, 3]);
+  // A frame in which nobody has them: they were equal by chance.
+  expect(look(f, buffer(a, cube)).spots).toHaveLength(3);
+  expect(frame(b)).toEqual([3]);
+});
+
+it('finds the lens beside the matrix, and nowhere else', () => {
+  const c = camera([5, 2, 5], [1, -0.1, 0.3]);
+  expect(look(new CameraFinder(), buffer(c, [c.sx, c.sy, 0.001, 0.002])).spots.at(-1)).toEqual({ at: 36, kind: 'lens', before: false });
+  expect(new CameraFinder().spots(new Float32Array([c.sx, c.sy, 0, 0]), 0, 16, c, null)).toEqual([]);
+  const square = camera([5, 2, 5], [1, -0.1, 0.3], { sx: 1.6 }), f = new CameraFinder(), data = buffer(square, [1.6, 1.6, 0, 0]), seen = f.camera(data, 0, 160, 1)!;
+  f.confirm(seen.key);
+  expect(f.spots(data, 0, 160, seen.camera, null).map((s) => s.kind)).not.toContain('lens');
 });
 
 it('a picture of another shape is not the player\'s', () => {

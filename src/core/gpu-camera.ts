@@ -14,7 +14,7 @@ export const dot = (a: Vec, b: Vec): number => a[0] * b[0] + a[1] * b[1] + a[2] 
 export const cross = (a: Vec, b: Vec): Vec => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 export const scale = (a: Vec, k: number): Vec => [a[0] * k, a[1] * k, a[2] * k];
 export const add = (...v: Vec[]): Vec => v.reduce<Vec>((s, a) => [s[0] + a[0], s[1] + a[1], s[2] + a[2]], [0, 0, 0]);
-const length = (a: Vec): number => Math.hypot(a[0], a[1], a[2]);
+export const length = (a: Vec): number => Math.hypot(a[0], a[1], a[2]);
 export const normalize = (a: Vec): Vec => scale(a, 1 / (length(a) || 1));
 
 const UNEVEN = 0.6; // how far off the middle a page's own lens may look: more than any trick of anti-aliasing needs
@@ -130,6 +130,9 @@ const isRows = (m: Numbers, i: number, viewProjection: Numbers): boolean => rows
 export const raysOf = (c: PageCamera): Vec[] => [scale(c.right, 1 / c.sx), scale(c.up, 1 / c.sy), middleOf(c)];
 const isRays = (m: Numbers, i: number, c: PageCamera): boolean => [scale(c.right, 1 / c.sx), scale(c.up, 1 / c.sy), c.forward].every((v, k) => isVector(m, i + k * 4, v, 1e-4 * (1 + length(v))));
 
+/** A square picture has the same number twice, and that is everywhere. */
+const isLens = (m: Numbers, i: number, { sx, sy }: Lens): boolean => Math.abs(sx / sy - 1) > 2e-3 && Math.abs(m[i]! / sx - 1) < 1e-4 && Math.abs(m[i + 1]! / sy - 1) < 1e-4;
+
 /** 90 degrees both ways: the rows are the camera's own directions then, and so are the rays, which say where it looks now. */
 const isSquare = (c: Lens): boolean => Math.abs(c.sx - 1) < 2e-3 && Math.abs(c.sy - 1) < 2e-3;
 
@@ -138,13 +141,22 @@ export function isTelling(v: Vec): boolean { return v.filter((n) => Math.abs(n) 
 
 const toleranceOf = (kind: VectorKind, v: Vec): number => (kind === 'at' ? 1e-4 * (1 + length(v)) : 1e-4);
 
-interface Place { kind: VectorKind; /** values of the camera's vector that it has followed */ seen: Vec[]; wrong: boolean }
+interface Place {
+  kind: VectorKind;
+  /** values of the camera's vector that it has followed */
+  seen: Vec[];
+  wrong: boolean;
+  /** The last frame with something else there, and the last one with the camera's vector. */
+  missed: number;
+  held: number;
+}
 
 /** Something the page made out of its camera: `at` counts numbers from the start of the data. `before`: the camera of its last frame. */
 export interface Spot {
   /** `rows`: three vectors, 4 numbers apart, that turn a direction into a place in the picture: what a page looks up an older picture with.
-   * `rays`: the way back, right and up as long as half the picture at a distance of 1, and forward. */
-  at: number; kind: MatrixKind | VectorKind | 'rows' | 'rays'; before: boolean;
+   * `rays`: the way back, right and up as long as half the picture at a distance of 1, and forward.
+   * `lens`: how much the lens magnifies across and up, side by side, for the same rays. */
+  at: number; kind: MatrixKind | VectorKind | 'rows' | 'rays' | 'lens'; before: boolean;
   /** the number after the vector is half the width (`right`) or height (`up`) of the view at a distance of 1 */
   wide?: boolean;
 }
@@ -175,7 +187,15 @@ export class CameraFinder {
   /** the same for the main matrix */
   private readonly mains = new Map<string, number>();
 
+  private frame = 0;
+
   constructor(private readonly known?: CameraPlaces) {}
+
+  /** What comes now is of another frame of the page. */
+  nextFrame(): void {
+    for (const p of this.places.values()) if (p.missed === this.frame && p.held !== this.frame) p.wrong = true;
+    this.frame++;
+  }
 
   /** Sizes of buffers that have held a camera. */
   readonly sizes = new Set<number>();
@@ -215,6 +235,8 @@ export class CameraFinder {
     // Another view in the same place: the page draws a mirror or a map with the same shaders. Its vectors are of that view.
     const main = [...this.mains.keys()].filter((k) => parseInt(k, 10) === size).map((k) => +k.slice(k.indexOf('@') + 1) - from).find((i) => i >= 0 && i + 16 <= data.length);
     if (main !== undefined && !isMatrix(data, main, cameras[0]!.m.viewProjection)) vectors = false;
+    // Some leave the player's matrix there and change only the vectors, as for the six sides of a picture of the surroundings.
+    const shared = main !== undefined && vectors;
     if (before && !samePose(before, now)) cameras.push({ c: before, m: this.matrices(before), before: true });
     for (let i = (4 - (from % 4)) % 4; i + 3 <= data.length; i += 4) {
       let found: Spot | null = null;
@@ -225,8 +247,12 @@ export class CameraFinder {
       if (found) { out.push(found); i += 12; continue; }
       if (i + 11 <= data.length && cameras.some((o) => !isSquare(o.c) && isRows(data, i, o.m.viewProjection))) { out.push({ at: i, kind: 'rows', before: true }); i += 8; continue; }
       if (i + 11 <= data.length && !isSquare(now) && isRays(data, i, now)) { out.push({ at: i, kind: 'rays', before: false }); i += 8; continue; }
-      const kind = vectors && this.vector(data, i, from + i, size, now);
-      if (!kind) continue;
+      const kind = vectors && this.vector(data, i, from + i, size, now, shared);
+      if (!kind) {
+        // Beside the player's matrix only: two numbers say less than sixteen.
+        if (shared && isLens(data, i, now)) out.push({ at: i, kind: 'lens', before: false });
+        continue;
+      }
       const half = kind === 'right' ? 1 / now.sx : kind === 'up' ? 1 / now.sy : 0;
       out.push({ at: i, kind, before: false, ...(half && i + 3 < data.length && Math.abs(data[i + 3]! / half - 1) < 1e-4 && { wide: true }) });
     }
@@ -240,7 +266,7 @@ export class CameraFinder {
     return known.m;
   }
 
-  private vector(data: Numbers, i: number, place: number, size: number, now: PageCamera): VectorKind | null {
+  private vector(data: Numbers, i: number, place: number, size: number, now: PageCamera, shared: boolean): VectorKind | null {
     const { eye } = this.known ?? {};
     if (eye && this.known!.size === size) { if (eye.includes(place)) return 'at'; }
     const key = size + 'b@' + place;
@@ -248,7 +274,11 @@ export class CameraFinder {
     if (known?.wrong) return null;
     if (known) {
       const v = vectorOf(now, known.kind);
-      if (!isVector(data, i, v, toleranceOf(known.kind, v))) { known.wrong = true; return null; }
+      if (!isVector(data, i, v, toleranceOf(known.kind, v))) {
+        if (shared) known.missed = this.frame; else known.wrong = true;
+        return null;
+      }
+      known.held = this.frame;
       if (known.seen.length < 2 && !known.seen.some((s) => sameVector(s, v))) known.seen.push(v);
       return known.kind;
     }
@@ -256,7 +286,7 @@ export class CameraFinder {
       if (kind === 'at' && eye) continue;
       const v = vectorOf(now, kind);
       if (!isTelling(v) || !isVector(data, i, v, toleranceOf(kind, v))) continue;
-      this.places.set(key, { kind, seen: [v], wrong: false });
+      this.places.set(key, { kind, seen: [v], wrong: false, missed: -1, held: this.frame });
       return kind;
     }
     return null;

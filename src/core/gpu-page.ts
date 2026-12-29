@@ -5,6 +5,7 @@ import { add, CameraFinder, lensOfEye, MATRICES, matricesOf, middleOf, raysOf, r
 import { GpuEyes } from './gpu-eyes';
 import { GpuRig } from './gpu-rig';
 import type { GpuOver } from './gpu-screen';
+import { watchSight, wholeOf } from './gpu-sight';
 import { Recorder, type Tape, type Write } from './gpu-tape';
 import type { Log } from './log';
 import type { Settings } from './settings';
@@ -141,6 +142,7 @@ export class GpuPage {
       win: this.win, log: this.log, picture, recorder,
       look: (tape) => {
         const { best } = this;
+        this.finder.nextFrame();
         const from = best?.camera ?? null;
         for (const w of tape.writes) this.look(w);
         const camera = this.camera;
@@ -179,6 +181,10 @@ export class GpuPageInVr {
   private scale = 0;
   /** the sides of what each eye sees */
   private sight: Side[][] = [];
+  /** The same as one camera, and the page's that it goes with. Only while the page's frame runs. */
+  private whole: { last: PageCamera; whole: PageCamera; frame: number } | null = null;
+  private frames = 0;
+  private readonly unwatch: () => void;
   /** How many of the page's callbacks the last frame ran. */
   ran = 0;
 
@@ -195,6 +201,7 @@ export class GpuPageInVr {
       for (const [k, d] of own) if (d) Object.defineProperty(canvas, k, d); else delete (canvas as unknown as Record<string, unknown>)[k];
     };
     page.recorder.start(this.device);
+    this.unwatch = watchSight(page.win, () => this.whole);
   }
 
   get picture(): PageInside['picture'] { return this.page.picture; }
@@ -226,7 +233,7 @@ export class GpuPageInVr {
     const { recorder, picture: { canvas }, look } = this.page;
     this.fit();
     this.lookAhead(pose?.views ?? []);
-    const tape = recorder.record(canvas, () => { this.ran = run(); });
+    const tape = recorder.record(canvas, () => { try { this.ran = run(); } finally { this.whole = null; } });
     if (tape.drawn) { this.tape = tape; this.seen = look(tape); } else recorder.play(tape, () => null); // what the page prepares while it shows nothing new
     const { tape: shown, seen: { camera, spots, leftovers } } = this;
     const views = pose?.views ?? [];
@@ -254,10 +261,9 @@ export class GpuPageInVr {
   /** What the eyes are about to see, from the page's camera as it was in the last frame. */
   private lookAhead(views: readonly XRView[]): void {
     const page = this.seen.camera;
-    this.sight = page && this.rig.standing ? views.map((v) => {
-      const lens = lensOfEye(v.projectionMatrix, page), eye = this.rig.place(v.transform);
-      return sidesOf({ ...eye, ...lens, sx: lens.sx * AHEAD, sy: lens.sy * AHEAD, at: add(eye.at, scale(page.at, -1)) });
-    }) : [];
+    const eyes = page && this.rig.standing ? views.map((v): PageCamera => ({ ...this.rig.place(v.transform), ...lensOfEye(v.projectionMatrix, page) })) : [];
+    this.sight = eyes.map((e) => sidesOf({ ...e, sx: e.sx * AHEAD, sy: e.sy * AHEAD, at: add(e.at, scale(page!.at, -1)) }));
+    this.whole = eyes.length ? { last: page!, whole: wholeOf(eyes), frame: ++this.frames } : null;
   }
 
   /** Is any of this box in view? Its middle, from the page's camera, and half its size. Undefined: not known yet. */
@@ -290,6 +296,7 @@ export class GpuPageInVr {
     } finally {
       recorder.stop();
       this.unbox();
+      this.unwatch();
       this.onLeave();
       this.eyes.dispose();
       this.texture?.destroy();
@@ -301,10 +308,11 @@ export class GpuPageInVr {
 /** The page's data with its camera moved to this eye. */
 function patch(write: Write, spots: readonly Spot[], eye: Eye): Uint8Array<ArrayBuffer> {
   const data = write.data.slice(), numbers = new Float32Array(data.buffer, 0, data.length >> 2);
-  const { camera } = eye, rays = (['right', 'up'] as const).every((k) => spots.some((s) => s.kind === k && s.wide));
+  const { camera } = eye, rays = spots.some((s) => s.kind === 'lens') || (['right', 'up'] as const).every((k) => spots.some((s) => s.kind === k && s.wide));
   for (const { at, kind, before, wide } of spots) {
     if (kind === 'rows') { rowsOf((eye.before ?? eye.matrices).viewProjection).forEach((v, k) => numbers.set(v, at + k * 4)); continue; }
     if (kind === 'rays') { raysOf(camera).forEach((v, k) => numbers.set(v, at + k * 4)); continue; }
+    if (kind === 'lens') { numbers.set([camera.sx, camera.sy], at); continue; }
     if (isMatrixKind(kind)) { numbers.set(((before && eye.before) || eye.matrices)[kind], at); continue; }
     numbers.set(rays && kind === 'forward' ? middleOf(camera) : vectorOf(camera, kind as VectorKind), at);
     if (wide) numbers[at + 3] = 1 / (kind === 'right' ? camera.sx : camera.sy);
