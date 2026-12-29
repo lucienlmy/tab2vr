@@ -94,6 +94,14 @@ describe('flight and names of the buttons', () => {
     expect(rows).toEqual(expect.arrayContaining(['right trigger Gas', 'left trigger Brake', 'right lower Drift', 'right upper Nitro', 'right grip Fire']));
     expect(spelledIn('A to Z. B for effort, a for the poor, X to doubt. Nothing here to fire.')).toEqual({});
   });
+  it('a help where the buttons do things themselves', () => {
+    const said = spelledIn('Keyboard\nW A S D\nGamepad\nSticks steer and roll, triggers throttle, A boosts, B drifts, RB fires\nPlanets'), pad = new PadNames(); pad.take(said);
+    expect(said).toEqual({ 0: { name: 'boost' }, 1: { name: 'drift' }, 5: { name: 'fire' }, 6: { name: 'throttle down' }, 7: { name: 'throttle up' }, 18: { name: 'roll' } });
+    const rows = rowsOf(state({ channel: 'gamepad', words: new KeyWords(), pad, flies: true, looks: true })).map((r) => r.hand + ' ' + r.part + ' ' + r.text);
+    expect(rows).toEqual(expect.arrayContaining(['right trigger Throttle up', 'left trigger Throttle down', 'right lower Boost', 'right upper Drift', 'right grip Fire', 'right stick Roll']));
+    expect(rows).not.toContain('right stick Look');
+    expect(spelledIn('A fires. B sides, a boosts, the triggers of war, and X marks the spot.')).toEqual({});
+  });
   it('a page that nothing has paused: no button is called a pause', () => {
     for (const channel of ['gamepad', 'mouse', 'keys'] as const) {
       const w = words(), texts = () => rowsOf(state({ channel, words: w, keys: layoutOf(channel, { words: w }) })).filter((r) => r.hand === 'left' && r.part === 'upper').map((r) => r.text);

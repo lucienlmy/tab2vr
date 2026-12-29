@@ -396,14 +396,28 @@ export function hintedIn(source: string): Said['pad'] {
 
 /** One clause of a help that names no "press": "A to drift", "RT / LT to drive and brake", "D-pad up to repair", "Press left stick to look back". */
 const CLAUSE = /^(?:(?:press|click|hold|tap)\s+(?:the\s+)?)?(A|B|X|Y|[LR][BT]|[LR][12]|D-?pad (?:up|down|left|right)|(?:left|right) stick)(?:\s*\/\s*(A|B|X|Y|[LR][BT]|[LR][12]))?\s+(?:to|for)\s+(?:the\s+|your\s+)?([a-z][a-z' ]{1,40})$/i;
+/** The same with the button as the one who does it: "A boosts", "triggers throttle", "Sticks steer and roll". */
+const DOES = /^(?:(A|B|X|Y|[LR][BT]|[LR][12])\s+([a-z]{2,20}s)((?:\s+[a-z']+){0,4})|(triggers|bumpers|sticks)\s+([a-z][a-z' ]{1,40}))$/i;
+/** "fires" → "fire", "pushes" → "push", "carries" → "carry" */
+const plainly = (verb: string): string => verb.replace(/ies$/, 'y').replace(/(sh|ch|ss|x|zz)es$/, '$1').replace(/([^s])s$/, '$1');
+/** The place of the right stick, tilted to a side, among the buttons: no gamepad has so many. */
+export const RIGHT_TILT = 18;
 const CROSS: Record<string, number> = { up: 12, down: 13, left: 14, right: 15 };
 /** The help of a page for a gamepad, written as a text and split by dots: read only when its scripts say nothing. */
 export function spelledIn(text: string): Said['pad'] {
-  let pad: Said['pad'] = {}, gap = 0;
+  let pad: Said['pad'] = {}, gap = 0, tilt = '';
   const enough = () => { const all = Object.values(pad); return all.length >= 4 && all.filter((p) => !/^(?:other|none)$/.test(actOf(p.name!))).length >= 3; };
   for (const part of text.split(/[·•|;,.\n]+/)) {
     const clause = part.trim();
     if (!clause) continue;
+    const [, sign, verb, rest, pair, both] = DOES.exec(clause) ?? [];
+    if (pair && /^sticks$/i.test(pair)) { tilt = /^\S+ and (\S+)$/.exec(both!)?.[1] ?? ''; continue; }
+    if (pair || (sign && sign === sign.toUpperCase())) {
+      const at = pair ? (/^t/i.test(pair) ? 6 : 4) : PAD_BUTTONS[sign!]!, does = pair ? eachSide(both!.toLowerCase()) : [plainly(verb!) + rest];
+      does.forEach((name, i) => { pad[at + i] ??= { name }; });
+      gap = 0;
+      continue;
+    }
     const m = CLAUSE.exec(clause);
     if (!m || (m[1]!.length < 3 && m[1] !== m[1]!.toUpperCase())) { if (++gap > 1) { if (enough()) break; pad = {}; } continue; }
     gap = 0;
@@ -415,7 +429,9 @@ export function spelledIn(text: string): Said['pad'] {
     put(first, own ? each[0]! : does!);
     if (two) put(PAD_BUTTONS[two], own ? each[1]! : does!);
   }
-  return enough() ? pad : {};
+  if (!enough()) return {};
+  if (tilt) pad[RIGHT_TILT] = { name: tilt };
+  return pad;
 }
 /** The words of the page with a new line between any two pieces, also the ones that are hidden now. */
 function wordsOf(body: Element | null): string {

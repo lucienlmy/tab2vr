@@ -351,6 +351,11 @@ describe('the person', () => {
     Object.assign(ship.c.words, { way: 'fly', roll: ['KeyA', 'KeyD'] });
     ship.run(120, { padReads: 1, cares: true, locked: true });
     expect([ship.c.flies, ship.c.channel, ship.c.mouse]).toEqual([true, 'gamepad', undefined]);
+    // Its pause reads no gamepad and has the mouse free: the buttons stay where they are.
+    ship.run(300, { padReads: 0, locked: false, wanted: true, menu: true });
+    expect(ship.c.channel, 'paused').toBe('gamepad');
+    ship.run(5, { locked: true, menu: false });
+    expect(ship.c.channel, 'and goes on').toBe('gamepad');
   });
   it('a page that waits for fingers gets the mouse after a click, unless it asks itself', () => {
     const click = { cares: true, fires: true }, phone = game(), desk = game(), asks = game();

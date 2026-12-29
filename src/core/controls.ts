@@ -924,7 +924,7 @@ export class ControlChoice {
     if (this.strolls) this.own.poll(f.walks && !f.menu, f.pos, f.now);
     this.pulls = f.fires;
     if (f.walks) this.walkedAt = f.now;
-    this.countReads(f.padReads);
+    if (this.channel !== 'gamepad' || !f.menu) this.countReads(f.padReads); // many pages do not read it while they are paused: the buttons must not change their places for that
     this.chooseChannel(f, dt);
     this.watchFlight(f, dt);
     if (!this.drag.holds) this.hang.poll(f.menu || f.walks || f.drives || f.fires, f.pos, f.now); // a drag may carry the camera round something

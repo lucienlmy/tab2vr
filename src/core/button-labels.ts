@@ -4,7 +4,7 @@ import type { Channel } from './controls';
 import type { Hand } from './input';
 import { actOf, codesOf, padStrip, labelFrom, piecesOf, seen, type Act, type KeyWords } from './key-words';
 import type { KeyMap, Control } from './keys';
-import type { Said } from './page-source';
+import { RIGHT_TILT, type Said } from './page-source';
 
 export type Part = 'stick' | 'trigger' | 'grip' | 'upper' | 'lower';
 export interface Row { hand: Hand; part: Part; /** how: 'hold', '↑', … */ how: string; icon: string; text: string; /** it is only so for now: while he flies */ now?: boolean }
@@ -95,7 +95,7 @@ export function rowsOf(s: State): Row[] {
   else if (s.channel) rows.push({ hand: 'left', part: 'stick', how: '', ...steers });
   // What the bird flaps its wings with is worth a word of its own.
   if (s.channel === 'keys' || s.channel === 'mouse') for (const [how, name] of [['↑', words.ahead.up], ['↓', words.ahead.up && words.ahead.down]] as const) if (name) { const [icon, text] = named(actIn(name), name); rows.push({ hand: 'left', part: 'stick', how, icon, text }); }
-  if (s.channel === 'gamepad' || s.aims || s.looks) rows.push({ hand: 'right', part: 'stick', how: '←→', ...turns });
+  if (s.channel === 'gamepad' || s.aims || s.looks) rows.push({ hand: 'right', part: 'stick', how: '←→', ...((s.channel === 'gamepad' && s.pad.of(RIGHT_TILT, false, words)) || turns) });
   if (s.leaves && !s.aloft) rows.push({ hand: 'right', part: 'stick', how: '↑', icon: '✈️', text: 'Take off', now: true });
   if (s.aloft) rows.push({ hand: 'right', part: 'stick', how: '↑', icon: '⬆️', text: 'Fly up', now: true }, { hand: 'right', part: 'stick', how: '↓', icon: '⬇️', text: 'Fly down', now: true });
   if (s.channel === 'gamepad') {
