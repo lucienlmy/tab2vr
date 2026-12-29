@@ -6,6 +6,8 @@
 //   ?preview             a second canvas shows something small, too
 //   ?swim                the mouse turns the view, arrows and other keys swim; the menu that says so is back when the mouse is let go
 //   ?older               a spot in the sky that is blended with the picture of the last frame, as clouds are
+//   ?around              the sky is drawn along rays made of the camera's directions and its lens, and the same shader draws the surroundings
+//                        for reflections: with the player's matrix, but the directions of a cube
 //   ?ui=menu | hud | form   HTML interface over the canvas
 import { mountPage, readPad } from './page';
 
@@ -71,6 +73,13 @@ struct Point { @builtin(position) at: vec4f, @location(0) color: vec4f }
   if (near > 0 && length(to - ray * near) < 0.2) { return vec4f(0.8, 0, 0.8, 1); }
   return textureLoad(picture, vec2i(p.at.xy), 0);
 }
+struct Rays { toScreen: mat4x4f, eye: vec4f, right: vec4f, up: vec4f, ahead: vec4f, lens: vec4f }
+@group(0) @binding(6) var<uniform> rays: Rays;
+@fragment fn around(p: Point) -> @location(0) vec4f {
+  let ray = rays.ahead.xyz + rays.right.xyz * p.color.x / rays.lens.x + rays.up.xyz * p.color.y / rays.lens.y;
+  if (dot(normalize(ray), normalize(SPOT)) < 0.998) { discard; }
+  return vec4f(0, 1, 1, 1);
+}
 struct Older { right: vec4f, up: vec4f, ahead: vec4f }
 @group(0) @binding(3) var<uniform> older: Older;
 @group(0) @binding(4) var soft: sampler;
@@ -86,7 +95,7 @@ struct Older { right: vec4f, up: vec4f, ahead: vec4f }
 @fragment fn paint(p: Point) -> @location(0) vec4f {
   if (textureLoad(skies, vec2i(p.at.xy / 2), 0).r < 0.5) { discard; }
   return vec4f(0, 1, 1, 1);
-}`.replace('SPOT', `vec3f(${world([0.35, 0.25, -1]).join()})`) });
+}`.replaceAll('SPOT', `vec3f(${world([0.35, 0.25, -1]).join()})`) });
 const boxes: Array<[V, number[]]> = [[[0, 1.6, 1.8], [0.75, 0, 0, 1]], [[0, 1.6, 4.5], [0.6, 0.6, 0, 1]], [[-1.5, 1.6, 0], [0, 0.75, 0, 1]]];
 const { UNIFORM, COPY_DST, STORAGE } = GPUBufferUsage;
 const boxBuffer = device.createBuffer({ size: boxes.length * 32, usage: STORAGE | COPY_DST });
@@ -108,6 +117,9 @@ const view = (p: GPURenderPipeline) => {
 const player = view(draw), map = view(draw), lamp = view(shade);
 const mapColor = texture(128, 128, format), mapDepth = texture(128, 128, 'depth32float'), shadow = texture(512, 512, 'depth32float');
 const withSky = params.has('older'), sky = withSky ? pipeline('whole', 'sky', false) : null, paint = withSky ? pipeline('whole', 'paint', false) : null;
+const around = params.has('around') ? pipeline('whole', 'around', false) : null;
+const rayBuffers = Array.from({ length: 7 }, () => device.createBuffer({ size: 144, usage: UNIFORM | COPY_DST })), side = texture(16, 16, format);
+const CUBE: Array<[V, V]> = [[[1, 0, 0], [0, 1, 0]], [[-1, 0, 0], [0, 1, 0]], [[0, 1, 0], [0, 0, -1]], [[0, -1, 0], [0, 0, 1]], [[0, 0, 1], [0, 1, 0]], [[0, 0, -1], [0, 1, 0]]];
 const olderBuffer = device.createBuffer({ size: 48, usage: UNIFORM | COPY_DST }), soft = device.createSampler({ magFilter: 'linear', minFilter: 'linear' });
 let skies: GPUTexture[] = [], rows = new Float32Array(12);
 let color: GPUTexture | null = null, depth: GPUTexture, last: GPUBindGroup;
@@ -200,6 +212,16 @@ function frame(time: number): void {
   scene(shade, lamp.group, shadow);
   scene(draw, map.group, mapDepth, mapColor);
   scene(draw, player.group, depth, color);
+  if (around) {
+    const target: V = diver ? diver.at : early ? [0, 0, -1] : [0, 1.6, 0], projection = perspective(70, w / h, 0.1, 100);
+    const matrix = mul(projection, lookAt(world(eye), world(target), world([0, 1, 0]))).toFloat32Array();
+    const write = (n: number, from: V, ahead: V, up: V, lens: number[]) => device.queue.writeBuffer(rayBuffers[n]!, 0, new Float32Array([...matrix, ...from, 1, ...cross(ahead, up), 0, ...up, 0, ...ahead, 0, ...lens, 1 / w, 1 / h]));
+    const ahead = unit(sub(world(target), world(eye))), right = unit(cross(ahead, world([0, 1, 0]))), lens = [projection.m11, projection.m22];
+    const draw = (n: number, view: GPUTextureView, load: GPULoadOp) => cover(around, view, load, [{ binding: 6, resource: { buffer: rayBuffers[n]! } }]);
+    write(0, world(eye), ahead, cross(right, ahead), lens);
+    CUBE.forEach(([a, up], i) => { write(i + 1, [0, 1, 0], a, up, lens); draw(i + 1, side.createView(), 'clear'); });
+    draw(0, color.createView(), 'load');
+  }
   if (paint) cover(paint, color.createView(), 'load', [{ binding: 5, resource: skies[turns % 2]!.createView() }]);
   if (small) encoder.beginRenderPass({ colorAttachments: [{ view: small.getCurrentTexture().createView(), loadOp: 'clear', storeOp: 'store', clearValue: { r: 1, g: 1, b: 1, a: 1 } }] }).end();
   const pass = encoder.beginRenderPass({ colorAttachments: [{ view: context.getCurrentTexture().createView(), loadOp: 'clear', storeOp: 'store' }] });

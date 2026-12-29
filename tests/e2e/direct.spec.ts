@@ -116,6 +116,21 @@ test('what the page blends with its last picture is right for each eye, also whe
   expect(errors).toEqual([]);
 });
 
+test('a sky drawn along rays stays in the world, also when the page draws its surroundings with the same shader', async ({ page }) => {
+  const errors = await open(page, 'around&swim'); // a camera that looks a little down
+  await page.evaluate(() => { Object.assign((window as unknown as { __fixture: { swimmer: { yaw: number; pitch: number } } }).__fixture.swimmer, { yaw: -0.1, pitch: -0.05 }); (document.querySelector('#menu') as HTMLElement).remove(); });
+  await enterVr(page);
+  const both = async () => { const e = await eyes(page, 'cyan'); return Math.min(e.left.count, e.right.count); };
+  await expect.poll(both, { message: 'both eyes', timeout: 20_000 }).toBeGreaterThan(100);
+  const still = await eyes(page, 'cyan');
+  expect(Math.abs(still.left.x - still.right.x), 'far away').toBeLessThan(0.02);
+  await page.evaluate(() => { window.__xrDevice.quaternion.set(0, Math.sin(-0.1), 0, Math.cos(-0.1)); });
+  await expect.poll(async () => (await eyes(page, 'cyan')).left.x, { message: 'it stays where it is in the world', timeout: 20_000 }).toBeLessThan(still.left.x - 0.05);
+  expect(await both()).toBeGreaterThan(100);
+  expect((await report(page)).log.filter((l) => /error/i.test(l))).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
 test("the page's second canvas is drawn once, also when a frame is shown again", async ({ page }) => {
   const errors = await open(page, 'preview&limit=5');
   await enterVr(page);

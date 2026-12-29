@@ -1233,6 +1233,17 @@ test('many numbers on a HUD are no menu, also when the mouse goes through the pi
   await expect.poll(() => page.evaluate(() => { const { state, texts } = (window.__tab2vr.report() as unknown as { menuScreen: { state: string; texts: number } }).menuScreen; return state + (texts > 10); }), { timeout: 10_000 }).toBe('hudtrue');
 });
 
+test('a window that says that nothing else can be used now is a menu, also with a large map in it; one that is not there is none', async ({ page }) => {
+  await open(page, 'mode=composer');
+  await page.evaluate(() => document.body.insertAdjacentHTML('beforeend', `<div style="position:fixed;top:12px;left:20px;color:#fff;pointer-events:none">LAP 1</div>
+    <section id="pause" role="dialog" aria-modal="true" hidden style="position:fixed;inset:24px;z-index:1000;color:#fff"><button>Resume race</button><canvas style="display:block;width:90%;height:80%"></canvas></section>`));
+  await enterVr(page);
+  const state = () => page.evaluate(() => (window.__tab2vr.report() as unknown as { menuScreen: { state: string } }).menuScreen.state);
+  await expect.poll(state, { timeout: 10_000 }).toBe('hud');
+  await page.evaluate(() => { document.querySelector<HTMLElement>('#pause')!.hidden = false; });
+  await expect.poll(state, { timeout: 10_000 }).toBe('menu');
+});
+
 test('a message at the side and a button with its keys are no menu, the same words in the middle are one', async ({ page }) => {
   await open(page, 'mode=composer');
   await page.evaluate(() => {

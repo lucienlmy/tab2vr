@@ -1132,12 +1132,22 @@ function hasPanel(win: Window & typeof globalThis, width: number, height: number
   return buttons.some((b) => (BACK.test(saysOf(b)) || BACK.test(b.getAttribute('aria-label') ?? '')) && usable(b));
 }
 
+/** The page says itself that nothing but this can be used now, and it is there: what fills it may look like a game, as a large map does. */
+function saysModal(win: Window & typeof globalThis): boolean {
+  const { document: doc, innerWidth: width, innerHeight: height } = win;
+  return [...doc.querySelectorAll('[aria-modal="true"]')].some((el) => {
+    const r = el.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2;
+    if (!r.width || !r.height || x < 0 || y < 0 || x > width || y > height || !el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return false;
+    return el.contains(doc.elementsFromPoint(x, y).find((e) => e.localName !== PANEL_TAG) ?? null);
+  });
+}
+
 /**
  * Pages without a profile: is this a menu? A menu lies between the player and the game: over the middle of the window there is something
  * to see or to press. A HUD stays at the edges, or lets the mouse through. Undefined: the page has no picture there.
  */
 export function guessMenu(win: Window & typeof globalThis, l: Layout): boolean | undefined {
-  if (l.dialog) return true;
+  if (l.dialog || saysModal(win)) return true;
   const { width, height } = l;
   const middle = (r: Rect) => { const x = r.x + r.w / 2, y = r.y + r.h / 2; return x > width * 0.25 && x < width * 0.75 && y > height * 0.25 && y < height * 0.75; };
   if (l.boxes.some((b) => !b.own && b.kind === 'selected' && !b.mark && middle(b))) return true;
