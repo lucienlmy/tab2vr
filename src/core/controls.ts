@@ -788,9 +788,10 @@ export class ControlChoice {
   get deaf(): boolean { return this.deafMouse; }
   private cares = false;
   get mouse(): MouseLook | undefined {
-    if (this.channel === 'gamepad' && this.locked && !this.deafMouse) return { turn: this.turn, glide: GLIDE };
+    // A ship that followed the hand would fly out of the player's sight: the sticks of the gamepad steer it, as the page has them.
+    if (this.channel === 'gamepad' && this.locked && !this.deafMouse && !this.flies) return { turn: this.turn, glide: GLIDE };
     if (this.channel !== 'mouse') return undefined;
-    // A ship that followed the hand would fly out of the player's sight. The stick turns it, unless that has to roll it.
+    // With the mouse it is the stick that turns it, unless that has to roll it.
     if (this.flies) return this.known.roll && this.keysFly ? undefined : { turn: this.turn, look: LOOK, flies: true };
     if (this.person === 'first') return { turn: this.turn };
     const sight = this.keys['left-trigger'] ?? 'Button2';

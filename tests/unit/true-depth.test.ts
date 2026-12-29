@@ -71,6 +71,17 @@ describe('ViewChain: what the finished picture is made of', () => {
       if (now > 300) expect(new Set(c.seen.map((s) => s.scene))).toEqual(new Set([world, car, hands]));
     }
   });
+  it('one sheet for all steps, with another material each time: the cockpit laid over the world hides neither of them', () => {
+    const c = new ViewChain(), sheet = step(outside), fsS = new Scene(), steps = [step(outside), step(inside), step(between)].map((m) => m.material);
+    fsS.add(sheet);
+    const pass = (n: number, t: unknown, now: number) => { sheet.material = steps[n]!; c.note(fsS as never, flat as never, t as never, 2, now, [2]); };
+    for (let now = 0; now < 2000; now += 16) {
+      c.note(car as never, driver as never, inside as never, 2000, now, [2]);
+      c.note(world as never, eye as never, outside as never, 1000, now, [2]);
+      pass(0, between, now); pass(1, between, now); pass(2, null, now);
+    }
+    expect([c.world?.camera === eye, new Set(c.seen.map((s) => s.scene))]).toEqual([true, new Set([world, car])]);
+  });
   it('a page that is busy for a second in the middle of its frame has lost nothing of its picture', () => {
     const c = new ViewChain(), mix = step(outside), last = step(between, inside);
     for (let now = 0; now < 60_000; now += 1000) {

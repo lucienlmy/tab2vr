@@ -346,6 +346,12 @@ describe('the person', () => {
     expect(c.keys['right-trigger']).toBeUndefined();
     expect(c.mouse?.glide).toBeGreaterThan(0);
   });
+  it('a ship is steered by the sticks of the gamepad also where the page has caught the mouse: the view goes with it, not with the hand', () => {
+    const ship = game();
+    Object.assign(ship.c.words, { way: 'fly', roll: ['KeyA', 'KeyD'] });
+    ship.run(120, { padReads: 1, cares: true, locked: true });
+    expect([ship.c.flies, ship.c.channel, ship.c.mouse]).toEqual([true, 'gamepad', undefined]);
+  });
   it('a page that waits for fingers gets the mouse after a click, unless it asks itself', () => {
     const click = { cares: true, fires: true }, phone = game(), desk = game(), asks = game();
     for (const g of [phone, desk, asks]) { g.run(120, { cares: true }); expect(g.c.channel).toBe('keys'); }

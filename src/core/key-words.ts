@@ -76,7 +76,7 @@ const ACTS: Array<[Act, RegExp]> = ([
   ['other', LIST], // it lies over the game until it is put away
   ['again', 're-?start|try again|new (?:run|game|race|route)|start (?:race|over|again|the race)|retry|заново|рестарт'],
   ['respawn', 'respawn|reset|recover|unstuck|back (?:on|to)(?: the)? (?:road|street|track|trail|path|course|run|slope|piste)|flip (?:the )?(?:car|vehicle)|вернуть'],
-  ['none', 'mute|volume|music|sound|audio|chat|talk|score ?board|leaderboard|full ?screen|hide|debug|photo|screenshot|save|quit|exit(?: game| to)|fps|language|skip|close|back|cancel|confirm|demo|watch|weather|colou?r|settings|options|звук'],
+  ['none', 'mute|volume|music|sound|audio|chat|talk|score ?board|leaderboard|full ?screen|hide|debug|photo|screenshot|save|quit|exit(?: game| to)|fps|language|skip|close|back(?! for(?!\\p{L}))|cancel|confirm|demo|watch|weather|colou?r|settings|options|звук'],
   ['handbrake', 'hand ?brake|e-?brake|drift|ручник'],
   ['missile', 'missiles?|torpedo(?:es)?|rockets?|bombs?|secondary|special|ракет'],
   ['target', '(?:cycle |next |lock(?: on)? )?targets?|lock(?: on)?|цель'],

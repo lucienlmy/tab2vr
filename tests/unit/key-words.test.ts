@@ -262,6 +262,10 @@ describe('what the keys of a page do, in its own words', () => {
     expect(list('<dl><dt><kbd>R</kbd> or left click</dt><dd>Reload</dd><dt><kbd>F</kbd></dt><dd>Flashlight</dd><dt><kbd>C</kbd></dt><dd>Crouch</dd></dl>')).toEqual({ R: 'reload', F: 'light', C: 'crouch' });
     expect(list('<p>Take the sword <b>or click</b> to run away</p>')).toEqual({});
   });
+  it('wings that go back for speed are no way out of a menu', () => {
+    const w = read('<dl><dt>W, S</dt><dd>Throttle</dd><dt>A, D</dt><dd>Roll</dd><dt>Q</dt><dd>U-wing wings: back for speed, forward for tight turns</dd><dt>E</dt><dd>Shields</dd><dt>M</dt><dd>Planet map</dd><dt>Shift</dt><dd>Boost</dd><dt>B</dt><dd>Go back</dd></dl>');
+    expect([w.actOf('KeyQ'), w.actOf('KeyB')]).toEqual(['other', 'none']);
+  });
   it('when to press a key is not what it does', () => {
     expect(read('<p>Tap <kbd>Space</kbd> when the circle is green. When time slows, hold <kbd>Space</kbd>, then let go to take the salmon.</p>').words).toEqual([]);
   });

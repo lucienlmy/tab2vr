@@ -50,6 +50,12 @@ export function readsOf(object: Object3D): Texture[] | null {
   return found;
 }
 
+/** Pages with many steps often have one sheet for all of them, and give it another material each time: the material tells the steps apart, or only the last one into a buffer would be known. */
+function stepOf(object: Object3D): object {
+  const [sheet, more] = ((object as Mesh).isMesh ? [object] : object.children) as Mesh[], material = !more && sheet?.material;
+  return material && !Array.isArray(material) ? material : object;
+}
+
 const near = (a: number, b: number): boolean => Math.abs(a / b - 1) < 0.03;
 
 /** The one that shows the world: it reaches furthest, if there is something in it. */
@@ -96,7 +102,7 @@ export class ViewChain {
     let there = target ? this.drawn.get(target) : this.screen;
     if (!there) this.drawn.set(target!, there = new Map());
     if (!target) { this.pictures++; if (!perspective) this.draws++; }
-    const key = perspective ? this.pair(object, camera) : object, weight = triangles || this.weights.get(key) || 0;
+    const key = perspective ? this.pair(object, camera) : stepOf(object), weight = triangles || this.weights.get(key) || 0;
     if (perspective) this.weights.set(key, weight);
     if (!target) {
       if (perspective && this.begun.has(key)) { this.shown = this.left; this.begun = new Set(); this.left = new Set(); } // the next frame
