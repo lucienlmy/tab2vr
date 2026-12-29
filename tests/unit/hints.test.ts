@@ -143,6 +143,13 @@ describe('keys on a canvas', () => {
     ctx.fillText('T', 130, 14);
     expect(log.filter((l) => /^fillText/.test(l))).toEqual(['fillText E 50 14', 'fillText A 110 14', 'fillText T 130 14']);
   });
+  it('a sentence that names a key is none itself, also where the last box was drawn around the same place', () => {
+    const { log, ctx, cap, pending } = setup();
+    cap(100, 30, 'LMB');
+    ctx.fillText('CLICK TO FIRE', 110, 10);
+    pending.forEach((f) => f());
+    expect(log.filter((l) => /^fillText/.test(l)).at(-1)).toMatch(/^fillText RIGHT TRIGGER TO FIRE /);
+  });
   it('a longer name gets a wider box, and the rest of the row moves', () => {
     const { log, ctx, cap } = setup();
     cap(100, 30, 'LMB'); // RIGHT TRIGGER: 78 + 12 px

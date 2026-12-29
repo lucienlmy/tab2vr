@@ -202,7 +202,7 @@ export function renameKeyCaps(canvas: HTMLCanvasElement, hintsNow: () => Pick<Hi
         path = null;
         return;
       }
-    } else if (isCap(x, y)) {
+    } else if (isCap(x, y) && (listed(s) === s || hints.cap(s))) { // a sentence that names a key is none itself, and the box may be from another corner of the picture
       if (!letters.length) later(flush);
       letters.push({ fill, text: s, x, y, style: Object.fromEntries(STYLE.map((k) => [k, ctx[k]])) });
       return;
