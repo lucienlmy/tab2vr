@@ -12,6 +12,8 @@ for (const three of ['three', 'three-r150']) for (const how of ['hide', 'take', 
   await expect.poll(() => frames(page)).toBeGreaterThan(20);
   await enterVr(page);
   await page.evaluate(() => { window.__xrDevice.ipd = 0; }); // from one place the eyes have to see the same
+  // No head is as straight as the emulator's. With one that is, what the page writes is just what the eye had: nobody can tell that it wrote.
+  if (how === 'over') await page.evaluate(() => { window.__xrDevice.quaternion.set(0, Math.sin(0.01), 0, Math.cos(0.01)); });
   await page.waitForTimeout(1500);
   const red = await eyes(page, 'red'), yellow = await eyes(page, 'yellow'), all = JSON.stringify({ red, yellow });
   for (const { left, right } of [red, yellow]) {

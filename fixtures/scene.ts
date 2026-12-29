@@ -1178,7 +1178,7 @@ const two = mode === 'two' ? (() => {
     return world;
   };
   const shown = { value: 0 };
-  const near = box(0xff0000, -0.8), far = how === 'over' ? box(0xffff00, -0.8, 2 * (camera.position.y + apart) - 3.2) : box(0xffff00, 0.8, apart), own = new THREE.Scene(), second = camera.clone();
+  const near = box(0xff0000, -0.8), far = how === 'over' ? box(0xffff00, -0.8, 2 * camera.position.y + apart - 3.2) : box(0xffff00, 0.8, apart), own = new THREE.Scene(), second = camera.clone();
   const buffer = () => new THREE.WebGLRenderTarget(innerWidth, innerHeight, { type: THREE.HalfFloatType });
   const world = buffer(), kept = buffer(), planes = [1, -1].map((x) => [new THREE.Plane(new THREE.Vector3(x, 0, 0), 0)]);
   scene.background = null;
@@ -1199,7 +1199,7 @@ const two = mode === 'two' ? (() => {
     if (how === 'take') { scene.remove(hide); scene.add(show); }
     if (how === 'move') { show.position.y = 0; hide.position.y = 1000; }
     if (how === 'camera') camera.position.y = lift + (n ? 0 : apart);
-    if (how === 'over') { camera.position.y = lift + (n ? 0 : apart); camera.rotation.z = n ? 0 : Math.PI; camera.updateMatrixWorld(); }
+    if (how === 'over') { camera.position.y = lift + (n ? 0 : apart); camera.rotation.set(0, 0, n ? 0 : Math.PI); camera.updateMatrixWorld(); }
     if (how === 'count') { (show.children[0] as InstanceType<typeof THREE.InstancedMesh>).count = 1; (hide.children[0] as InstanceType<typeof THREE.InstancedMesh>).count = 0; }
     if (how === 'clip') renderer.clippingPlanes = planes[1 - n]!;
     shown.value = n;

@@ -627,14 +627,18 @@ export class EyeFrames {
   /** From the world that the player is in to the one that is drawn now, while that is another one. */
   private way: Matrix4 | null = null;
   private homeAt: Matrix4 | null = null;
+  /** The lens that the page gave its camera, and the one of the eye that the camera has had from here since. */
   private shape = '';
+  private lent = '';
   private lensNow(): string { const { fov, aspect, zoom } = this.camera; return [fov, aspect, zoom].map((n) => +n.toFixed(3)).join(); }
 
   /** The page has put its camera somewhere else altogether, to draw another world for the same picture. A map or a screen in its world has another shape. */
   private elsewhere(): boolean {
     const { camera: c, renderer } = this, to = renderer.getRenderTarget(), meter = this.rig.meter;
-    if (cutsAway(c) || this.lensNow() !== this.shape) return false;
-    if (to && to !== this.target && to !== this.screen && (to.width * 4 < this.told[0] || Math.abs((to.width * this.told[1]) / (to.height * this.told[0]) - 1) > SAME_SHAPE)) return false;
+    if (cutsAway(c) || (this.lensNow() !== this.shape && this.lensNow() !== this.lent)) return false;
+    // A page that has not heard of the size of an eye still has its buffers in the shape of its window.
+    const { innerWidth, innerHeight } = this.win, like = (w: number, h: number) => Math.abs((to!.width * h) / (to!.height * w) - 1) < SAME_SHAPE;
+    if (to && to !== this.target && to !== this.screen && (to.width * 4 < this.told[0] || !(like(...this.told) || like(innerWidth, innerHeight)))) return false;
     this.mat.compose(c.position, c.quaternion, c.scale);
     if (c.parent) this.mat.premultiply(c.parent.matrixWorld);
     // Near the eye it is only shaken, unless there was a world in the last frame: on the way over into that one the eye comes past there.
@@ -995,6 +999,7 @@ export class EyeFrames {
       };
       Object.assign(c, this.lenses.eye);
     }
+    this.lent = this.lensNow();
   }
 
   /** Where the page has its camera in this frame. */
