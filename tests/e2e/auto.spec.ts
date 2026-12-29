@@ -1040,6 +1040,20 @@ test('the picture behind a menu is behind it in VR too', async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
+test('the picture that a title has in a `::before` under its words is behind it in VR too', async ({ page }) => {
+  await open(page, 'mode=composer');
+  await page.evaluate(() => {
+    const c = document.createElement('canvas').getContext('2d')!;
+    c.canvas.width = c.canvas.height = 64;
+    c.fillStyle = '#0ff';
+    c.fillRect(0, 0, 64, 64);
+    document.body.insertAdjacentHTML('beforeend', `<style>#title{position:fixed;inset:0;z-index:1000;isolation:isolate;background:#03131b;color:#fff}#title::before{content:"";position:absolute;inset:0;z-index:-1;background:url("${c.canvas.toDataURL()}") center/cover}</style>
+      <div id="title"><button style="position:absolute;left:500px;top:300px">Start</button></div>`);
+  });
+  await enterVr(page);
+  await expect.poll(async () => { const { left, right } = await eyes(page, 'cyan'); return Math.min(left.count, right.count); }, 'both eyes').toBeGreaterThan(10_000);
+});
+
 test('the picture that a page has behind its canvas is not in the menu: nobody sees it there', async ({ page }) => {
   const errors = await open(page, 'mode=composer');
   await page.evaluate(() => {

@@ -1,5 +1,6 @@
 // Pages without a profile: the pictures of a menu. A page often covers its game with one of its own, and in VR there was only black
 // behind the texts, or the game that the page had hidden.
+import { paperOf } from './page-art';
 import type { Drawing } from './page-drawings';
 import { alphaOf, isAbove, isGone, modalOf, PANEL_TAG, type Panels, type Rect } from './page-ui';
 
@@ -51,7 +52,7 @@ export class MenuPictures {
       for (const el of doc.body.querySelectorAll<HTMLElement>('*')) {
         if (++n % STEP === 0) yield;
         if (el.localName === PANEL_TAG || el instanceof win.SVGElement || el.localName === 'canvas') continue;
-        if (el.localName === 'img' || win.getComputedStyle(el).backgroundImage.includes('url(')) found.push(el);
+        if (el.localName === 'img' || paperOf(el, win)) found.push(el);
       }
       if (win.getComputedStyle(doc.body).backgroundImage.includes('url(')) found.push(doc.body);
       this.found = found;

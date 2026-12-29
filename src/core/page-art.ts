@@ -133,6 +133,20 @@ export interface Cut { canvas: HTMLImageElement; src: string; from: Rect; w: num
 /** `src`: it looks the same until that changes. `from`: the part of it that shows. `ink`: the text colour, if it is drawn in that. */
 export interface Art { canvas: HTMLImageElement | ImageBitmap; src: string; from?: Rect; ink?: string; /** a colour over it */ shade?: string; /** the colour under it, and how the two are mixed */ tint?: { color: string; blend: GlobalCompositeOperation } }
 
+const WIDE = 0.4; // of the window: smaller ones have too many elements beside them to ask each for what hangs on it
+/** The style that brings an element its picture: its own, or that of a `::before` or `::after` that lies under all it holds, as large as it is. Titles of games often have their picture there. */
+export function paperOf(el: HTMLElement, win: Pick<Window, 'getComputedStyle' | 'innerWidth' | 'innerHeight'>, own = win.getComputedStyle(el)): CSSStyleDeclaration | null {
+  if (own.backgroundImage.includes('url(')) return own;
+  const { offsetWidth: w, offsetHeight: h } = el;
+  if (!(w * h > win.innerWidth * win.innerHeight * WIDE)) return null;
+  for (const which of ['::before', '::after']) {
+    const cs = win.getComputedStyle(el, which);
+    if (cs.content === 'none' || cs.content === 'normal' || !cs.backgroundImage.includes('url(') || cs.display === 'none' || cs.visibility !== 'visible' || +cs.opacity < 0.95) continue;
+    if ((cs.position === 'absolute' || cs.position === 'fixed') && parseInt(cs.zIndex) < 0 && cs.transform === 'none' && Math.abs(parseFloat(cs.width) / w - 1) < 0.05 && Math.abs(parseFloat(cs.height) / h - 1) < 0.05) return cs;
+  }
+  return null;
+}
+
 /** Only the letters show its background: nothing of it stands behind them. */
 export const inLetters = (cs: Pick<CSSStyleDeclaration, 'backgroundClip'>): boolean => !!cs.backgroundClip && cs.backgroundClip.split(',').every((c) => c.trim() === 'text');
 
@@ -153,9 +167,10 @@ export class PageArt {
   constructor(private readonly win: Window & typeof globalThis) {}
 
   of(el: Element): Art | null {
-    const cs = this.win.getComputedStyle(el);
-    if (el.localName === 'svg') return this.drawing(el as SVGSVGElement, cs);
-    if (inLetters(cs)) return null;
+    const own = this.win.getComputedStyle(el);
+    if (el.localName === 'svg') return this.drawing(el as SVGSVGElement, own);
+    if (inLetters(own)) return null;
+    const cs = paperOf(el as HTMLElement, this.win, own) ?? own;
     // Often there is a gradient over it, to make the texts stand out.
     const found = this.layerOf(el as HTMLElement, cs.backgroundImage, cs.backgroundSize, cs.backgroundPosition);
     if (!found) return null;
