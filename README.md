@@ -6,10 +6,10 @@
 
 ## Supported sites
 
-101 games and sites, by genre. Click a genre to open its list.
+102 games and sites, by genre. Click a genre to open its list.
 
 <details>
-<summary><b>Racing and rally (23)</b></summary>
+<summary><b>Racing and rally (24)</b></summary>
 
 - [Gravel Rally](https://games.deni.io/games/rally/?grade=off): rally against the clock on stages modelled on real roads, gravel and tarmac, with cars from old classics to WRC. Open it by this link: `?grade=off` turns off the game's darkened corners, which make one eye darker in VR. Press **Enter VR** in the menu or on the stage: while a stage loads, you wait in a dark room, and VR goes on when it is ready. Main menu in the pause takes you back for another stage or car, and VR goes on; All games there ends VR. Triggers: gas and brake, left stick: steer, A: handbrake, right stick: look around, Y: next view (the third one is from inside the car), X: pause, B: put the car back on the road (costs 2 seconds), grips: change gear by hand (to go back to automatic: Options in the pause)<br><br><a href="https://games.deni.io/games/rally/?grade=off"><img src="pictures/gravel-rally.jpg" width="600" alt="Gravel Rally"></a>
 - [Riffshift](https://riffshift.wasd.fly/): combat racing between the planets. Left stick: steer, right trigger: gas, left trigger: brake and reverse, right grip: boost, A: fire, B: drop a mine, left grip: handbrake, X: next camera, Y: pause. It draws with WebGPU and needs [a browser flag](#sites-that-draw-with-webgpu). Until you choose a frame limit in the game, tab2vr turns the limit off; it stays off when you play without a headset<br><br><a href="https://riffshift.wasd.fly/"><img src="pictures/riffshift.jpg" width="600" alt="Riffshift"></a>
@@ -34,6 +34,7 @@
 - [Afterburn](https://afterburn-racing.vercel.app/) \*: a sunny arcade race of supercars along the sea, over jumps and bridges. Choose **START RACE**. Right trigger: gas, left trigger: brake and reverse, left stick: steer, left grip: boost, right grip: handbrake, B: next camera, Y: pause<br><br><a href="https://afterburn-racing.vercel.app/"><img src="pictures/afterburn.jpg" width="600" alt="Afterburn"></a>
 - [Turbo Turi](https://netherholt.com/rally) \*: a rally stage through a misty autumn forest, with a co-driver who calls the bends. Choose **Start the stage** on the PC, then press **Enter VR**. Right trigger: gas, left trigger: brake and reverse, left stick: steer, Y: pause, and Y again to go on<br><br><a href="https://netherholt.com/rally"><img src="pictures/turbo-turi.jpg" width="600" alt="Turbo Turi"></a>
 - [Drift World](https://driftworld.io/honolulu-south-shore) \*: drift a red open car along the beach of Honolulu; the menu has more cities. Wait until you see the car on the PC, then press **Enter VR**. Right trigger: gas, left trigger: brake and reverse, left stick: steer, right grip: drift and boost, B: camera, X: free drive, Y: pause, and Y again to go on<br><br><a href="https://driftworld.io/honolulu-south-shore"><img src="pictures/drift-world.jpg" width="600" alt="Drift World"></a>
+- [Fall Up](https://kerem-turhan.github.io/fall-up/) \*: drive under a second world that hangs upside down in the sky, hit the ramp and fall up into it; there are 16 of them. Point at **DRIVE** and pull the trigger. The car drives by itself. Left stick: steer, left grip: boost, Y: pause. On every flight the whole view turns over, as it does on the screen: if that makes you dizzy, this one is not for you. It was played only with an emulated headset so far<br><br><a href="https://kerem-turhan.github.io/fall-up/"><img src="pictures/fall-up.jpg" width="600" alt="Fall Up"></a>
 
 </details>
 
@@ -181,7 +182,7 @@
 
 </details>
 
-24 of them have their own settings built in. The other 77 are marked with \*: tab2vr works out by itself how to show and control these. They were played through their first minutes with controllers only, with an emulated headset. Their buttons are in [Games that are not on the list](#games-that-are-not-on-the-list).
+24 of them have their own settings built in. The other 78 are marked with \*: tab2vr works out by itself how to show and control these. They were played through their first minutes with controllers only, with an emulated headset. Their buttons are in [Games that are not on the list](#games-that-are-not-on-the-list).
 
 The pictures were not taken in VR. They belong to the authors of the sites: some are their own promotional pictures, the others are screenshots. The pictures of [Tailfin](https://github.com/felixpy/tailfin) (© Felix Yang) and [The Golden Line](https://github.com/StarKnightt/golden-line) (© Prasenjit (StarKnightt)) come from their repositories, under the MIT license. If you are an author and want a picture changed or removed, open an [issue](https://github.com/neokrasav4ik/tab2vr/issues).
 
