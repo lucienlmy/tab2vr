@@ -80,7 +80,7 @@ import { LensMiddle } from './lens-middle';
 import { HeadsetLayer, onlyCovers } from './headset-layer';
 import { Panel } from './panel';
 import { CameraSelector, classifyPass, isViewSized, isViewSizedIn, reflectsBelow, SceneSelector, type PassKind } from './passes';
-import { GlobeWatch, LoopWatch, SteepRise } from './aloft';
+import { GlobeWatch, LoopWatch, SteepRise, ThrownOver } from './aloft';
 import { PlanetWatch } from './round-world';
 import { SwingWatch } from './swing';
 import { GpuGround, groundAlong } from './gpu-ground';
@@ -1763,6 +1763,7 @@ export class Tab2VR {
   private along = 0;
   private readonly loops = new LoopWatch();
   private readonly rise = new SteepRise();
+  private readonly thrown = new ThrownOver();
   private readonly globe = new GlobeWatch();
   private readonly planet = new PlanetWatch();
   private readonly swing = new SwingWatch();
@@ -1783,6 +1784,14 @@ export class Tab2VR {
     if ((rig.ship !== 'level') === swing.on) return;
     rig.ship = swing.on ? 'tilts' : 'level';
     this.log.note(swing.on ? 'the page looks up at a ship that stays in its place: the player looks up and down with it' : 'the ship is gone: the player looks level again');
+  }
+  /** The page throws the player up and turns the view over on the way, to land on what was his sky. Level, he would not notice before he lands, and then all of the world would turn in one frame. */
+  private watchThrown(place: Place, now: number): void {
+    const { controls, thrown } = this, rig = this.rig!, was = rig.over;
+    if (!this.settings.levelHorizon || this.swing.on || rig.round.on || controls?.mouse || controls?.flies || controls?.rolls) thrown.forget();
+    else thrown.poll(place, now, rig.meter);
+    rig.over = thrown.on;
+    if (rig.over && !was) this.log.note('the page throws the player up and turns the view over: the horizon goes along until it is upright again');
   }
   private swingIn: object | null = null;
   private ground: GpuGround | null = null;
@@ -1855,6 +1864,7 @@ export class Tab2VR {
     this.eyeFrames.last = new LastPicture(v.renderer, v.camera!, () => v.depth > 0);
     this.eyeFrames.last.pagePlace = () => this.eyeFrames?.pagePlace ?? null;
     this.eyeFrames.last.screen = () => this.eyeFrames?.target ?? null;
+    this.eyeFrames.last.worlds = this.eyeFrames.worlds;
     // A page that runs again for the other eye has moved on: a flash that it shows for one frame is out by then. But only such a page puts its marks where each eye needs them.
     this.eyeFrames.once = p.eyeOnce ?? !(p.eyeClock || p.marks?.length);
     this.eyeFrames.holding = !!p.handCamera;
@@ -2551,6 +2561,7 @@ export class Tab2VR {
       if (seen && this.rig) this.watchPlanet(v, seen, now());
       const place = seen && (this.rig?.placeWithin(seen) ?? seen);
       if (place && this.rig) this.watchSwing(v, place, now());
+      if (place && this.rig) this.watchThrown(place, now());
       // What follows is kept for the whole page. A ship in its place is only one level of it, and has been seen to already.
       const ship = this.swing.on;
       const level = this.settings.levelHorizon || !!this.along;

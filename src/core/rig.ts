@@ -46,6 +46,8 @@ export class Rig {
    * side; 'along' and he goes with it in every way, as it has turned over.
    */
   ship: Horizon = 'level';
+  /** The page turns the whole view over just now: the player goes along until it is upright again. */
+  over = false;
   /** Asked before each `follow`, whoever calls it: is z up in the world of this camera? */
   up: ((cam: PerspectiveCamera) => boolean) | null = null;
   /** How much higher than the player the page's camera is now, because of its bobbing. */
@@ -116,20 +118,21 @@ export class Rig {
     if (Number.isFinite(this.pos.x + this.pos.y + this.pos.z)) this.was.copy(this.pos); else this.pos.copy(this.was);
     if (Number.isFinite(this.quat.x + this.quat.y + this.quat.z + this.quat.w)) this.looked.copy(this.quat); else this.quat.copy(this.looked);
     if (this.zUp) { this.pos.set(this.pos.x, this.pos.z, -this.pos.y); this.quat.premultiply(this.turned.set(-Math.SQRT1_2, 0, 0, Math.SQRT1_2)); }
+    const level = s.levelHorizon && !this.over;
     if (s.levelHorizon) this.flatten();
     else if (!this.round.plain) { this.round.forget(); this.planet.identity(); }
     this.high = s.steadyWalk ? this.walk.poll(this.pos.x, this.pos.y, this.pos.z, performance.now(), this.meter) : 0;
     this.pos.y -= this.high;
     if (this.heading !== null) this.stand?.(this.pos, this.quat);
     if (this.heading !== null) this.quat.setFromEuler(this.eul.set(0, this.heading, 0, 'YXZ'));
-    else if (s.levelHorizon && this.ship !== 'along') {
+    else if (level && this.ship !== 'along') {
       const { x, y, z, w } = this.quat, down = Math.asin(Math.max(-1, Math.min(1, 2 * (w * x - y * z)))) * -1;
       const below = !this.pitch && this.ship === 'level' && !s.chase && this.round.plain ? this.below?.(cam) ?? null : null;
       if (below) { this.pos.add(this.gap.set(...below.by).applyQuaternion(this.quat).multiplyScalar(below.share)); near = below.near; along = below.share; }
       this.keepYaw(this.ship === 'tilts' ? 1 : below?.share ?? this.pitch);
       if (!below && !this.pitch && this.ship === 'level' && !s.chase && !this.zUp) this.above?.(this.pos, down, { x: -Math.sin(this.eul.y), z: -Math.cos(this.eul.y) }, this.meter, { far: cam.far, layers: cam.layers.mask, ...(cam.fov > 0 && { lens: Math.tan((cam.fov * Math.PI) / 360) / (cam.zoom || 1) }) });
     }
-    this.ease(s.levelHorizon ? this.ship : 'along', performance.now());
+    this.ease(level ? this.ship : 'along', performance.now());
     const rest = this.rest(), yaw = this.goneYaw + (this.left?.yaw ?? 0) * rest + this.aside * (1 - along); // who looks along has the thing at its place on the page already
     if (yaw) this.quat.premultiply(this.turned.setFromEuler(this.eul.set(0, yaw, 0, 'YXZ')));
     if (this.left) this.pos.addScaledVector(this.left.by, rest);

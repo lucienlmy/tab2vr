@@ -117,6 +117,42 @@ export class SteepRise {
   }
 }
 
+const TILT = 0.35; // radians: a view that is only shaken, or a car that leans, does not go so far
+const LIFTS = 0.3; // of its way: so much it goes up without looking there. What flies goes where it looks
+const QUICK = 2; // meters a second
+const SURE_MS = 100;
+const THROWN_MS = 1500; // it may go up first and turn over at the top
+
+/** The page's camera is thrown up and rolls over on the way, like a car that falls into a world above the road. A plane that leans goes where it looks, and who falls down dead does not go up. */
+export class ThrownOver {
+  on = false;
+  private was: { pos: Vec; roll: number; at: number } | null = null;
+  private ms = 0;
+  /** How long it has gone up like that, and when that was. */
+  private up = { ms: 0, at: -Infinity };
+
+  poll({ pos, dir, roll }: { pos: Vec; dir: Vec; roll: number }, now: number, meter = 1): void {
+    const { was } = this, lean = Math.abs(roll);
+    if (was && this.on) {
+      if (now > was.at) { this.ms = lean < TILT ? this.ms + Math.min(50, now - was.at) : 0; this.was = { pos, roll, at: now }; }
+      if (this.ms >= SURE_MS) { this.on = false; this.ms = 0; }
+      return;
+    }
+    if (was && pos.every((n, i) => n === was.pos[i]) && now - was.at < SURE_MS) return; // the page draws less often than the headset
+    this.was = { pos, roll, at: now };
+    const dt = was ? now - was.at : 0;
+    if (!was || dt <= 0 || dt > 2 * SURE_MS) { this.ms = this.up.ms = 0; return; }
+    const [x, y, z] = [pos[0] - was.pos[0], pos[1] - was.pos[1], pos[2] - was.pos[2]], way = Math.hypot(x, y, z), ahead = x * dir[0] + y * dir[1] + z * dir[2];
+    const goes = way > (QUICK * meter * dt) / 1000 && way < 0.4 * meter * dt && y - ahead * dir[1] > way * LIFTS;
+    this.up.ms = goes ? this.up.ms + dt : 0;
+    if (this.up.ms >= SURE_MS) this.up.at = now;
+    this.ms = now - this.up.at < THROWN_MS && lean > TILT && lean > Math.abs(was.roll) && lean - Math.abs(was.roll) < 0.5 ? this.ms + dt : 0;
+    if (this.ms >= SURE_MS) { this.on = true; this.ms = 0; }
+  }
+
+  forget(): void { this.on = false; this.was = null; this.ms = 0; this.up = { ms: 0, at: -Infinity }; }
+}
+
 const LEANS = 0.83; // cosine: from here its up is far from the up of the world
 const BIT_MS = 150, PAUSE_MS = 1500;
 const TURNS = 0.002; // radians in a bit: less is no turn

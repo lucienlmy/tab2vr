@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import { colorsAt, enterVr, eyes, frames, sameSharpness } from './helpers';
 
 test.setTimeout(90_000); // on a slow processor
-for (const three of ['three', 'three-r150']) for (const how of ['hide', 'take', 'move', 'camera', 'count', 'number', 'clip', 'scenes', 'cameras', 'turns']) test(`${three}: both eyes see the same two worlds, drawn one after the other into one picture: ${how}`, async ({ page }) => {
+for (const three of ['three', 'three-r150']) for (const how of ['hide', 'take', 'move', 'camera', 'count', 'number', 'clip', 'scenes', 'cameras', 'turns', 'over']) test(`${three}: both eyes see the same two worlds, drawn one after the other into one picture: ${how}`, async ({ page }) => {
   await page.addInitScript({ path: 'dist/test/emulator.js' });
   await sameSharpness(page);
   await page.addInitScript({ path: 'dist/tab2vr.user.js' });
@@ -24,7 +24,7 @@ for (const three of ['three', 'three-r150']) for (const how of ['hide', 'take', 
   const [left, right] = await colorsAt(page, [red.left, red.right].map(({ x, y }, eye) => ({ x: (x + eye) / 2, y }))) as [number[], number[]];
   left.forEach((v, i) => { expect(Math.abs(v - right[i]!), `${left} ${right}`).toBeLessThan(4); });
   // … each world from its own place, and with the same depth, wherever the head is
-  if (how === 'camera') for (const up of [0.25, -0.25]) {
+  if (how === 'camera' || how === 'over') for (const up of [0.25, -0.25]) {
     await page.evaluate((up) => { window.__xrDevice.ipd = 0.1; window.__xrDevice.position.y += up; }, up);
     await page.waitForTimeout(700);
     const [r, y] = [await eyes(page, 'red'), await eyes(page, 'yellow')], both = JSON.stringify({ up, r, y });
@@ -34,6 +34,9 @@ for (const three of ['three', 'three-r150']) for (const how of ['hide', 'take', 
       expect(right.y, both).toBeCloseTo(left.y, 2);
     }
     expect(Math.abs((r.left.x - r.right.x) - (y.left.x - y.right.x)), both).toBeLessThan(0.004);
+    // … and he is in one of them: what hangs upside down moves as the other does
+    for (const [now, before] of [[r, red], [y, yellow]] as const) expect((now.left.y - before.left.y) * Math.sign(up), both).toBeGreaterThan(0.01);
+    expect(r.left.y - red.left.y, both).toBeCloseTo(y.left.y - yellow.left.y, 1);
     await page.evaluate((up) => { window.__xrDevice.position.y -= up; }, up);
   }
   expect(errors).toEqual([]);

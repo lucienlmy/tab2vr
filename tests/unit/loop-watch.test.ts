@@ -1,5 +1,5 @@
-import { expect, it } from 'vitest';
-import { LoopWatch } from '../../src/core/aloft';
+import { describe, expect, it } from 'vitest';
+import { LoopWatch, ThrownOver } from '../../src/core/aloft';
 
 const FRAME = 14;
 let at = 1000;
@@ -63,4 +63,43 @@ it('the menu, or the headset taken off, just as it was over the top: it is not k
   look(w, 1.44); look(w, 1.47);
   expect(look(w, 1.75)).toBe('over');
   expect(look(w, 0, 5000)).toBe('jolt');
+});
+
+describe('a car that is thrown up and turns over on the way', () => {
+  /** `up`, `ahead`: meters a second; `rolls`: radians a second, from `after` ms on. */
+  const go = (w: ThrownOver, { up = 0, ahead = 50, rolls = 0, after = 0, ms = 1000, pitch = 0 }) => {
+    let y = 0, z = 0, first = 0;
+    for (let t = 0; t < ms; t += FRAME) {
+      y += (up * FRAME) / 1000; z -= (ahead * FRAME) / 1000;
+      const r = Math.max(0, t - after) * rolls / 1000;
+      w.poll({ pos: [0, y, z], dir: [0, Math.sin(pitch), -Math.cos(pitch)], roll: Math.atan2(Math.sin(r), Math.cos(r)) }, (at += FRAME));
+      if (w.on) first ||= Math.abs(r);
+    }
+    return first;
+  };
+
+  it('is seen early on the way, also where it goes up first and turns at the top', () => {
+    const early = go(new ThrownOver(), { up: 40, rolls: 3 });
+    expect(early).toBeGreaterThan(0.3);
+    expect(early).toBeLessThan(1);
+    const w = new ThrownOver();
+    go(w, { up: 40, ms: 400 });
+    expect(go(w, { up: -2, rolls: 3 })).toBeGreaterThan(0.3);
+  });
+
+  it('is over once the view is upright again', () => {
+    const w = new ThrownOver();
+    go(w, { up: 40, rolls: 3 });
+    expect(w.on).toBe(true);
+    go(w, { ms: 60 });
+    expect(w.on).toBe(true);
+    go(w, { ms: 100 });
+    expect(w.on).toBe(false);
+  });
+
+  it('not a jump, not a plane that climbs and leans, not one who falls down', () => {
+    expect(go(new ThrownOver(), { up: 40 })).toBe(0);
+    expect(go(new ThrownOver(), { up: 25, ahead: 43, pitch: Math.PI / 6, rolls: 2 })).toBe(0);
+    expect(go(new ThrownOver(), { up: -2, ahead: 0, rolls: 2, ms: 700 })).toBe(0);
+  });
 });

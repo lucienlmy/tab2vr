@@ -64,6 +64,8 @@ interface Call {
   stand: Stand | null;
   /** The page has drawn this from another place than what it drew last: by so much. */
   away: Matrix4 | null;
+  /** The page has put its one camera into another world for this and what follows: the way there from the player's own. */
+  way: Matrix4 | null;
   /** where the first eye was, for a draw with its camera or one that follows it */
   seenFrom: Matrix4 | null;
   /** What each mesh wears: many pages have one full-screen mesh and give it another material for every step. */
@@ -618,7 +620,7 @@ export class LastPicture {
   end(drawn: boolean, eye: Matrix4 | null = null): void {
     if (this.noted) this.passes.end();
     if (drawn && this.noted) {
-      if (eye) for (const c of this.noted) if (c.seenFrom) c.away = wayBetween(eye, c.seenFrom);
+      if (eye) for (const c of this.noted) if (c.seenFrom) c.away = wayBetween(c.way ? c.way.clone().multiply(eye) : eye, c.seenFrom);
       const stood = this.noted.flatMap(({ stand }) => stand ?? []);
       this.stood = this.watch.differ(stood) ? stood : null;
     }
@@ -636,6 +638,9 @@ export class LastPicture {
   private stood: Stand[] | null = null;
   private stands: Stands | null = null;
   private readonly watch = new Watch();
+
+  /** Which world the page draws just now, and what draws in one: see `way`. */
+  worlds: { now: () => Matrix4 | null; during: (way: Matrix4, draw: () => void) => void } | null = null;
 
   /** Who draws a step of the page. */
   steps: ((scene: Object3D, camera: PerspectiveCamera, target: WebGLRenderTarget | null, draw: () => void) => void) | null = null;
@@ -684,7 +689,8 @@ export class LastPicture {
         this.set(c);
         this.now = apart ? c : null; // else the page has gone on since
         const again = () => this.redo(c), draw = c.args && this.steps ? () => { this.steps!(c.args![0], c.args![1] as PerspectiveCamera, c.target, again); } : again;
-        if (c.follows || c.away) stand(c.args![1] as PerspectiveCamera, draw, c.away); else if (apart && c.mirror && this.wet.has(c.target!)) this.mirrored(c, draw); else draw();
+        const go = () => { if (c.follows || c.away) stand(c.args![1] as PerspectiveCamera, draw, c.away); else if (apart && c.mirror && this.wet.has(c.target!)) this.mirrored(c, draw); else draw(); };
+        if (c.way && this.worlds) this.worlds.during(c.way, go); else go();
       }
     } finally {
       this.stands?.end();
@@ -1007,7 +1013,7 @@ export class LastPicture {
     const color: Color = { r: 0, g: 0, b: 0, alpha: r.getClearAlpha() };
     r.getClearColor({ copy: ({ r, g, b }: Color) => Object.assign(color, { r, g, b }) } as never);
     return {
-      side, mirror: null, apart: !!camera?.isPerspectiveCamera && !follows && !side && camera !== this.camera && !!scene?.isScene,
+      side, way: this.worlds?.now() ?? null, mirror: null, apart: !!camera?.isPerspectiveCamera && !follows && !side && camera !== this.camera && !!scene?.isScene,
       shift: camera === this.camera && this.middle ? shiftFrom(this.middle(), camera!) : null,
       args, clear, cleared: null, drawn: null, blit: null, copy: null, into: null, depth: ownDepth(r, camera), follows, target, part: target && isFlat(target) && target !== this.screen?.() ? this.partOf(target) : null, face: r.getActiveCubeFace(), level: r.getActiveMipmapLevel(), color,
       state: some(own, 'outputColorSpace' in own ? NEW_STATE : STATE), range: this.range, locks: this.locks.now,

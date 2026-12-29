@@ -8,9 +8,10 @@
 //                                               cockpit: the view from a car: the world, and the car around the driver in a scene of its own with a second camera
 //                                               near its zero point; a lamp's view of a heavier world goes into a larger buffer; it follows the window only after a while)
 //                                               two: two worlds in one picture, drawn one after the other: a yellow box at the right first, then a red one at the left, with depth of its own)
-//   ?how=hide | take | move | camera | count | number | clip | scenes | cameras | turns   two: by what the page tells them apart: it hides one of them, takes it out of the scene,
+//   ?how=hide | take | move | camera | count | number | clip | scenes | cameras | turns | over   two: by what the page tells them apart: it hides one of them, takes it out of the scene,
 //                                               moves it away, looks from another place, counts its copies, tells the shader, cuts it off, has a scene or a camera for each,
 //                                               or draws the yellow one in every other frame only, into a buffer that it keeps
+//                                               over: the yellow world hangs upside down, 60 m above
 //   ?later=on                          cockpit: draws a magenta box into the buffer of the world afterwards, behind a pane that shows a copy of what is there so far
 //   ?glow=on                            cockpit: things whose shader takes the root of what is zero at their edges, and a glow of the page's own: it makes
 //                                               the picture small, smears it widely, and adds it to the buffer of the world,
@@ -1163,7 +1164,7 @@ if (params.has('loads')) {
 }
 // Like a game that draws only when something changes: its race stands still until the gas is pressed.
 const two = mode === 'two' ? (() => {
-  const how = params.get('how') ?? 'hide', apart = how === 'camera' ? 50 : 0;
+  const how = params.get('how') ?? 'hide', apart = how === 'camera' ? 50 : how === 'over' ? 60 : 0;
   const box = (color: number, x: number, y = 0) => {
     const material = how === 'number' ? new THREE.ShaderMaterial({
       uniforms: { which: shown, mine: { value: x < 0 ? 1 : 0 }, color: { value: new THREE.Color(color) } },
@@ -1177,7 +1178,7 @@ const two = mode === 'two' ? (() => {
     return world;
   };
   const shown = { value: 0 };
-  const near = box(0xff0000, -0.8), far = box(0xffff00, 0.8, apart), own = new THREE.Scene(), second = camera.clone();
+  const near = box(0xff0000, -0.8), far = how === 'over' ? box(0xffff00, -0.8, 2 * (camera.position.y + apart) - 3.2) : box(0xffff00, 0.8, apart), own = new THREE.Scene(), second = camera.clone();
   const buffer = () => new THREE.WebGLRenderTarget(innerWidth, innerHeight, { type: THREE.HalfFloatType });
   const world = buffer(), kept = buffer(), planes = [1, -1].map((x) => [new THREE.Plane(new THREE.Vector3(x, 0, 0), 0)]);
   scene.background = null;
@@ -1198,6 +1199,7 @@ const two = mode === 'two' ? (() => {
     if (how === 'take') { scene.remove(hide); scene.add(show); }
     if (how === 'move') { show.position.y = 0; hide.position.y = 1000; }
     if (how === 'camera') camera.position.y = lift + (n ? 0 : apart);
+    if (how === 'over') { camera.position.y = lift + (n ? 0 : apart); camera.rotation.z = n ? 0 : Math.PI; camera.updateMatrixWorld(); }
     if (how === 'count') { (show.children[0] as InstanceType<typeof THREE.InstancedMesh>).count = 1; (hide.children[0] as InstanceType<typeof THREE.InstancedMesh>).count = 0; }
     if (how === 'clip') renderer.clippingPlanes = planes[1 - n]!;
     shown.value = n;

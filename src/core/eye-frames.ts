@@ -27,6 +27,8 @@ import { heldBy, moveHeld, type Held } from './held';
 import { lensFor, openedFrom, put, SideView, surrounds } from './side-views';
 import { LateSize } from './late-size';
 import { SizeReads } from './size-reads';
+import { apartBy, SeveralPlaces } from './several-places';
+import { withCameraAt, type Moved } from './skipped-frame';
 import { asScreen, type LensCheck } from './lens-check';
 import type { Seen } from './view-chain';
 import type { PerspectiveCamera, Scene, WebGLRenderer, WebGLRenderTarget } from './three';
@@ -482,6 +484,7 @@ export class EyeFrames {
               let n: number;
               try { if (this.canvasSize?.on) { n = 0; this.canvasSize.during(this.told, () => { n = page(runs); }); } else n = page(runs); } finally { for (const s of this.sides) s.rest(); }
               if (!i && this.applied) this.look(this.camera);
+              if (!i) { this.comeHome(); this.places.end(this.rig.meter); }
               if (!runs++) ran = n;
               this.last?.end(this.drawn, this.applied && !i ? eye.matrixWorld : null);
               if (this.drawn) this.fresh = true;
@@ -609,7 +612,7 @@ export class EyeFrames {
     // near the eye, and then the turn tells; with the head straight it is the place that does.
     const moved = c.position.equals(given.pos) ? 0 : closer(c.position.distanceTo(this.pos), c.position.distanceTo(given.pos));
     const turned = c.quaternion.equals(given.quat) ? 0 : closer(c.quaternion.angleTo(this.quat), c.quaternion.angleTo(given.quat));
-    if (moved + turned <= 0) return;
+    if (moved + turned <= 0 && !this.elsewhere()) return;
     early.pos.copy(given.pos);
     early.quat.copy(given.quat);
     this.posed = true;
@@ -618,6 +621,45 @@ export class EyeFrames {
     if (lenses && this.lenses) this.lenses.own = lenses.own;
     this.updateEye();
   }
+
+  /** The worlds that the page puts its one camera into, one after another. */
+  private readonly places = new SeveralPlaces();
+  /** From the world that the player is in to the one that is drawn now, while that is another one. */
+  private way: Matrix4 | null = null;
+  private homeAt: Matrix4 | null = null;
+  private shape = '';
+  private lensNow(): string { const { fov, aspect, zoom } = this.camera; return [fov, aspect, zoom].map((n) => +n.toFixed(3)).join(); }
+
+  /** The page has put its camera somewhere else altogether, to draw another world for the same picture. A map or a screen in its world has another shape. */
+  private elsewhere(): boolean {
+    const { camera: c, renderer } = this, to = renderer.getRenderTarget(), meter = this.rig.meter;
+    if (cutsAway(c) || this.lensNow() !== this.shape) return false;
+    if (to && to !== this.target && to !== this.screen && (to.width * 4 < this.told[0] || Math.abs((to.width * this.told[1]) / (to.height * this.told[0]) - 1) > SAME_SHAPE)) return false;
+    this.mat.compose(c.position, c.quaternion, c.scale);
+    if (c.parent) this.mat.premultiply(c.parent.matrixWorld);
+    // Near the eye it is only shaken, unless there was a world in the last frame: on the way over into that one the eye comes past there.
+    return apartBy(this.mat, this.pageWorld, meter) >= 1 && (this.places.expects(this.mat, meter) || apartBy(this.mat, this.eye!.matrixWorld, meter) >= 1);
+  }
+
+  /** The eyes stand in the player's own world again. */
+  private comeHome(): void {
+    if (!this.way) return;
+    this.moveEyes(this.way.invert());
+    put(this.at, this.homeAt!);
+    this.way = null;
+  }
+  /** What the page has drawn in another world, once more: this eye stands there now, and so do the camera and all that is counted from it. */
+  readonly worlds = {
+    now: (): Matrix4 | null => this.way?.clone() ?? null,
+    during: (way: Matrix4, draw: () => void): void => {
+      if (!this.eye || !this.applied) return draw();
+      const all = [this.eye.matrixWorld, this.at, this.pageWorld], own = all.map((m) => m.clone()), go = () => { this.toEye(1); this.updateEye(); };
+      for (const m of all) m.premultiply(way);
+      go();
+      try { draw(); } finally { all.forEach((m, i) => { put(m, own[i]!); }); go(); }
+    },
+  };
+  private moveEyes(way: Matrix4): void { for (const m of new Set(this.eyes.map((e) => e.matrixWorld))) m.premultiply(way); }
 
   /** Is this the page's second camera, for what the player holds? It stands with the eye, or where the page has put the first one. */
   holds(camera: PerspectiveCamera): boolean {
@@ -932,6 +974,7 @@ export class EyeFrames {
     if (this.posed && c.quaternion.equals(early.quat)) c.quaternion.copy(this.quat);
     this.pos.copy(c.position);
     this.quat.copy(c.quaternion);
+    if (!this.applied) this.shape = this.lensNow();
     // The page may have put its camera where it was a moment ago, to compare: now it is where it draws from.
     if (this.placed && this.once && !this.index && this.poses !== 'all') { c.updateWorldMatrix(true, false); if (!c.matrixWorld.equals(this.at)) this.placed = false; }
     if (!this.placed) { // both eyes look from the same place
@@ -963,10 +1006,17 @@ export class EyeFrames {
   private follow(): void {
     this.followed = true;
     this.unsee(); // the rig asks the camera itself where it is, and has to hear of the page's place, not of the eye's
-    const follow = () => { this.rig.follow(this.camera, this.settings); };
-    if (this.onward) { this.camera.updateWorldMatrix(true, false); this.onward(this.camera, follow); } else follow();
-    put(this.at, this.camera.matrixWorld);
+    this.way = null; // the eyes are placed anew
+    const { camera: c } = this, follow = () => { this.rig.follow(c, this.settings); }, go = () => { if (this.onward) this.onward(c, follow); else follow(); };
+    c.updateWorldMatrix(true, false);
+    const other = this.once && !this.index ? this.places.meet(c.matrixWorld, this.rig.meter) : null;
+    put(this.at, c.matrixWorld);
+    if (other) {
+      this.homeAt = other.home;
+      withCameraAt(c, { o: c, to: other.home.elements, own: c.matrixWorld.clone().elements } as Moved, go);
+    } else go();
     this.renderer.xr.updateCamera(this.rig.eye);
+    if (other) this.moveEyes(this.way = other.way);
   }
 
   /** The matrices are the eye's, the camera stays where it is. */
