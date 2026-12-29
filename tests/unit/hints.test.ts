@@ -364,5 +364,7 @@ it('what a page calls out over its game names the controllers just as loudly', (
   const h = new Hints({ keys: { 'right-grip': 'Space', 'left-stick-left': 'KeyA', 'left-stick-right': 'KeyD', 'left-stick-up': 'KeyW', 'left-stick-down': 'KeyS' } });
   expect(says(h, 'SPACE TO BOOST')).toBe('RIGHT GRIP TO BOOST');
   expect(says(h, 'ARROWS TO STEER')).toBe('LEFT STICK TO STEER');
+  const arrows = new Hints({ keys: { 'left-grip': 'Space', 'left-stick-left': 'ArrowLeft', 'left-stick-right': 'ArrowRight', 'left-stick-up': 'ArrowUp', 'left-stick-down': 'ArrowDown' } });
+  expect(says(arrows, 'ARROWS TO STEER')).toBe('LEFT STICK TO STEER');
   for (const s of ['HIT THE RAMP', 'A TO B', 'BACK TO SPACE']) expect(says(h, s)).toBe(s);
 });

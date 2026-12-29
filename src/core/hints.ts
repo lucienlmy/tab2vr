@@ -113,7 +113,7 @@ export class Hints {
       if (!does && /^[WASD]$/.test(key)) continue; // "A to B"
       if (/^arrow(?:s| keys)$/i.test(key)) { // the same as the letters named before them
         const last = found.find((e) => e.end <= start && JOINED.test(text.slice(e.end, start)));
-        const stick = !last && /^ARROW/.test(key) && (this.stickOf(['KeyA', 'KeyD']) ?? this.stickOf(['KeyW', 'KeyA', 'KeyS', 'KeyD']));
+        const stick = !last && /^ARROW/.test(key) && (this.stickOf(['ArrowLeft', 'ArrowRight']) ?? this.stickOf(['KeyA', 'KeyD']));
         if (last) last.end = m.index + m[0].length;
         else if (stick) add(start, m.index + m[0].length, { text: stick });
         continue;
