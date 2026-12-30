@@ -65,7 +65,8 @@ export class Hints {
       const control = this.controls.get(same);
       if (control && !this.controls.has(key)) this.controls.set(key, control);
     }
-    this.keyboard = map.length > 0;
+    // A trigger that also clicks makes no keyboard of a gamepad.
+    this.keyboard = map.some(([, codes]) => !page.padDoes || !codes.split(/[ +]/).every((c) => /^(?:Button|Wheel)/.test(c)));
   }
 
   /** Is this element one of the keys in the page's list of what they do? */

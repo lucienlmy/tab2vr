@@ -355,6 +355,11 @@ describe('a game played with a gamepad whose signs name keys', () => {
   });
 });
 
+it('a trigger that also clicks makes no keyboard of a gamepad', () => {
+  const pad = { padNames: CAREFUL_NAMES, padDoes: () => undefined };
+  expect(new Hints({ ...pad, keys: { 'right-trigger': 'Button0' } }).cap('Y')).toBe(new Hints(pad).cap('Y'));
+  expect(new Hints({ keys: { 'right-trigger': 'Button0' } }).cap('Y')).toBe('Y key');
+});
 it('the controllers have no D-pad: a hint names the way to it on the ring', () => {
   const h = new Hints({ padNames: {}, ring: () => ['KeyF', 'Pad12', 'Pad15', 'Pad13'] });
   expect([h.cap('D-pad ↑'), h.cap('D-Pad Right'), h.cap('DPAD DOWN')]).toEqual(['Press right stick →', 'Press right stick ↓', 'Press right stick ←']);
