@@ -1733,3 +1733,24 @@ test('steps: a page that finds its place in the picture by a size of its own, an
     expect(Math.abs(seen[0]![e].y - seen[1]![e].y), e).toBeLessThan(0.01);
   }
 });
+
+test('steps: what is behind water, drawn before with a copy of the camera that sees more, is there up to the edges for both eyes, and where it stands', async ({ context }, info) => {
+  const seen: Array<Awaited<ReturnType<typeof eyes>>> = [];
+  for (const wide of [0, 1.45]) {
+    const page = await context.newPage(), errors = await open(page, `mode=glass&wide=${wide}`);
+    await headsetLenses(page);
+    await enterVr(page);
+    await zeroSettled(page);
+    const before = await xrFrames(page);
+    await expect.poll(() => xrFrames(page), { timeout: 20_000 }).toBeGreaterThan(before + 3);
+    await expect.poll(async () => (await eyes(page, 'cyan')).left.count, { timeout: 20_000 }).toBeGreaterThan(20);
+    seen.push(await eyes(page, 'cyan'));
+    await info.attach(`wide${wide}`, { body: await page.screenshot(), contentType: 'image/png' });
+    const out = await eyes(page, 'magenta');
+    expect(out.left.count + out.right.count, 'nothing from beyond the picture').toBe(0);
+    expect(errors).toEqual([]);
+    await page.close();
+  }
+  info.annotations.push({ type: 'numbers', description: JSON.stringify(seen) });
+  for (const e of ['left', 'right'] as const) for (const k of ['x', 'y'] as const) expect(Math.abs(seen[0]![e][k] - seen[1]![e][k]), e + k).toBeLessThan(0.01);
+});

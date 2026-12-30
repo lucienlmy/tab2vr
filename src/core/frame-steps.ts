@@ -13,7 +13,7 @@ import { quadsAtOnce, type Builder } from './quads-at-once';
 import { boxesOf, withBox, withWindow, standsWith } from './eye-frames';
 import { EyeMemory, isSummary, type PageTexture } from './eye-memory';
 import { shiftOfLens, type LensMiddle, type Shift } from './lens-middle';
-import { eyeLens, EyeNumbers, shiftOf, type Made, type Target } from './eye-numbers';
+import { eyeLens, EyeNumbers, shiftOf, type Made, type Target, widerBy } from './eye-numbers';
 import { OwnPlace, type Updated } from './own-place';
 import type { Material, Mesh, Object3D, PerspectiveCamera, Scene, WebGLRenderer, WebGLRenderTarget } from './three';
 import type { GpuRenderer } from './webgpu';
@@ -94,6 +94,13 @@ export function lend(node: ValueNode, value: unknown): () => void {
   return () => { node.value = now; };
 }
 
+/** The same eye with a lens `k` times as strong: what it sees now is in the middle of that picture, with the same share to spare on each side. */
+const withLens = ({ matrixWorld, projectionMatrix }: Eye, k: number): Eye => {
+  const lens = projectionMatrix.clone();
+  for (const n of [0, 5, 8, 9]) lens.elements[n]! *= k;
+  return { matrixWorld, projectionMatrix: lens };
+};
+
 const texturesOf = (target: WebGLRenderTarget | null): PageTexture[] => (target ? [...(target.textures ?? [target.texture]), ...(target.depthTexture ? [target.depthTexture] : [])] as PageTexture[] : []);
 
 export class FrameSteps {
@@ -103,6 +110,8 @@ export class FrameSteps {
   private readonly memory: EyeMemory;
   private readonly homes = new OwnPlace();
   readonly blurs: BlurWidth;
+  /** Copies of the page's camera that see more, and how strong their lenses are next to its own. */
+  private readonly wider = new Map<PerspectiveCamera, number>();
   private steps: Step[] = [];
   private eyes: readonly Eye[] = [];
   /** The page only knows lenses that look straight ahead: it draws such a picture, a little larger, and each eye shows its part of it. Null: no need. */
@@ -341,9 +350,10 @@ export class FrameSteps {
     if (!this.saw && !camera.isPerspectiveCamera && !toScreen) return false; // before the world: simulations, and pictures for its materials
     // A page may show its last picture first and then draw the next one in the same frame, from a place further on.
     if (camera.isPerspectiveCamera && !this.saw) this.begun = false;
-    this.begin(camera.isPerspectiveCamera ? 'world' : undefined);
     const [object] = args, { renderer: r } = this;
     const target = r.getRenderTarget() as WebGLRenderTarget | null;
+    if (camera.isPerspectiveCamera && camera !== this.camera && !this.window) this.seeWider(camera, target && !toScreen && object !== this.world() ? this.widerBy(camera) : null);
+    this.begin(camera.isPerspectiveCamera ? 'world' : undefined);
     if (toScreen) this.finish(object);
     const state = this.stateNow(object, target);
     const step: Step = {
@@ -411,6 +421,22 @@ export class FrameSteps {
     this.finished.add(done);
     Object.assign(material, { [slot]: done, needsUpdate: true });
     this.restore.push(() => { if (material[slot] === done) Object.assign(material, { [slot]: own, needsUpdate: true }); });
+  }
+
+  /**
+   * Some pages first draw what is behind water or glass with a copy of their camera that sees more: what comes through is bent, and would else end
+   * before the edge of the picture. For an eye that copy sees as much more than the eye, and the page's way into that picture is made for that.
+   */
+  private seeWider(camera: PerspectiveCamera, k: number | null): void {
+    const { wider } = this, known = wider.get(camera);
+    if (k) wider.set(camera, k); else if (!wider.delete(camera)) return;
+    if (!known || !k) this.numbers.sides = [...wider.keys()];
+  }
+
+  /** The player's camera sees as much as the headset by now. The page makes its copy from the angle it has given that camera, unless it has copied the zoom as well. */
+  private widerBy({ projectionMatrix, zoom }: PerspectiveCamera): number | null {
+    const { camera: c } = this;
+    return widerBy(projectionMatrix, c.projectionMatrix, zoom === c.zoom ? undefined : this.ownLens());
   }
 
   private isPlayers(camera: PerspectiveCamera): boolean { return camera === this.camera || standsWith(camera, this.camera); }
@@ -493,7 +519,8 @@ export class FrameSteps {
     if (this.begun) return;
     this.begun = true;
     this.eyes = this.look(what);
-    this.eyes.forEach((e, i) => this.numbers.look(i, e.matrixWorld, e.projectionMatrix));
+    const { wider } = this;
+    this.eyes.forEach((e, i) => this.numbers.look(i, e.matrixWorld, e.projectionMatrix, [...wider.values()].map((k) => { const v = withLens(e, k); return { world: v.matrixWorld, projection: v.projectionMatrix }; })));
     this.memory.begin(0);
   }
 
@@ -607,7 +634,7 @@ export class FrameSteps {
 
   private drawThrough(i: number, step: Step): void {
     if (this.lensOf.looking && step.camera && !step.toScreen && step.object === this.world()) return this.lensOf.paint(step.state.target);
-    const eye = this.eyes[i]!, { camera } = step;
+    const { camera } = step, more = camera && this.wider.get(camera), eye = more && this.numbers.looksUp(camera) ? withLens(this.eyes[i]!, more) : this.eyes[i]!;
     const back = camera ? this.through(camera, eye, this.window ? step.home : null) : null;
     const { quad: sheet, look } = step.state, quad = sheet?.material, own = quad?.vertexNode, worn = look?.object.material;
     const draw = camera || !step.object ? step.draw : () => { this.middle.during(() => this.shiftOf(i, step), step.draw); };

@@ -75,6 +75,18 @@ describe('SceneSelector', () => {
     expect(run(50_000)).toBe(b);
     expect(run(null)).toBe(a);
   });
+  it('a scene drawn before the world, for what is behind its water, gives way at once, and in VR as well', () => {
+    for (const vr of [false, true]) {
+      const s = new SceneSelector<object>();
+      s.seen(a, 0, 12);
+      if (vr) s.seen(b, 0, 20); // seen once on the flat screen
+      expect(s.seen(b, 16, vr ? null : 20, false, true)).toBe(true);
+      expect(s.seen(a, 32, vr ? null : 12), 'and does not come back').toBe(false);
+    }
+    const s = new SceneSelector<object>();
+    s.seen(a, 0, 50_000);
+    expect(s.seen(b, 16, 900, false, true), 'what the player holds').toBe(false);
+  });
   it('what the street reflects does not take over from the world when the page has stood still, and gives way to it', () => {
     const world = a, wet = b, s = new SceneSelector<object>();
     const frame = (t: number, weight: number | null = 100) => { s.seen(wet, t, weight && 80); s.seen(world, t, weight, true); return s.main; };

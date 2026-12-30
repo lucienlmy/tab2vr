@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import { Matrix3, Matrix4, PerspectiveCamera, Scene, Vector2, Vector3 } from 'three';
-import { eyeLens, EyeNumbers, shiftOf } from '../../src/core/eye-numbers';
+import { eyeLens, EyeNumbers, shiftOf, widerBy } from '../../src/core/eye-numbers';
 import { lend } from '../../src/core/frame-steps';
 import { evenLens } from '../../src/core/eye-frames';
 import { partOf } from '../../src/core/gpu-canvas';
@@ -516,4 +516,42 @@ it('a page that turns the way through a pixel into directions of its own, along 
     expect([ray, from, other].map((v) => v.toArray())).toEqual(own);
   });
   n.dispose();
+});
+
+it('a copy of the camera that sees more: its picture is looked up by what the page has made of its matrices', () => {
+  const { camera, numbers, frame } = page(), far = new PerspectiveCamera(), way = new Matrix4();
+  const wide = () => {
+    far.fov = (2 * Math.atan(Math.tan(Math.PI / 6) * 1.45) * 180) / Math.PI;
+    far.updateProjectionMatrix();
+    far.position.copy(camera.position);
+    far.updateMatrixWorld();
+  };
+  wide();
+  expect(widerBy(far.projectionMatrix, camera.projectionMatrix)).toBeCloseTo(1 / 1.45, 5);
+  expect(widerBy(camera.projectionMatrix, far.projectionMatrix), 'one that sees less').toBeNull();
+  const { zoom } = camera, own = camera.projectionMatrix.elements[5]!;
+  camera.zoom = 0.5;
+  camera.updateProjectionMatrix();
+  expect(widerBy(far.projectionMatrix, camera.projectionMatrix, own), 'while the head looks through the camera').toBeCloseTo(1 / 1.45, 5);
+  camera.zoom = zoom;
+  camera.updateProjectionMatrix();
+  expect(widerBy(new PerspectiveCamera(90, 1.5).projectionMatrix, camera.projectionMatrix), 'of another shape').toBeNull();
+  numbers.sides = [far];
+  const eye = view(0.5), more = { world: eye.world, projection: eye.projection.clone() }, scene = new Scene();
+  more.projection.elements[0]! /= 1.45;
+  more.projection.elements[5]! /= 1.45;
+  const drawn = (f: () => void) => { numbers.look(0, eye.world, eye.projection, [more]); const back = numbers.toEye(0, scene); f(); back(); };
+  frame(1);
+  drawn(() => { expect(numbers.looksUp(far)).toBe(false); });
+  for (let i = 0; i < 2; i++) {
+    numbers.watch(true);
+    wide();
+    way.multiplyMatrices(far.projectionMatrix, far.matrixWorldInverse);
+    numbers.pause();
+    drawn(() => {
+      if (!i) return; // it may be of one frame only
+      expect(numbers.looksUp(far)).toBe(true);
+      near(way, new Matrix4().multiplyMatrices(eyeLens(new Matrix4(), more.projection, far.projectionMatrix, [0, 0]), eye.world.clone().invert()));
+    });
+  }
 });

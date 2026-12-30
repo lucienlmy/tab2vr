@@ -55,7 +55,7 @@
 //   ?pad=off                            never asks for a gamepad
 //   ?webgl                              WebGPURenderer without WebGPU
 import * as THREE from 'three/webgpu';
-import { Fn, cameraPosition, float, getViewPosition, ivec2, length, mix, modelWorldMatrix, mrt, normalize, output, velocity, pass, positionView, reflector, rtt, sampler, screenCoordinate, screenSize, screenUV, texture, uniform, uv, vec2, vec3, vec4, wgslFn } from 'three/tsl';
+import { Fn, cameraPosition, float, getViewPosition, ivec2, length, mix, modelWorldMatrix, mrt, normalize, output, velocity, pass, positionView, positionWorld, reflector, rtt, sampler, screenCoordinate, screenSize, screenUV, select, smoothstep, texture, uniform, uv, vec2, vec3, vec4, wgslFn } from 'three/tsl';
 import { afterImage } from 'three/examples/jsm/tsl/display/AfterImageNode.js';
 import { bloom } from 'three/examples/jsm/tsl/display/BloomNode.js';
 import { gaussianBlur } from 'three/examples/jsm/tsl/display/GaussianBlurNode.js';
@@ -395,11 +395,38 @@ if (mode === 'glass') { // the page keeps the size of its picture itself, 0.8 of
     res.value.set(w, h);
     world.setSize(w, h);
   };
+  // `&wide=1.45`: a cyan box is behind a wall of water, drawn before with a copy of the camera that sees so much more. What comes through near the
+  // edges is from further out; magenta: from beyond that picture. `&wide=0`: the box itself, and no water.
+  const more = Number(params.get('wide') ?? 0), beyond = new THREE.Scene(), far = new THREE.PerspectiveCamera(), through = uniform(new THREE.Matrix4()), under = new THREE.RenderTarget(1, 1);
+  if (params.has('wide')) {
+    const ball = box(0x00ffff, 3.4, 2.4, -5);
+    if (more) {
+      beyond.add(ball);
+      const at = through.mul(vec4(positionWorld, 1)), raw = vec2(at.x.div(at.w), at.y.div(at.w).negate()).mul(0.5).add(0.5), off = raw.sub(0.5), uvs = raw.add(off.sign().mul(smoothstep(0.26, 0.3, off.abs())).mul(0.12));
+      const water = new THREE.Mesh(new THREE.PlaneGeometry(200, 200), new THREE.MeshBasicNodeMaterial());
+      water.material.colorNode = select(uvs.sub(0.5).abs().max(vec2(0, 0)).x.max(uvs.sub(0.5).abs().y).greaterThan(0.5), vec3(1, 0, 1), texture(under.texture, uvs).rgb);
+      water.position.set(0, 1.6, -4);
+      scene.add(water);
+    }
+  }
   addEventListener('resize', size);
   size();
   steps = () => {
     const { toneMapping } = renderer;
     renderer.toneMapping = THREE.NoToneMapping;
+    if (more) {
+      const { width, height } = world;
+      if (under.width !== width || under.height !== height) under.setSize(width, height);
+      far.fov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * more));
+      Object.assign(far, { aspect: camera.aspect, near: 0.08, far: 200 });
+      far.updateProjectionMatrix();
+      far.position.copy(camera.position);
+      far.quaternion.copy(camera.quaternion);
+      far.updateMatrixWorld();
+      through.value.multiplyMatrices(far.projectionMatrix, far.matrixWorldInverse);
+      renderer.setRenderTarget(under);
+      renderer.render(beyond, far);
+    }
     renderer.setRenderTarget(world);
     renderer.render(scene, camera);
     renderer.setRenderTarget(null);

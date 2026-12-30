@@ -118,8 +118,9 @@ export class SceneSelector<S extends object> {
    * `weight` is the triangle count of its last draw; pass null while in VR, so the view doesn't jump.
    * `shown`: it is a part of the picture that goes to the screen. What a page draws elsewhere may be what a wet street reflects, from a
    * scene made for that and with the player's camera: it does not take over from the world because the page has stood still for a moment.
+   * `before`: the main scene may only be a preparation for this one. It is, when there is less in it: no need to wait, nor for twice as much.
    */
-  seen(scene: S, now: number, weight: number | null, shown = false): boolean {
+  seen(scene: S, now: number, weight: number | null, shown = false, before = false): boolean {
     if (weight !== null) this.weights.set(scene, weight);
     if (scene === this.main) {
       this.lastSeen = now;
@@ -130,6 +131,7 @@ export class SceneSelector<S extends object> {
     }
     const known = weight ?? this.weights.get(scene);
     if (!this.main || (shown && !this.shown && (known === undefined || known * 2 >= this.mainWeight))) return this.take(scene, now, known ?? 0, shown);
+    if (before && !this.shown && known !== undefined && known > this.mainWeight) return this.take(scene, now, known, shown);
     if (now - this.lastSeen > STALE_MS) {
       if (shown || !this.shown) return now - (this.missedSince ??= now) > MISSED_MS && this.take(scene, now, weight ?? 0, shown);
       if (this.next !== scene) { this.next = scene; this.nextSince = now; }

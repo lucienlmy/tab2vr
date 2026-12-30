@@ -100,6 +100,12 @@ export function shiftOf(projection: { elements: ArrayLike<number> }): [number, n
   return Math.abs(x) < SMALL && Math.abs(y) < SMALL ? [x, y] : [0, 0];
 }
 
+/** How strong this lens is next to the page's own one (`own`: that one's fifth number), when it sees more by the same factor each way and looks straight ahead as well. Null: it is another lens. */
+export function widerBy(lens: Matrix4, page: Matrix4, own = page.elements[5]!): number | null {
+  const { elements: e } = lens, { elements: o } = page, k = e[5]! / own;
+  return k > 0.1 && k < 0.98 && Math.abs((e[0]! * o[5]!) / (e[5]! * o[0]!) - 1) < 1e-3 && [e, o].every((m) => m[11] === -1 && Math.abs(m[8]!) < SMALL && Math.abs(m[9]!) < SMALL) ? k : null;
+}
+
 /** The eye's lens with the page's depth, whichever way round that goes, and the page's shift. */
 export function eyeLens(out: Matrix4, eye: Matrix4, page: { elements: ArrayLike<number> }, shift: readonly [number, number]): Matrix4 {
   out.copy(eye);
@@ -369,6 +375,12 @@ export class EyeNumbers {
 
   /** There may be a recipe for this. */
   private knows(t: Matrix4): boolean { return this.notes.has(t) || this.own.includes(t); }
+
+  /** While an eye is drawn: has the page made a way into the picture of this camera, one of `sides`? It looks that picture up by it. */
+  looksUp(camera: PerspectiveCamera): boolean {
+    const of = (r: Recipe): boolean => (r.op === 'camera' ? r.side === camera : of(r.a) && (r.op !== 'product' || of(r.b)));
+    return !!this.lent?.some(([, { recipe: r }]) => r.op === 'product' && of(r));
+  }
 
   /** The camera's own matrix: it holds the eye's numbers while the eye is drawn. */
   owns(value: unknown): boolean { return SOURCES.some((k) => this.camera[k] === value) || this.own.includes(value); }

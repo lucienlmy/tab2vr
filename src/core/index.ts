@@ -9,7 +9,7 @@ import { LensCheck } from './lens-check';
 import { drawAim } from './marks';
 import { onScreen, ViewChain } from './view-chain';
 import { OPENS_AGAIN, WithoutGpu } from './without-gpu';
-import { EyeNumbers } from './eye-numbers';
+import { EyeNumbers, widerBy } from './eye-numbers';
 import { EyePipeline } from './eye-pipeline';
 import { CanvasPicture, type HeldPicture } from './held-picture';
 import { FirstPose } from './first-pose';
@@ -209,6 +209,8 @@ interface View {
   warm: boolean;
   /** when the page last drew its main scene */
   drawnAt: number;
+  /** … and into which buffer */
+  drawnInto: WebGLRenderTarget | null;
   /** when the page itself last drew anything with this renderer, ms: a last picture that we show again does not count */
   usedAt: number;
   /** when that scene became the main one */
@@ -694,7 +696,7 @@ export class Tab2VR {
     const v: View = {
       renderer, gpu, render: gpu ? eyeByEye(turnedMirrors(renderer.render)) : renderer.render, setAnimationLoop: renderer.setAnimationLoop,
       pageLoop: (how === 'late' && gpu?.getAnimationLoop?.()) || null, still: null, finished: null, xrLoop: null, selector: new SceneSelector(), plain: new WeakSet(), cameras: new CameraSelector(), slant: new SlantWorlds(renderer), reflections: new WeakSet(), camera: null,
-      canvasWidth: renderer.domElement.width, usedAt: 0, shape: 1, warmedUp: null, buffered: false, inside: false, copied: false, chain: gpu || !this.picksPicture ? null : new ViewChain(), finish: gpu ? null : new PageFinish(this.win, renderer.domElement), warm: false, sample: null, flat: false, window: null, drawnAt: -Infinity, foundAt: 0, depth: 0, scenes: 0, toScreen: false, open: null, device: null, lost: false, dropped: false, adapting: false, graphics: new Graphics(renderer),
+      canvasWidth: renderer.domElement.width, usedAt: 0, drawnInto: null, shape: 1, warmedUp: null, buffered: false, inside: false, copied: false, chain: gpu || !this.picksPicture ? null : new ViewChain(), finish: gpu ? null : new PageFinish(this.win, renderer.domElement), warm: false, sample: null, flat: false, window: null, drawnAt: -Infinity, foundAt: 0, depth: 0, scenes: 0, toScreen: false, open: null, device: null, lost: false, dropped: false, adapting: false, graphics: new Graphics(renderer),
     };
     this.views.push(v);
     this.log.info('renderer #' + ++this.found + ' found (' + how + '), ' + (gpu ? 'WebGPU, ' : '') + 'three r' + threeRevision(this.win));
@@ -1158,7 +1160,10 @@ export class Tab2VR {
       this.views.push(v);
     }
     const prev = v.selector.main;
-    const isMain = v.selector.seen(scene, this.win.performance.now(), triangles, shown);
+    const into = v.renderer.getRenderTarget() as WebGLRenderTarget | null;
+    // What is behind water or glass may be drawn before the world, with a copy of the player's camera that sees more. What he holds is drawn with less too, but over the world.
+    const before = !!v.gpu && !!v.camera && !!v.drawnInto && into !== v.drawnInto && standsWith(camera, v.camera) && !!widerBy(v.camera.projectionMatrix, camera.projectionMatrix);
+    const isMain = v.selector.seen(scene, this.win.performance.now(), triangles, shown, before);
     if (!isMain) return false;
     if (prev !== scene) v.cameras.reset();
     // The picture of the water may be larger than the player's: pages with a slow graphics card make only their own smaller.
@@ -1171,6 +1176,7 @@ export class Tab2VR {
     if (v.reflections.has(camera)) return false;
     if (!v.cameras.seen(camera, width, this.win.performance.now(), shown)) return false;
     v.camera = camera;
+    v.drawnInto = into;
     v.drawnAt = this.win.performance.now();
     if (prev !== scene) {
       v.foundAt = v.drawnAt;
