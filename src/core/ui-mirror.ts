@@ -25,6 +25,8 @@ import { UnderWorld } from './under-world';
 import type { Settings } from './settings';
 
 const UPDATE_MS = 200;
+const LIVELY = 2000; // ms: how long a name that has just come up is looked at more often, if it moves by itself
+const BRIEFLY = 2; // ms for that at a time
 const BETWEEN = 1000, NO_MENU = 5000; // ms: a game may move things of its page over all of its window as it is played
 const RETRY_MS = 1000; // the page had nothing yet to make our screen from
 /** ms: a page says for a tenth of a second that a shot has hit. While he shoots, a page that is quick to read is read twice as often. */
@@ -164,6 +166,10 @@ export class UiMirror {
   /** The laser does not reach what can be pressed in the HUD. */
   unreached: (() => boolean) | null = null;
   private far: readonly FarMark[] = [];
+  /** Names are shown out there now. */
+  private naming = false;
+  /** What each of them was when it was last looked at on its own, and when that was, and since when it is that. */
+  private readonly comers = new Map<HTMLElement, { key: string; at: number; since: number; lively: boolean }>();
   private readonly reader: CanvasReader;
   private readonly pieces: HudPieces;
   private readonly ofMenus: MenuPictures;
@@ -219,6 +225,7 @@ export class UiMirror {
     let half = false;
     this.timer = this.win.setInterval(() => {
       half = !half;
+      this.greet();
       if (this.covers()) return;
       if (half) this.count();
       if (!half || (this.hole && this.now() - this.aim.shotAt < SHOOTS && this.cost < QUICK)) this.update();
@@ -231,7 +238,8 @@ export class UiMirror {
     if (this.step !== null) this.win.clearTimeout(this.step);
     this.timer = this.soon = this.step = this.going = this.live = this.counting = null;
     this.again = false;
-    this.pointing = false;
+    this.pointing = this.naming = false;
+    this.comers.clear();
     this.screen = null;
     this.failed = null;
     this.size = { width: 0, distance: 0 };
@@ -359,6 +367,39 @@ export class UiMirror {
     this.spent = 0;
     this.pace.ends(this.began = this.now());
     if (this.step === null) this.goOn();
+  }
+
+  /**
+   * "SPIN-OUT!" over somebody is there for a second, and a reading of the page may take as long. So the names out there are looked at between readings
+   * as well: only what has come, gone or got other words is read, and what the page lets grow or fade meanwhile. Their numbers wait for the next reading.
+   */
+  private greet(): void {
+    const { labels, comers } = this;
+    if (!labels || !this.naming || !this.enabled()) return;
+    const now = this.now();
+    try {
+      for (const el of labels.around()) {
+        const was = comers.get(el), key = `${el.className}|${el.style.visibility}|${el.style.display}|${+(el.style.opacity || 1) > 0}|${(el.textContent ?? '').replace(/\d+/g, '0')}`;
+        if (was?.key === key && !(was.lively && now - was.since < LIVELY)) continue;
+        if (labels.isPressed(el) || this.far.some((m) => m.el !== el && m.el.contains(el))) { comers.set(el, { key, at: -Infinity, since: now, lively: false }); continue; } // whether that is out there is up to the readings
+        const marks = labels.isShown(el) ? [...this.collected(this.drawings.labels([el], (e) => labels.isMiddle(e)))] : [];
+        this.far = [...this.far.filter((m) => m.el !== el), ...marks];
+        const since = was?.key === key ? was.since : now;
+        comers.set(el, { key, at: now, since, lively: el.getAnimations({ subtree: true }).some((a) => a.playState === 'running') });
+        if (this.now() - now > BRIEFLY) break;
+      }
+      for (const el of comers.keys()) if (!el.isConnected) { comers.delete(el); this.far = this.far.filter((m) => m.el !== el); }
+    } catch (e) { if (++this.errors <= 3) this.log.error('names', e); }
+  }
+
+  /** In one go. */
+  private collected<T>(work: Generator<unknown, T>): T { for (;;) { const step = work.next(); if (step.done) return step.value; } }
+
+  /** What a reading has found, but those that have been looked at since it began are newer. */
+  private withComers(marks: readonly FarMark[]): readonly FarMark[] {
+    const { comers, began } = this, newer = (el: Element) => (comers.get(el as HTMLElement)?.at ?? -Infinity) >= began;
+    for (const [el, { at }] of comers) if (at < began && !marks.some((m) => m.el === el)) comers.delete(el); // it is looked at anew
+    return [...marks.filter((m) => !newer(m.el)), ...this.far.filter((m) => newer(m.el))];
   }
 
   /** The numbers that have changed since the page was read. While the page is being read they take the place of a piece of that. */
@@ -524,7 +565,9 @@ export class UiMirror {
     else if (middle && !this.page.pictures && content.state === 'empty') this.aim.without({ state: 'hud', items: layout.items, boxes: layout.boxes }, layout, middle, this.now(), !this.hole); // a page without a word may have one
     else this.aim.found = false;
     const far = content.state !== 'menu' && !settingsOpen && settings.hud;
-    this.far = [...(far && world.length ? yield* this.drawings.marks(world) : []), ...(far && names.length ? yield* this.drawings.labels(names, (el) => this.labels!.isMiddle(el), (el) => this.labels!.fitOf(el)) : [])];
+    this.naming = far && !!this.game;
+    const marks = [...(far && world.length ? yield* this.drawings.marks(world) : []), ...(far && names.length ? yield* this.drawings.labels(names, (el) => this.labels!.isMiddle(el), (el) => this.labels!.fitOf(el)) : [])];
+    this.far = this.naming ? this.withComers(marks) : marks;
     if (content.pictures && this.far.some((m) => m.pictures?.length)) content.pictures = content.pictures.filter((p) => !this.far.some((m) => m.pictures?.some((q) => q.canvas === p.canvas)));
     if (this.page.picturesRedrawn) {
       for (const { canvas } of content.pictures ?? []) if ('getContext' in canvas) this.gate.hold(canvas);

@@ -145,7 +145,7 @@ export class PageDrawings {
           if (!(e instanceof win.HTMLElement) && e.localName !== 'svg') continue;
           const cs = win.getComputedStyle(e), shade = gradientColor(cs.backgroundImage), fill = alphaOf(cs.backgroundColor) >= FAINT ? cs.backgroundColor : shade && alphaOf(shade) >= FAINT ? shade : null, line = parseFloat(cs.borderTopWidth) > 0 && cs.borderTopStyle !== 'none' && alphaOf(cs.borderTopColor) >= FAINT ? cs.borderTopColor : null;
           const b = e.getBoundingClientRect();
-          if (!e.firstChild) for (const p of hungOn(e, win)) { // a crosshair is often nothing else
+          for (const p of hungOn(e, win)) { // a crosshair is often nothing else, and the plate under a word may be one
             const [sx, sy] = [b.width / (e as HTMLElement).offsetWidth || at[0], b.height / (e as HTMLElement).offsetHeight || at[3]], away = Math.hypot(p.w, p.h) / 2, mid = { x: p.x + p.w / 2, y: p.y + p.h / 2 };
             const [ta, tb, tc, td, te, tf] = p.turn as [number, number, number, number, number, number], c = { x: ta * mid.x + tc * mid.y + te, y: tb * mid.x + td * mid.y + tf };
             local({ left: b.left + (c.x - away) * sx, top: b.top + (c.y - away) * sy, width: 2 * away * sx, height: 2 * away * sy }, p.wide);

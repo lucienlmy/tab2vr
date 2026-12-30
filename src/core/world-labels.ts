@@ -38,6 +38,8 @@ export class WorldLabels {
   /** From where the page has moved it to, to the place of its thing. */
   private readonly offsets = new WeakMap<Element, readonly [number, number]>();
   private readonly lost = new WeakMap<Element, number>();
+  /** What names stand in. */
+  private readonly boxes = new Set<Element>();
 
   /** `points`: what the page has turned into px in its last frame, `eye`: the size of the picture it draws in VR. */
   constructor(private readonly win: Window & typeof globalThis, private readonly points: () => ReadonlyArray<readonly [number, number, number]>, private readonly eye: () => Size | null) {}
@@ -111,43 +113,69 @@ export class WorldLabels {
     return n >= LOST;
   }
 
+  /** Where the names of a page are, and what may become one: they come and go between two readings. */
+  *around(): Generator<HTMLElement> {
+    let n = 0;
+    for (const box of this.boxes) {
+      if (!box.isConnected) { this.boxes.delete(box); continue; }
+      for (const el of box.children) if (el instanceof this.win.HTMLElement && movedLabel(el, this.win) && !this.fits.has(el)) { if (++n > MOST) return; yield el; }
+    }
+  }
+
+  /** One of those is there, and is a name. */
+  isShown(el: HTMLElement): boolean {
+    if (!el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return false;
+    return this.known.has(el) ? !this.isPressed(el) : this.isName(el, el.parentElement!, true, this.places(), false);
+  }
+
+  private places(): Array<readonly [number, number]> {
+    const { innerWidth: w, innerHeight: h } = this.win, points = this.points();
+    return [{ w, h }, this.eye()].filter((s): s is Size => !!s).flatMap((s) => points.map(([x, y]) => [((x + 1) / 2) * s.w, ((1 - y) / 2) * s.h] as const));
+  }
+
+  /** It stands where the page has just calculated a place, and looks like a name. `sure`: others beside it are names. */
+  private isName(el: HTMLElement, box: Element, sure: boolean, places: ReadonlyArray<readonly [number, number]>, pressed: boolean): boolean {
+    const { win } = this, { innerWidth: w, innerHeight: h } = win, at = places.length ? movedLabel(el, win) : null;
+    if (!at) return false;
+    let [px, py] = [at[4], at[5]], by: readonly [number, number] = [0, 0];
+    if (!places.some(([x, y]) => Math.abs(x - at[4]) < NEAR && Math.abs(y - at[5]) < NEAR)) {
+      const r = el.getBoundingClientRect(), mx = r.x + r.width / 2, my = r.y + r.height / 2, was = this.middles.get(el);
+      // One that stands over its thing is one if others beside it are. What stays where it is may be passed by a place once in a while.
+      if (!r.width || !places.some(([x, y]) => Math.abs(x - mx) < NEAR && (sure ? y - my > -NEAR && y - my < ABOVE : Math.abs(y - my) < NEAR))) return false;
+      if (was && !sure && Math.hypot(was[0] - mx, was[1] - my) < 2 * NEAR) return false;
+      this.middles.set(el, [mx, my]);
+      [px, py] = [mx, my];
+      const [x, y] = places.find(([x, y]) => Math.abs(x - mx) < NEAR && (sure ? y - my > -NEAR && y - my < ABOVE : Math.abs(y - my) < NEAR))!;
+      by = [x - at[4], y - at[5]];
+    }
+    if (Math.abs(px - w / 2) < 3 && Math.abs(py - h / 2) < 3) return false; // a crosshair stands there too
+    if (!el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return false;
+    const r = el.getBoundingClientRect();
+    if (r.width > w * LARGE || r.height > h * LARGE || el.matches(NEVER) || el.querySelector(NEVER) || (!pressed && this.isPressed(el)) || !this.isPlain(el)) return false;
+    const votes = (this.votes.get(box) ?? 0) + 1;
+    this.votes.set(box, votes);
+    if (votes >= SURE) this.boxes.add(box);
+    this.known.add(el);
+    this.offsets.set(el, by);
+    return true;
+  }
+
   /**
    * Those that stand for things in the world. `sights`: the page's own sight as well, where there is none of ours. `pressed`: those that can be pressed
    * too, for no laser reaches them now: a game with a gamepad picks its targets with buttons, and their names belong on them.
    */
   *finding(sights = false, pressed = false): Generator<void, HTMLElement[]> {
-    const { win } = this, { innerWidth: w, innerHeight: h, document: doc } = win, points = this.points();
-    const sizes = [{ w, h }, this.eye()].filter((s): s is Size => !!s), places = sizes.flatMap((s) => points.map(([x, y]) => [((x + 1) / 2) * s.w, ((1 - y) / 2) * s.h] as const));
+    const { win } = this, points = this.points(), places = this.places();
     const found: HTMLElement[] = [], fitted: HTMLElement[] = [], aims: HTMLElement[] = [];
     let n = 0;
-    for (const el of doc.querySelectorAll<HTMLElement>('[style*="translate"],[style*="left:"]')) {
+    for (const el of win.document.querySelectorAll<HTMLElement>('[style*="translate"],[style*="left:"]')) {
       if (++n % 20 === 0) yield;
       if (!(el instanceof win.HTMLElement) || el.localName === PANEL_TAG || !el.parentElement) continue;
       if (this.isStretched(el, points, pressed)) { if (fitted.length < MOST) fitted.push(el); continue; }
       if (sights && aims.length < 2 && this.isSight(el)) { aims.push(el); continue; } // of several, none: sparks, snow
       const box = el.parentElement, sure = (this.votes.get(box) ?? 0) >= SURE;
-      if (!this.known.has(el) || !sure) {
-        const at = places.length ? movedLabel(el, win) : null;
-        if (!at) continue;
-        let [px, py] = [at[4], at[5]], by: readonly [number, number] = [0, 0];
-        if (!places.some(([x, y]) => Math.abs(x - at[4]) < NEAR && Math.abs(y - at[5]) < NEAR)) {
-          const r = el.getBoundingClientRect(), mx = r.x + r.width / 2, my = r.y + r.height / 2, was = this.middles.get(el);
-          // One that stands over its thing is one if others beside it are. What stays where it is may be passed by a place once in a while.
-          if (!r.width || !places.some(([x, y]) => Math.abs(x - mx) < NEAR && (sure ? y - my > -NEAR && y - my < ABOVE : Math.abs(y - my) < NEAR))) continue;
-          if (was && !sure && Math.hypot(was[0] - mx, was[1] - my) < 2 * NEAR) continue;
-          this.middles.set(el, [mx, my]);
-          [px, py] = [mx, my];
-          const [x, y] = places.find(([x, y]) => Math.abs(x - mx) < NEAR && (sure ? y - my > -NEAR && y - my < ABOVE : Math.abs(y - my) < NEAR))!;
-          by = [x - at[4], y - at[5]];
-        }
-        if (Math.abs(px - w / 2) < 3 && Math.abs(py - h / 2) < 3) continue; // a crosshair stands there too
-        if (!el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
-        const r = el.getBoundingClientRect();
-        if (r.width > w * LARGE || r.height > h * LARGE || el.matches(NEVER) || el.querySelector(NEVER) || (!pressed && this.isPressed(el)) || !this.isPlain(el)) continue;
-        this.votes.set(box, (this.votes.get(box) ?? 0) + 1);
-        this.known.add(el);
-        this.offsets.set(el, by);
-      } else if (!pressed && this.isPressed(el)) continue;
+      if (!this.known.has(el) || !sure) { if (!this.isName(el, box, sure, places, pressed)) continue; }
+      else if (!pressed && this.isPressed(el)) continue;
       if (pressed && this.isKept(el, places)) continue;
       if (found.length < MOST) found.push(el);
     }

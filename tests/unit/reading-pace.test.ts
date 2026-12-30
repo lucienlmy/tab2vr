@@ -11,15 +11,18 @@ function reading(work: number, frame: number, hurry: boolean): number {
   for (;;) { now += frame; const ms = pace.piece(now); done += ms; now += ms; if (done >= work) return now - 1000; pace.ends(now); }
 }
 
-test('during play a piece is short, however long it has waited', () => {
+test('during play a piece is short, and takes a small part of the time where frames take long', () => {
   const pace = new ReadingPace();
   pace.ends(0);
   expect(pace.piece(5)).toBe(1);
-  expect(pace.piece(500)).toBe(1);
+  expect(pace.piece(14), 'at 72 frames a second').toBe(1);
+  expect(pace.piece(50)).toBe(2.5);
+  expect(pace.piece(500)).toBe(5);
+  expect(reading(50, 100, false)).toBeLessThan(1200);
 });
 
 test('after a press the page is read much sooner on a busy page', () => {
-  expect(reading(40, 25, false)).toBeGreaterThan(1000);
+  expect(reading(40, 25, false)).toBeGreaterThan(700);
   expect(reading(40, 25, true)).toBeLessThan(260);
 });
 
@@ -29,7 +32,7 @@ test('a hurry never takes more than 5 ms at a time, nothing more where timers co
   pace.ends(0);
   expect(pace.piece(4)).toBe(1);
   expect(pace.piece(2000)).toBe(5);
-  pace.ends(2000);
+  pace.ends(2590);
   expect(pace.piece(2600)).toBe(1);
 });
 
@@ -52,7 +55,7 @@ test('with nothing on our screen yet the first reading is short even at a frame 
     while (done < 60) { now += 1000; const ms = pace.piece(now, first); done += ms; now += ms; pace.ends(now); n++; }
     return n;
   };
-  expect(frames(false)).toBe(60);
+  expect(frames(false)).toBe(12);
   expect(frames(true)).toBe(2);
   const pace = new ReadingPace();
   pace.ends(0);
@@ -69,6 +72,7 @@ test('what has come over the game is read in a few frames, and then the pieces a
   expect(frames).toBeLessThan(7);
   pace.calm();
   expect(pace.piece(now + 28)).toBeLessThanOrEqual(6);
+  pace.ends(now + 4986);
   expect(pace.piece(now + 5000)).toBe(1);
 });
 

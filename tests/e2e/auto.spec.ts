@@ -417,6 +417,34 @@ test('a name over something in the world is on it also when the game has another
   expect(errors).toEqual([]);
 });
 
+test('a word that is over something only for a moment is there at once, with the plate under it, and goes with it', async ({ page }) => {
+  const errors = await open(page, 'mode=game&tags');
+  await enterVr(page);
+  await page.evaluate(() => { (window.__fixture as unknown as { red: { position: { x: number } } }).red.position.x = 0.15; });
+  const far = () => page.evaluate(() => (window.__tab2vr as unknown as { ui: { far: unknown[] } }).ui.far.length);
+  await expect.poll(far, { message: 'the name beside it', timeout: 20_000 }).toBe(1);
+  const { came, went, shapes } = await page.evaluate(async () => {
+    type Mark = { el: Element; shapes: unknown[]; texts: Array<{ text: string }> };
+    const { ui } = window.__tab2vr as unknown as { ui: { far: Mark[] } }, tag = document.querySelector<HTMLElement>('.tags > *')!, style = document.createElement('style'), el = document.createElement('div');
+    style.textContent = '.pop{position:absolute}.pop>div{position:relative;isolation:isolate;padding:6px 14px}.pop>div::before{content:"";position:absolute;inset:0;z-index:-1;background:#080b13;transform:skewX(-11deg)}';
+    document.head.append(style);
+    el.className = 'pop';
+    el.innerHTML = '<div>SPIN-OUT!</div>';
+    el.style.transform = tag.style.transform;
+    const until = async (what: () => boolean) => { const t0 = performance.now(); while (!what() && performance.now() - t0 < 5000) await new Promise((r) => setTimeout(r, 10)); return performance.now() - t0; };
+    const mark = () => ui.far.find((m) => m.el === el);
+    tag.parentElement!.append(el);
+    el.firstElementChild!.animate([{ opacity: 0 }, { opacity: 1, offset: 0.1 }, { opacity: 1 }], { duration: 1100, fill: 'forwards' });
+    const came = await until(() => mark()?.texts[0]?.text === 'SPIN-OUT!'), shapes = mark()?.shapes.length;
+    el.style.visibility = 'hidden';
+    return { came, shapes, went: await until(() => !mark()) };
+  });
+  expect(came).toBeLessThan(700);
+  expect(went).toBeLessThan(700);
+  expect(shapes).toBe(1);
+  expect(errors).toEqual([]);
+});
+
 test('a name whose place the page works out without three.js is on its thing for each eye', async ({ page }) => {
   const errors = await open(page, 'mode=game&tags=own');
   await enterVr(page);
