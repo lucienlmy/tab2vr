@@ -154,6 +154,14 @@ describe('what a page is played with', () => {
     run(5, { slants: false });
     expect(c.points, 'another world, seen as others are').toBe(false);
   });
+  it('a page whose blows are drawn gets them from the right hand, until nobody looks at the cursor', () => {
+    const { c, run } = game();
+    Object.assign(c.words, { draws: true }); c.learn(); run(120);
+    expect([c.channel, c.draws, c.points, c.keys['right-trigger']]).toEqual(['keys', true, true, 'Button0']);
+    for (let i = 0; i < 400; i++) c.cursor.put({ x: 100 + i * 2, y: 300 });
+    run(10);
+    expect([c.draws, c.points]).toEqual([false, false]);
+  });
   it('a cue turns to what the right hand points at, until nobody looks at the cursor', () => {
     const cue = game(), other = game();
     for (const g of [cue, other]) { g.c.words.readList([{ keys: 'A/D', does: 'adjusts aim' }]); g.c.words.pulls = g === cue; g.c.learn(); g.run(120); }

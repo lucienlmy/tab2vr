@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CursorHand, CursorRay, CursorStick, type Point } from '../../src/core/cursor-stick';
+import { CursorHand, CursorRay, CursorStick, Stroke, type Point } from '../../src/core/cursor-stick';
 import { ControlChoice, layoutOf } from '../../src/core/controls';
 
 const AREA = { x: 0, y: 0, w: 1280, h: 720 }, MIDDLE = { x: 640, y: 360 };
@@ -240,5 +240,26 @@ describe('the cursor where the hand points', () => {
   });
   it('waits at the edge when the hand points beside the picture or behind the player', () => {
     for (const ray of [[2, 0, -1], [1, 0, 1]]) expect(at(ray)).toEqual({ x: 1248, y: 360 });
+  });
+});
+
+describe('what the hand draws', () => {
+  const lens = new Array(16).fill(0), id = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+  lens[0] = 2; lens[5] = 2; lens[10] = lens[11] = -1; // the page's camera has the shape of an eye
+  const draw = (...way: Array<[x: number, y: number, held: boolean]>) => {
+    const s = new Stroke(), ray = new CursorRay();
+    let at: Point | null = null, now = 1000;
+    return way.map(([x, y, held]) => { for (let i = 0; i < 40; i++) at = s.poll(ray, [x, y, -1], id, lens, AREA, 1, now += 14, at, held); return { x: Math.round(at!.x / 5) * 5, y: Math.round(at!.y / 5) * 5 }; });
+  };
+  it('is as wide as it is high', () => {
+    expect(draw([0, 0, false], [0, 0, true], [0.2, 0, true], [0.2, -0.2, true])).toEqual([MIDDLE, MIDDLE, { x: 785, y: 360 }, { x: 785, y: 505 }]);
+  });
+  it('goes on over the edge, and begins in the middle where the hand points beside the picture', () => {
+    const [rest, press, , end] = draw([0, -1.5, false], [0, -1.5, true], [0.3, -1.5, true], [0, -3, true]);
+    expect([rest, press]).toEqual([MIDDLE, MIDDLE]);
+    expect(end!.y).toBeGreaterThan(720);
+  });
+  it('is a click until the hand has gone some way: it shakes as it pulls the trigger', () => {
+    expect(draw([0, 0, false], [0, 0, true], [0.02, 0.01, true]).at(-1)).toEqual(MIDDLE);
   });
 });

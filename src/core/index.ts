@@ -43,7 +43,7 @@ import { Orbit } from './orbit';
 import { CullPlanes } from './cull-planes';
 import { HandPick } from './hand-pick';
 import { Stroll } from './stroll';
-import { CursorHand, CursorRay, CursorSender, type Area } from './cursor-stick';
+import { CursorHand, CursorRay, CursorSender, Stroke, type Area } from './cursor-stick';
 import { DragSender } from './drag-turn';
 import { dotsOf, lensPower } from './dots';
 import { isWheel, KeySender } from './keys';
@@ -80,6 +80,7 @@ import { LensMask } from './lens-mask';
 import { LensMiddle } from './lens-middle';
 import { HeadsetLayer, onlyCovers } from './headset-layer';
 import { Panel } from './panel';
+import { isMirrored } from './mirror';
 import { CameraSelector, classifyPass, isViewSized, isViewSizedIn, reflectsBelow, SceneSelector, type PassKind } from './passes';
 import { GlobeWatch, LoopWatch, SteepRise, ThrownOver } from './aloft';
 import { PlanetWatch } from './round-world';
@@ -201,6 +202,8 @@ interface View {
   inside: boolean;
   /** WebGL: it copies the screen time after time, while it draws a scene there or after it */
   copied: boolean;
+  /** WebGL: it draws by itself what its water shows */
+  mirrored: boolean;
   /** which scenes the player's picture is made of; WebGL without a profile only */
   chain: ViewChain | null;
   /** what the page makes of its picture on another canvas; WebGL only */
@@ -275,6 +278,7 @@ export class Tab2VR {
   private cursor: CursorSender | null = null;
   private readonly cursorHand = new CursorHand();
   private readonly cursorRay = new CursorRay();
+  private readonly stroke = new Stroke();
   /** … and the right stick as a drag of the picture, for those that turn with that */
   private dragger: DragSender | null = null;
   private readonly stroll = new Stroll();
@@ -696,7 +700,7 @@ export class Tab2VR {
     const v: View = {
       renderer, gpu, render: gpu ? eyeByEye(turnedMirrors(renderer.render)) : renderer.render, setAnimationLoop: renderer.setAnimationLoop,
       pageLoop: (how === 'late' && gpu?.getAnimationLoop?.()) || null, still: null, finished: null, xrLoop: null, selector: new SceneSelector(), plain: new WeakSet(), cameras: new CameraSelector(), slant: new SlantWorlds(renderer), reflections: new WeakSet(), camera: null,
-      canvasWidth: renderer.domElement.width, usedAt: 0, drawnInto: null, shape: 1, warmedUp: null, buffered: false, inside: false, copied: false, chain: gpu || !this.picksPicture ? null : new ViewChain(), finish: gpu ? null : new PageFinish(this.win, renderer.domElement), warm: false, sample: null, flat: false, window: null, drawnAt: -Infinity, foundAt: 0, depth: 0, scenes: 0, toScreen: false, open: null, device: null, lost: false, dropped: false, adapting: false, graphics: new Graphics(renderer),
+      canvasWidth: renderer.domElement.width, usedAt: 0, drawnInto: null, shape: 1, warmedUp: null, buffered: false, inside: false, copied: false, mirrored: false, chain: gpu || !this.picksPicture ? null : new ViewChain(), finish: gpu ? null : new PageFinish(this.win, renderer.domElement), warm: false, sample: null, flat: false, window: null, drawnAt: -Infinity, foundAt: 0, depth: 0, scenes: 0, toScreen: false, open: null, device: null, lost: false, dropped: false, adapting: false, graphics: new Graphics(renderer),
     };
     this.views.push(v);
     this.log.info('renderer #' + ++this.found + ' found (' + how + '), ' + (gpu ? 'WebGPU, ' : '') + 'three r' + threeRevision(this.win));
@@ -1173,6 +1177,7 @@ export class Tab2VR {
       if (reflectsBelow(camera, v.camera)) v.reflections.add(camera);
       else if (reflectsBelow(v.camera, camera)) { v.reflections.add(v.camera); v.cameras.reset(); }
     }
+    if (!v.gpu && !v.mirrored && into && v.camera && camera !== v.camera) v.mirrored = v.reflections.has(camera) || isMirrored(v.camera.matrixWorld, null, camera.matrixWorld);
     if (v.reflections.has(camera)) return false;
     if (!v.cameras.seen(camera, width, this.win.performance.now(), shown)) return false;
     v.camera = camera;
@@ -1355,7 +1360,7 @@ export class Tab2VR {
     if (!v.gpu) await entry.wait(this.adapt(v), limits.connect, `the graphics card was not ready in ${limits.connect / 1000} s`);
     if (this.picksPicture) {
       this.finish = v.finish?.find() ?? null;
-      this.choose(choosePicture({ gpu: !!v.gpu, buffered: v.buffered, inside: v.inside, window: this.windowed(v), page: !v.window?.camera, recolored: !!this.finish, apart: v.chain?.apart || v.chain?.layered, copied: v.copied }, this.settings.fullPicture, this.autoTrouble));
+      this.choose(choosePicture({ gpu: !!v.gpu, buffered: v.buffered, inside: v.inside, window: this.windowed(v), page: !v.window?.camera, recolored: !!this.finish, apart: v.chain?.apart || v.chain?.layered, copied: v.copied, mirrored: v.mirrored }, this.settings.fullPicture, this.autoTrouble));
       this.autoWatch = new AutoWatch();
       this.log.info(`picture: ${this.auto!.mode}, ${this.auto!.why}`);
     }
@@ -1628,7 +1633,8 @@ export class Tab2VR {
       const now = this.win.performance.now(), { cursor } = controls, way = this.pointedFrom(v.camera, this.aimRay);
       if (!this.cursorArea || now > this.cursorArea.until) this.cursorArea = { area: this.areaOf(v), until: now + 1000 };
       this.endDrag();
-      const at = cursor.put(this.cursorRay.poll(way, v.camera.matrixWorld.clone().invert().elements, v.camera.projectionMatrix.elements, this.cursorArea.area, this.settings.steadyAim, now));
+      const { area } = this.cursorArea, view = v.camera.matrixWorld.clone().invert().elements, lens = v.camera.projectionMatrix.elements, amount = this.settings.steadyAim;
+      const at = cursor.put(controls.draws ? this.stroke.poll(this.cursorRay, way, view, lens, area, amount, now, cursor.point, this.keys.holds('Button0')) : this.cursorRay.poll(way, view, lens, area, amount, now));
       this.ui.pointed = !!cursor.point && sender.seen;
       if (at) sender.move(at, +this.keys.holds('Button0') + 2 * +this.keys.holds('Button2'), now, cursor.asks ? () => cursor.read() : null);
       return;
@@ -2036,8 +2042,8 @@ export class Tab2VR {
     if (this.picksPicture && v.gpu) { this.changeToPipeline(v, v.gpu); this.changeWindow(v, v.gpu); }
     if ((this.eyePipeline || this.frameSteps) && this.wasMenu !== this.ui.menu) { this.wasMenu = this.ui.menu; (this.eyePipeline ?? this.frameSteps)!.lensAgain(); }
     if (!this.picksPicture || v.gpu || !this.auto || !v.camera) return;
-    if (!this.auto.profile && (v.buffered || v.chain?.apart || v.chain?.layered || v.copied)) {
-      const next = choosePicture({ gpu: false, buffered: v.buffered, inside: v.inside, apart: v.chain?.apart || v.chain?.layered, copied: v.copied }, this.settings.fullPicture, this.autoTrouble);
+    if (!this.auto.profile && (v.buffered || v.chain?.apart || v.chain?.layered || v.copied || v.mirrored)) {
+      const next = choosePicture({ gpu: false, buffered: v.buffered, inside: v.inside, apart: v.chain?.apart || v.chain?.layered, copied: v.copied, mirrored: v.mirrored }, this.settings.fullPicture, this.autoTrouble);
       if (!next.profile) return;
       this.choose(next);
       this.log.info(`picture: ${next.mode}, ${next.why}`);

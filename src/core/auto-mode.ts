@@ -16,6 +16,9 @@ export interface PictureFacts {
   /** WebGL: the page copies what the screen shows so far, in the middle of its world or after it: a wet road, glass, water that show the rest. It takes the
    *  screen for one picture, but in the simple way both eyes are on it side by side. */
   copied?: boolean;
+  /** WebGL: before its world the page draws what its water or its floor shows, with a camera of its own below it. That picture is as wide as the page's
+   *  window: an eye sees more, and beside it the water would be smeared. Drawn for one eye at a time, the water gets the picture of that eye. */
+  mirrored?: boolean;
   /** WebGPU: its world is drawn with a flat camera, over a deep one that another camera sees from the same place */
   window?: boolean;
   /** ...or it lies on the page's window, laid out by the px of the page's own buttons */
@@ -39,6 +42,7 @@ export function choosePicture(f: PictureFacts, wanted: boolean, trouble: string 
   if (f.recolored && !f.gpu) return { profile: EYES, mode: 'full', why: 'the page finishes its picture on another canvas' };
   if (f.apart && !f.gpu && !f.buffered) return { profile: EYES, mode: 'full', why: 'the page draws several scenes over each other' };
   if (f.copied && !f.gpu && !f.buffered) return { profile: EYES, mode: 'full', why: 'the page shows a copy of its own picture in its world' };
+  if (f.mirrored && !f.gpu && !f.buffered) return { profile: EYES, mode: 'full', why: 'the page draws by itself what its water shows' };
   if (!f.buffered) return simple('the page draws its world straight to the screen');
   return { profile: f.gpu ? STEPS : EYES, mode: 'full', why: 'the page finishes its picture itself' };
 }

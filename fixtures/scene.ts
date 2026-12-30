@@ -582,6 +582,7 @@ if (mode === 'hdr' || mode === 'water') {
   }
 }
 
+//   ?mode=hdr&river=on&straight        … and the world itself goes straight to the screen
 // A river (?mode=hdr&river=on) shows what stands above it: a yellow box that is only in the reflection. A cyan one is as deep below the water, beside it.
 let river: { water: THREE.Mesh; box: THREE.Mesh; twin: THREE.Mesh; mirror: THREE.Matrix4 } | null = null;
 if (hdr && params.get('river') === 'on') {
@@ -1329,7 +1330,8 @@ function frame(time = 0): void {
       Object.assign(state, { ahead, mirror: way.toArray(), mirrorLens: below.projectionMatrix.elements.slice(), lens: camera.projectionMatrix.elements.slice() });
     }
     if (river) reflect();
-    else {
+    if (params.has('straight')) { renderer.setRenderTarget(null); renderer.render(scene, camera); return; }
+    if (!river) {
       renderer.setRenderTarget(hdr.reflection);
       renderer.render(scene, hdr.below);
     }

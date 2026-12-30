@@ -26,6 +26,7 @@ const LEANS = 0.02; // radians
 const WINDOW = Math.PI / 2; // radians: as wide as a window looks to a hand that drags in it
 const SLOP = 40, TAP = 250; // px, ms: a hand shakes as it pulls the trigger. Less than this is a click where the cursor was, more is a drag
 const SWINGS = 0.02; // radians
+const SHAKES = 0.026; // radians: with a narrow lens that is many px
 const ASIDE = 1.4; // radians
 const UNHEARD = 300; // moves of a hand that points at something: a game that listens has begun by then
 export interface Point { x: number; y: number }
@@ -92,14 +93,37 @@ export class CursorRay {
 
   begin(): void { this.steady.reset(); }
 
-  poll(ray: ArrayLike<number>, inverse: ArrayLike<number>, lens: ArrayLike<number>, area: Area, amount: number, now: number): Point {
+  poll(ray: ArrayLike<number>, inverse: ArrayLike<number>, lens: ArrayLike<number>, area: Area, amount: number, now: number, reach = REACH): Point {
     const turned = (i: number) => inverse[i]! * ray[0]! + inverse[i + 4]! * ray[1]! + inverse[i + 8]! * ray[2]!, x = turned(0), y = turned(1), z = turned(2);
     const dt = (now - this.time) / 1000, at = this.steady.poll({ yaw: Math.atan2(-x, -z), pitch: Math.atan2(y, Math.hypot(x, z)) }, dt, amount);
     this.time = now;
     // Beside or behind the player there is no picture: the cursor waits at the edge he went over.
     const yaw = Math.max(-ASIDE, Math.min(ASIDE, at.yaw)), side = -Math.tan(yaw), up = Math.tan(Math.max(-ASIDE, Math.min(ASIDE, at.pitch))) / Math.cos(yaw);
-    const cut = (v: number) => Math.max(-REACH, Math.min(REACH, v));
+    const cut = (v: number) => Math.max(-reach, Math.min(reach, v));
     return { x: area.x + (area.w / 2) * (1 + cut(lens[0]! * side - lens[8]!)), y: area.y + (area.h / 2) * (1 - cut(lens[5]! * up - lens[9]!)) };
+  }
+}
+
+/**
+ * What the hand draws while the button is down. It begins where the cursor is and goes as far as the hand does, also over the edge of the picture, as a
+ * mouse that the page holds: cut off there, a circle would be no circle. A hand shakes as it pulls the trigger: until it has gone some way it is a click.
+ */
+export class Stroke {
+  private begun: { hand: Point; from: Point; goes: boolean } | null = null;
+
+  /** `at`: where the cursor is; `held`: the button is down. */
+  poll(by: CursorRay, ray: ArrayLike<number>, inverse: ArrayLike<number>, lens: ArrayLike<number>, area: Area, amount: number, now: number, at: Point | null, held: boolean): Point {
+    // The page's camera may have the shape of an eye by now. What is drawn lies on its window, and there a circle is as wide as it is high.
+    const radian = lens[5]! * (area.h / 2), hand = by.poll(ray, inverse, Object.assign([], lens, { 0: (lens[5]! * area.h) / area.w, 8: 0, 9: 0 }), area, amount, now, Infinity);
+    if (!held) {
+      this.begun = null;
+      // Who points beside the picture, as with a hand at rest, draws from its middle.
+      const middle = { x: area.x + area.w / 2, y: area.y + area.h / 2 };
+      return Math.abs(hand.x - middle.x) < (area.w / 2) * REACH && Math.abs(hand.y - middle.y) < (area.h / 2) * REACH ? hand : middle;
+    }
+    const b = this.begun ??= { hand, from: at ?? hand, goes: false }, x = hand.x - b.hand.x, y = hand.y - b.hand.y;
+    b.goes ||= Math.hypot(x, y) > Math.max(SLOP, SHAKES * radian);
+    return b.goes ? { x: b.from.x + x, y: b.from.y + y } : b.from;
   }
 }
 

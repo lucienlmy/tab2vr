@@ -127,6 +127,9 @@ const DRAG_LOOKS = new RegExp(`(?<![\\p{L}])drag(?: (?:the )?mouse)?(?: to |\\s*
 const DRAGS = /drag(?:ging)?(?: (?:the|your) mouse| anywhere| the (?:picture|screen))? (?:to |and )?(?:look(?! (?:for|like))|orbit(?: the (?:view|camera))?|(?:turn|rotate|move|swing) the (?:view|camera))(?!\p{L})/giu;
 const FINGERS = /touch|thumb|finger|swipe|mobile|phone|tablet/i;
 /** A script has "Drag to look around" for a hint that is not on the page now, and not only for the fingers. */
+/** "Drag: strike", "Draw a shape and release": the blows are drawn with the mouse, and a click alone is only one of them. No bow: "draw and release" says nothing of a shape. */
+const STRIKES = /^\W*(?:strike|slash|slice|cut|swing|attack|sword|blade)(?!\p{L})/iu;
+const DRAWS = /(?<!\p{L})(?:(?:draw|trace) (?:an? |the |your )?(?:[\p{L}-]+ )?(?:shapes?|gestures?|strokes?|strikes?|slash(?:es)?|cuts?|runes?|glyphs?|sigils?|symbols?)|(?:drag|swipe)(?: (?:the )?mouse)?(?: to |\s*[:=–—-]\s*)(?:strike|slash|slice|cut|swing|attack))(?!\p{L})/iu;
 export function dragsIn(script: string): boolean {
   for (const { index } of script.matchAll(DRAGS)) if (!FINGERS.test(script.slice(Math.max(0, index - 60), index).split(/[.!?;"'`|\n]/).pop()!)) return true;
   return false;
@@ -259,6 +262,8 @@ export class KeyWords {
   private photos = false;
   /** The page says that dragging the picture turns the view: "Drag to look", "Drag | Look". A click may do something else there. */
   dragLooks = false;
+  /** The page says that its blows are drawn with the mouse: "Drag | Strike". */
+  draws = false;
   /** Where it says so, and where it says that a click strikes. */
   private readonly drawn = { drag: new Set<Element>(), strike: new Set<Element>() };
   /** Is one of these on the screen at this moment? A pilot looks around with a drag, and the same page has a duel where each click is a blow. */
@@ -283,7 +288,7 @@ export class KeyWords {
       const at = this.words.findIndex((b) => b.code === w.code);
       this.words.splice(at < 0 ? this.words.length : at, 1, { ...w });
     }
-    for (const k of ['way', 'arrows', 'roll', 'sides', 'across', 'pulls', 'onFoot', 'moves'] as const) if (other(before[k], now[k])) Object.assign(this, { [k]: now[k] });
+    for (const k of ['way', 'arrows', 'roll', 'sides', 'across', 'pulls', 'draws', 'onFoot', 'moves'] as const) if (other(before[k], now[k])) Object.assign(this, { [k]: now[k] });
     Object.assign(this.either, now.either);
     for (const [code, label] of now.labels) this.labels.set(code, label);
   }
@@ -578,6 +583,7 @@ export class KeyWords {
 
   private dragged(text: string, el: Element): void {
     const looks = DRAG_LOOKS.test(text) || (this.drags && LOOKS.test(text));
+    if (!looks && (DRAWS.test(text) || (this.drags && STRIKES.test(text)))) this.draws = true;
     if (looks) { this.dragLooks = true; this.place('drag', el); }
     if (!looks && DRAG_ALONE.test(text)) this.drags = true;
     else if (this.drags && /\p{L}/u.test(text) && !onlyKeys(text)) this.drags = false;

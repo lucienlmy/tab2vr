@@ -116,14 +116,14 @@ test('a glow does not take in a point that is not a number, and the points besid
   expect(out.slice(4)).toEqual(['0.25', '3', '0.5', '1']);
 });
 
-for (const [three, browser, smooth] of [['three', 'computer', false], ['three-r150', 'computer', false], ['three', 'computer', true], ['three', 'headset', true]] as const) { // only a headset's own browser is told to forget the depth of a smoothed picture
-  test(`${three}${smooth ? `, smoothed, the browser of a ${browser}` : ''}: what a river shows is as deep below it for both eyes, though the page draws it once`, async ({ page }) => {
+for (const [three, browser, smooth, straight] of [['three', 'computer', false], ['three', 'computer', false, true], ['three-r150', 'computer', false, true], ['three-r150', 'computer', false], ['three', 'computer', true], ['three', 'headset', true]] as const) { // only a headset's own browser is told to forget the depth of a smoothed picture
+  test(`${three}${smooth ? `, smoothed, the browser of a ${browser}` : ''}${straight ? ', its world straight to the screen' : ''}: what a river shows is as deep below it for both eyes, though the page draws it once`, async ({ page }) => {
     if (browser === 'headset') await page.addInitScript(() => { const { userAgent } = navigator; for (const o of [Navigator.prototype, navigator]) Object.defineProperty(o, 'userAgent', { get: () => userAgent + ' OculusBrowser/40.0', configurable: true }); });
     await page.addInitScript({ path: 'dist/test/emulator.js' });
     await page.addInitScript({ path: 'dist/tab2vr.user.js' });
     const errors: string[] = [];
     page.on('pageerror', (e) => errors.push(e.message));
-    await page.goto(`/?three=${three}&mode=hdr&river=on${smooth ? '&samples=4' : ''}`);
+    await page.goto(`/?three=${three}&mode=hdr&river=on${smooth ? '&samples=4' : ''}${straight ? '&straight' : ''}`);
     await expect.poll(() => frames(page)).toBeGreaterThan(5);
     await page.evaluate(() => { (window.__xrDevice as unknown as { ipd: number }).ipd = 0.3; }); // to see it better
     await enterVr(page);

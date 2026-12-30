@@ -816,7 +816,9 @@ export class ControlChoice {
   /** The page does not answer to the left stick: the player may go. */
   get goes(): boolean { return this.strolls && this.own.free; }
   /** The cursor is where the right hand points. */
-  get points(): boolean { return this.channel === 'keys' && (this.slants || ((this.aimed || this.cued) && !this.flies && !this.cursor.steers)); }
+  get points(): boolean { return this.channel === 'keys' && (this.slants || this.draws || ((this.aimed || this.cued) && !this.flies && !this.cursor.steers)); }
+  /** The blows are drawn with the mouse: the hand draws them on the picture while the trigger is held. */
+  get draws(): boolean { return !this.inVain && this.words.draws && !this.flies; }
   /** A cue: the page turns it to where the cursor is, and the shot is a drag from there. */
   private get cued(): boolean { return !this.inVain && this.words.swings && this.words.pulls; }
   get strolls(): boolean { return !this.points && this.canStroll && !this.own.walks && this.channel === 'keys' && !this.flies && !this.cursor.steers && this.words.still; }

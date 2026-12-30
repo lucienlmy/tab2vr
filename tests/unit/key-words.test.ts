@@ -690,3 +690,11 @@ it('to talk to somebody is what the key that uses things does; the talk of the p
   expect(['sit, talk, use, ride', 'talk', 'talk to Basil', 'speak'].map((does) => act('E', does))).toEqual(['use', 'use', 'use', 'use']);
   expect([act('T', 'talk'), act('V', 'push to talk'), act('B', 'hold to talk')]).toEqual(['none', 'none', 'none']);
 });
+
+it('blows that are drawn with the mouse: the trigger draws, and the other one is the right button', () => {
+  const words = read('<div><span><b>A D</b> Move</span><span><b>S</b> Crouch</span><span><b>Drag</b> Strike</span><span><b>Right click</b> Guard</span><span><b>Space</b> Dash</span><span><b>Y / 6</b> Ice / Fire</span></div>');
+  expect([words.draws, words.copy().draws, words.dragLooks]).toEqual([true, true, false]);
+  expect(layoutOf('keys', { words, points: true })).toMatchObject({ 'right-trigger': 'Button0', 'left-trigger': 'Button2', 'left-grip': 'Space', 'left-stick-down': 'KeyS' });
+  for (const text of ['Draw a shape and release', 'Drag to slash', 'Swipe: attack', 'Draw your rune']) expect(read(`<p>${text}</p>`).draws, text).toBe(true);
+  for (const text of ['Hold to draw and release to shoot', 'Drag to look around', 'Draw distance', 'Draw a card', 'Drag the block to the exit']) expect(read(`<p>${text}</p>`).draws, text).toBe(false);
+});
