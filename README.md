@@ -6,7 +6,7 @@
 
 ## Supported sites
 
-104 games and sites, by genre. Click a genre to open its list.
+105 games and sites, by genre. Click a genre to open its list.
 
 <details>
 <summary><b>Racing and rally (24)</b></summary>
@@ -64,7 +64,7 @@
 </details>
 
 <details>
-<summary><b>Shooters and fights (17)</b></summary>
+<summary><b>Shooters and fights (18)</b></summary>
 
 - [Dead Headway](https://dead-headway.vercel.app/): first-person shooter in a flooded subway station at night: restore the power, take the recorder off the train and get out alive. Your right hand aims, your head looks around freely. Right trigger: shoot, left trigger: aim down the sights, right grip: reload, B: other gun, left stick: walk (forward is where the gun points), left grip: run, right stick: turn, up to jump, down to crouch, A: use, X: flashlight, press the left stick: grenade, Y: pause. A small white cross shows where the shot goes. Scopes don't magnify in VR<br><br><a href="https://dead-headway.vercel.app/"><img src="pictures/dead-headway.jpg" width="600" alt="Dead Headway"></a>
 - [HELL DEBUG](https://html-classic.itch.zone/html/21740611/index.html): a voxel shooter in the spirit of DOOM: a small crab with a shotgun clears a server hell of bugs, four areas and a boss. In Russian. It also works on [its itch.io page](https://srtnk.itch.io/hell-debug): press **Run game** there first, then see [Games inside a frame](#games-inside-a-frame). Your right hand aims, your head looks around freely. Right trigger: shoot, left trigger or right grip: claw, also finishes off weak enemies, left stick: walk, right stick: turn, A: jump, left grip: dash, B: next weapon, Y: pause<br><br><a href="https://html-classic.itch.zone/html/21740611/index.html"><img src="pictures/hell-debug.jpg" width="600" alt="HELL DEBUG"></a>
@@ -83,6 +83,7 @@
 - [Standing Rain](https://rezait00.github.io/agent-demos/prompts/standing-rain/generations/opus-5.6-claude-code-team/standing-rain.html) \*: a shooter on an oil rig in a night storm, among containers, cranes and machines gone wild. Choose **Step outside** on the PC, then press **Enter VR**. Your right hand aims. Right trigger: shoot, left trigger: sights, right grip: reload, hold it: flare, A: stop the storm, B: crouch, X: jump, left stick: walk, press it: torch, left grip: run, right stick: turn, Y: pause, and Y again to go on<br><br><a href="https://rezait00.github.io/agent-demos/prompts/standing-rain/generations/opus-5.6-claude-code-team/standing-rain.html"><img src="pictures/standing-rain.jpg" width="600" alt="Standing Rain"></a>
 - [Medieval Knight](https://skillbay.dev/demos/medieval-knight-pov-battle/) \*: one minute of a muddy medieval battle, seen through the slit of a knight's helmet. You do not fight in it: you look around, stop time and walk between the fighters. Choose **Put on the helmet**. B: take the helmet off for a free view and put it on again, Y or right grip: stop time and go on, left stick: walk, hold it for 0.8 s: back to your place, right stick: turn, right trigger: press what the ray points at<br><br><a href="https://skillbay.dev/demos/medieval-knight-pov-battle/"><img src="pictures/medieval-knight.jpg" width="600" alt="Medieval Knight"></a>
 - [The Ninth Bell](https://hamonunbound.itch.io/the-ninth-bell) \*: a first-person shooter with magic in a grand old opera house full of masked enemies. The game is in a frame: press **Run game** first, then see [Games inside a frame](#games-inside-a-frame). Point at **New game**, choose how hard it should be, and hold X to skip the ride in the lift. Pick up the cane and the revolver with A, then take the first door on the left of the hall: one of three bottles gives you your powers. Your right hand aims. Right trigger: shoot or strike, left trigger: aim, right grip: reload, press the right stick: other weapon, press it and tilt it: your powers, left stick: walk, left grip: run, right stick: turn, X: jump, B: crouch, and slide while you run, Y: pause; the screen names the buttons for the healing drinks<br><br><a href="https://hamonunbound.itch.io/the-ninth-bell"><img src="pictures/the-ninth-bell.jpg" width="600" alt="The Ninth Bell"></a>
+- [Mountain King](https://starknightt.github.io/mountain-king/) \*: a warrior in a red cape against one enemy, a mountain that stands up and fights. You see your warrior from behind. Press **Enter VR**, point at **wake the mountain** and choose how hard he hits; A skips the film before the fight. Left stick: walk, left grip: run, right stick: turn, right trigger: cut, A: heavy blow, left trigger: block, best at the moment his sword reaches you, B: roll, X: jump, right grip: heal, Y: pause; to go on, choose **keep fighting** with the ray. It draws with WebGPU and needs [a browser flag](#sites-that-draw-with-webgpu). If it stutters, open it with `?q=low` at the end of the address; `?q=high` looks best and is heavy. It was played only with an emulated headset so far, and how fast it runs on a strong graphics card is not known<br><br><a href="https://starknightt.github.io/mountain-king/"><img src="pictures/mountain-king.jpg" width="600" alt="Mountain King"></a>
 
 </details>
 
@@ -184,7 +185,7 @@
 
 </details>
 
-24 of them have their own settings built in. The other 79 are marked with \*: tab2vr works out by itself how to show and control these. They were played through their first minutes with controllers only, with an emulated headset. Their buttons are in [Games that are not on the list](#games-that-are-not-on-the-list).
+24 of them have their own settings built in. The other 81 are marked with \*: tab2vr works out by itself how to show and control these. They were played through their first minutes with controllers only, with an emulated headset. Their buttons are in [Games that are not on the list](#games-that-are-not-on-the-list).
 
 The pictures were not taken in VR. They belong to the authors of the sites: some are their own promotional pictures, the others are screenshots. The pictures of [Tailfin](https://github.com/felixpy/tailfin) (© Felix Yang) and [The Golden Line](https://github.com/StarKnightt/golden-line) (© Prasenjit (StarKnightt)) come from their repositories, under the MIT license. If you are an author and want a picture changed or removed, open an [issue](https://github.com/neokrasav4ik/tab2vr/issues).
 
