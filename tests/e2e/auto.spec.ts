@@ -417,6 +417,23 @@ test('a name over something in the world is on it also when the game has another
   expect(errors).toEqual([]);
 });
 
+test('a name whose place the page works out without three.js is on its thing for each eye', async ({ page }) => {
+  const errors = await open(page, 'mode=game&tags=own');
+  await enterVr(page);
+  // It has to be seen over the same thing for a while, wherever that goes.
+  await page.evaluate(() => { const { red } = window.__fixture as unknown as { red: { position: { x: number } } }, w = window as unknown as { __swing: number }; let i = 0; w.__swing = window.setInterval(() => { red.position.x = Math.sin(i++ / 8) * 0.4; }, 50); });
+  await expect.poll(() => page.evaluate(() => (window.__tab2vr as unknown as { ui: { far: unknown[] } }).ui.far.length), { message: 'known as a name', timeout: 20_000 }).toBe(1);
+  await page.evaluate(() => clearInterval((window as unknown as { __swing: number }).__swing));
+  for (const x of [0.15, -0.2, 0.1]) {
+    await page.evaluate((x) => { const { red } = window.__fixture as unknown as { red: { position: { x: number } } }; red.position.x = x; }, x);
+    await expect.poll(async () => {
+      const name = await eyes(page, 'cyan'), box = await eyes(page, 'red'), off = (e: 'left' | 'right') => name[e].x - box[e].x;
+      return Math.max(Math.abs(off('left') + off('right')) / 5, Math.abs(off('left') - off('right')));
+    }, { message: `the box at ${x}`, timeout: 10_000 }).toBeLessThan(0.012);
+  }
+  expect(errors).toEqual([]);
+});
+
 test('a name in the world that can be pressed is on its thing while no laser reaches it, and on the screen when one does', async ({ page }) => {
   const errors = await open(page, 'mode=game&tags=press');
   await enterVr(page);

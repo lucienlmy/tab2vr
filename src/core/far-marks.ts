@@ -141,6 +141,8 @@ export class MarkPlaces {
   private asked = false;
   /** What it turned into px in its last frame: -1..1, as `Vector3.project` gives it. */
   last: ReadonlyArray<readonly [number, number, number]> = [];
+  /** The page asks three.js for its places. If not, it works them out itself: see `FollowedThings`. */
+  asks = false;
   private stop: (() => void) | null = null;
   /** The one that draws the world now: many pages show their title with another one than their game. */
   private camera: object | null = null;
@@ -168,10 +170,13 @@ export class MarkPlaces {
     this.asked = false;
   }
 
+  /** Places that were found out in another way, in the frame that is just over. */
+  add(places: ReadonlyArray<[number, number, number]>, camera: object, vector: object): void { this.hear(camera, vector); this.seen.push(...places); }
+
   private turn(): void { this.last = this.seen.splice(0); }
 
   private hear(camera: object, vector: object): void {
-    if (camera !== this.camera) this.seen.length = 0; // places in another picture
+    if (camera !== this.camera) { this.seen.length = 0; this.asks = false; } // places in another picture
     this.camera = camera;
     this.stop ??= this.listen(Object.getPrototypeOf(vector) as { project?: (this: Point, c: object) => Point });
   }
@@ -181,7 +186,7 @@ export class MarkPlaces {
     if (!project) return () => {};
     const heard = function (this: Point, c: object): Point {
       const p = project.call(this, c);
-      if (c === me.camera) { seen.push([p.x, p.y, p.z]); if (seen.length > MOST * 2) seen.splice(0, MOST); } // it tries places first, and puts its marks there last
+      if (c === me.camera) { me.asks = true; seen.push([p.x, p.y, p.z]); if (seen.length > MOST * 2) seen.splice(0, MOST); } // it tries places first, and puts its marks there last
       return p;
     };
     proto.project = heard;

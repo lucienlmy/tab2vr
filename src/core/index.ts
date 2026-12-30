@@ -121,6 +121,7 @@ import { UiMirror, type ScreenHost } from './ui-mirror';
 import { DOWN, type Ray } from './flat-screen';
 import { UnderPicture, VrScreen, type Fit, type World, type WorldPoint } from './vr-screen';
 import { WorldLabels } from './world-labels';
+import { FollowedThings } from './followed-things';
 import { markPlace, MarkPlaces, type FarMark, type Sight } from './far-marks';
 import { fewerWrites } from './fewer-writes';
 import { holdTexture } from './headset-texture';
@@ -284,6 +285,8 @@ export class Tab2VR {
   private readonly stroll = new Stroll();
   private readonly pick = new HandPick();
   private markPlaces: MarkPlaces | null = null;
+  /** One goes by the px of the window, the other by those of an eye's picture: pages do either. */
+  private followed: FollowedThings[] = [];
   private cursorArea: { area: Area; until: number } | null = null;
   private readonly pauseKey = new PauseKey();
   private readonly pauseWays = new PauseWays();
@@ -2487,6 +2490,7 @@ export class Tab2VR {
     this.leaveCursor();
     this.markPlaces?.dispose();
     this.markPlaces = null;
+    this.followed = [];
     this.attempt('mouse', () => this.lock?.stop());
     this.attempt('touch screen', () => this.touch.end());
     this.attempt('canvas copies', () => canvasCopies?.dispose());
@@ -2994,6 +2998,7 @@ export class Tab2VR {
         owner: r, from: main, make: () => { const s = new VrScreen(win, r, v.render, main, target); s.prepare(v.render, rig); return s; },
         draw: (screen, cursor, marks, shown) => { screen.draw(v.render, rig, cursor, laser, v.camera && (marks.length || this.ui.pointed) ? this.worldOf(v.camera, marks) : null, shown); },
       } satisfies ScreenHost<VrScreen>;
+      this.follow(v);
       this.showHud(r, host, rig);
       this.ui.draw(host);
       if (this.ui.labels && v.camera) (this.markPlaces ??= new MarkPlaces()).listenOn(v.camera, v.camera.position);
@@ -3023,6 +3028,20 @@ export class Tab2VR {
     const { rig, rays: { right } } = this, m = rig?.world.elements, o = right?.origin.map((v) => v * rig!.meter);
     const hand = m && o && this.pick.known ? [0, 1, 2].map((i) => m[i]! * o[0]! + m[4 + i]! * o[1]! + m[8 + i]! * o[2]! + m[12 + i]!) as [number, number, number] : null;
     return { x, y, hand, far: this.above?.along((rig?.within(world) ?? world).elements) ?? this.below?.along(world.elements) ?? null, takes: this.pick.takes, pressed: this.keys.holds('Button0') };
+  }
+
+  /** Whose names the page has moved, where it does not ask three.js for their places. */
+  private follow(v: View): void {
+    const { camera } = v, scene = v.selector.main;
+    if (!this.ui.labels || !camera || !scene) return;
+    const places = this.markPlaces ??= new MarkPlaces();
+    if (places.asks) return;
+    camera.updateWorldMatrix(true, false);
+    const own = camera.projectionMatrix.elements, seen = this.eyeFrames?.sight, sight: Sight = { world: (seen?.world ?? camera.matrixWorld).elements, lens: (seen?.lens ?? camera.projectionMatrix).elements, own };
+    const window = { w: this.win.innerWidth, h: this.win.innerHeight }, sizes = [window, this.eyeFrames?.pictureSize ?? window];
+    if (!this.followed.length) this.followed = sizes.map(() => new FollowedThings(this.win));
+    const all = this.followed, sure = all.findIndex((f) => f.sure);
+    all.forEach((f, i) => { if (sure < 0 || sure === i) places.add(f.places(scene, camera, sight, sizes[i]!), camera, camera.position); });
   }
 
   /** What the page sees its world through, now that its frame is over, and what it saw it through while it drew. */

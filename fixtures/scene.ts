@@ -1064,7 +1064,7 @@ function play(time: number): void {
   }
   if (own) handCamera.updateMatrix();
   handCamera.updateMatrixWorld();
-  const p = red.position.clone().project(title ?? camera);
+  const p = params.get('tags') === 'own' ? worked(red.position, camera) : red.position.clone().project(title ?? camera);
   const size = renderer.getSize(new THREE.Vector2());
   // Names over things as most pages have them: HTML, moved to where three.js says the thing is.
   if (tag?.localName === 'button') { // out of sight, it stays in the window
@@ -1081,7 +1081,11 @@ function play(time: number): void {
   game.mark.style.transform = `translate3d(${((p.x + 1) / 2) * size.x}px, ${((1 - p.y) / 2) * size.y}px, 0)`;
 }
 
-// A mark on the red box, drawn over the whole window. `tags=press`: it can be pressed.
+// A mark on the red box, drawn over the whole window. `tags=press`: it can be pressed. `tags=own`: the page works its place out by itself, without three.js.
+function worked({ x, y, z }: THREE.Vector3, { matrixWorldInverse: { elements: m }, projectionMatrix: { elements: l } }: THREE.PerspectiveCamera): { x: number; y: number } {
+  const [a, b, c] = [0, 1, 2].map((i) => m[i]! * x + m[4 + i]! * y + m[8 + i]! * z + m[12 + i]!) as [number, number, number];
+  return { x: (l[0]! * a + l[8]! * c) / -c, y: (l[5]! * b + l[9]! * c) / -c };
+}
 if (params.has('tags')) document.body.insertAdjacentHTML('beforeend', `<div class="tags" style="position:fixed;inset:0;overflow:hidden;pointer-events:none">${params.get('tags') === 'press' ? '<button style="pointer-events:auto;cursor:pointer;border:0;font:inherit;' : '<div style="'}position:absolute;background:#0ff;border-radius:12px;padding:6px 14px;color:#0ff"><span>Matterhorn</span></${params.get('tags') === 'press' ? 'button' : 'div'}></div>`);
 const tag = document.querySelector<HTMLElement>('.tags > *');
 // `title`: the page shows its title with a camera of its own, until `__fixture.begin()`.
