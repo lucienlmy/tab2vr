@@ -1252,8 +1252,9 @@ export class EyeFrames {
       renderer.getPixelRatio = () => density;
     }
     const limited = this.detail?.told.free ? () => withoutLimits(win.Math, [width, height], run, 1, this.shares, this.limits) : () => { withAreaLimit(win.Math, width * height, null, run, this.limits); };
-    const tell = () => { withWindow(win, width, height, 1, () => withBox(this.boxes, width, height, limited)); };
-    try { if (this.lateSize) this.lateSize.tell(tell); else tell(); } finally {
+    const tell = () => { withWindow(win, width, height, 1, () => withBox(this.boxes, width, height, limited)); }, { canvasSize } = this;
+    const all = () => { if (canvasSize) canvasSize.during(this.told, tell); else tell(); }; // many ask their canvas as soon as the window has changed, and never again
+    try { if (this.lateSize) this.lateSize.tell(all); else all(); } finally {
       Object.assign(renderer, { getSize, getPixelRatio });
     }
   }

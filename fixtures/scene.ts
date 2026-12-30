@@ -785,6 +785,7 @@ const cabin = mode === 'cockpit' ? (() => {
     for (const c of [camera, driver]) { c.aspect = innerWidth / innerHeight; c.updateProjectionMatrix(); }
   };
   // `puts=canvas`: it looks in every frame whether its canvas is as large as its window, and all its buffers are as large as the canvas.
+  // `puts=now`: it looks as soon as its window has changed, and never else.
   // `puts=frame`: the new size waits for the next frame, not for the window to come to rest. `puts=note`: the page's own next frame sees to it.
   // `puts=always`: nobody hears of it, and each frame asks for the window anew. Another function of the page puts a word into the middle of it.
   let noted = false;
@@ -797,10 +798,17 @@ const cabin = mode === 'cockpit' ? (() => {
     for (const t of [outside, inside]) t.setSize(w, h);
     for (const c of [camera, driver]) { c.aspect = innerWidth / innerHeight; c.updateProjectionMatrix(); }
   };
+  const byCanvas = () => {
+    const { domElement: c } = renderer;
+    if (c.width !== innerWidth || c.height !== innerHeight) renderer.setSize(innerWidth, innerHeight, false);
+    for (const t of [outside, inside]) if (t.width !== c.width || t.height !== c.height) t.setSize(c.width, c.height);
+    for (const by of [camera, driver]) { by.aspect = innerWidth / innerHeight; by.updateProjectionMatrix(); }
+  };
   const mark = () => { word.dataset['at'] = `${innerWidth / 2} ${innerHeight / 2}`; };
   if (!always) addEventListener('resize', () => {
     if (params.get('puts') === 'note') { noted = true; return; }
     if (params.get('puts') === 'canvas') return;
+    if (params.get('puts') === 'now') { byCanvas(); return; }
     if (params.get('puts') === 'frame') { waits ||= requestAnimationFrame(() => { waits = 0; fit(); }); return; }
     clearTimeout(waits); waits = window.setTimeout(() => { fit(); }, 100);
   });
@@ -809,12 +817,7 @@ const cabin = mode === 'cockpit' ? (() => {
     outside, fit, bend: quad.material.uniforms['bend']!,
     render() {
       if (noted) { noted = false; fit(); }
-      if (params.get('puts') === 'canvas') {
-        const { domElement: c } = renderer;
-        if (c.width !== innerWidth || c.height !== innerHeight) renderer.setSize(innerWidth, innerHeight, false);
-        for (const t of [outside, inside]) if (t.width !== c.width || t.height !== c.height) t.setSize(c.width, c.height);
-        for (const by of [camera, driver]) { by.aspect = innerWidth / innerHeight; by.updateProjectionMatrix(); }
-      }
+      if (params.get('puts') === 'canvas') byCanvas();
       if (always) { mark(); measure(); }
       renderer.setClearColor(0, 0);
       for (const [to, world, by] of [[light, crowd, beam], [outside, scene, camera], [inside, inner, driver]] as const) {

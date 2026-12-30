@@ -77,17 +77,16 @@ test('a page that asks for its window in every frame and never hears of a new on
   await expect.poll(() => page.evaluate(() => { const { width, height } = (window as unknown as { __fixture: Inside }).__fixture.cabin.outside; return `${width} ${height} ${innerWidth}`; }), 'the page has its window again').toBe('1280 720 1280');
 });
 
-test('a page that makes its picture as large as its canvas in every frame gets the size of the eye, too', async ({ page }) => {
+for (const [puts, when] of [['canvas', 'in every frame'], ['now', 'whenever its window changes']] as const) test(`a page that makes its picture as large as its canvas ${when} gets the size of the eye, too`, async ({ page }) => {
   test.setTimeout(90_000);
   const complaints: string[] = [];
   page.on('console', (m) => { if (/change size while/i.test(m.text())) complaints.push(m.text()); });
-  await open(page, 'puts=canvas', 'cockpit', 2);
+  await open(page, `puts=${puts}`, 'cockpit', 2);
   // Before the card comes: it begins anew, and then the page has 90 frames to get used to that. A slow computer takes 20 s for them.
   await expect.poll(async () => (await sharp(page)).y, { timeout: 40_000, intervals: [100] }).toBeGreaterThan(0.95);
   await card(page, 2);
   await expect.poll(async () => (await sharp(page)).y, { timeout: 20_000 }).toBeGreaterThan(0.95);
-  const { x, y } = await sharp(page);
-  expect(Math.abs(x / y - 1), 'the shape of the eye').toBeLessThan(0.02);
+  await expect.poll(async () => { const { x, y } = await sharp(page); return Math.abs(x / y - 1); }, { message: 'the shape of the eye', timeout: 30_000 }).toBeLessThan(0.02);
   const { left, right } = await eyes(page, 'red');
   expect(Math.min(left.count, right.count)).toBeGreaterThan(100);
   // A few while it is found out who asks for the window, one for each who does, and none after that.
