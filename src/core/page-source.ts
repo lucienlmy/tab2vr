@@ -408,6 +408,22 @@ function placeOf(name: string): number | null {
   if (!whole) return null;
   return button ? PAD_BUTTONS[button.toUpperCase()]! : cross ? CROSS[cross.toLowerCase()]! : press || /^(?:press|click)/i.test(whole) ? (/^l/i.test(stick!) ? 10 : 11) : -1; // -1: it is tilted
 }
+/** "A or RB", "RT LT", "LB": all of it are buttons. In a table for a gamepad, "View" and "Menu" are two more. */
+const NAMES: Record<string, number> = { VIEW: 8, BACK: 8, MENU: 9, START: 9 };
+function severalOf(name: string): Array<number> | null {
+  const all = name.trim().split(/\s+or\s+|\s*[/+,]\s*|\s+/).map((n) => (/^(?:[ABXY]|[LR][BT12])$/.test(n) ? PAD_BUTTONS[n] : /^(?:View|Back|Menu|Start)$/.test(n) ? NAMES[n.toUpperCase()] : undefined));
+  return all.every((b) => b !== undefined) ? all as number[] : null;
+}
+/** `[["RT LT","gas, brake"],["Left stick","steer"],["A or RB","handbrake"],["View","reset"]]`: the button first in every line. */
+function pairedIn(table: string): Said['pad'] {
+  const rows = [...table.slice(1).matchAll(/\[\s*(["'`])([^"'`\n]+)\1\s*,\s*(["'`])([^"'`\n]+)\3\s*,?\s*\]/g)].map((m) => [m[2]!, m[4]!] as const), pad: Said['pad'] = {};
+  for (const [sign, does] of rows) {
+    const on = severalOf(sign), what = does.trim().toLowerCase(), each = what.split(/\s*[,/]\s*|\s+and\s+/);
+    if (!on) { if (placeOf(sign) === null) return {}; continue; }
+    if (/^\p{L}/u.test(what)) on.forEach((b, i) => { pad[b] ??= { name: !/\bor\b/i.test(sign) && on.length > 1 && each.length === on.length ? each[i]! : what }; });
+  }
+  return pad;
+}
 export function hintedIn(source: string): Said['pad'] {
   for (const [table] of source.matchAll(HINTS)) {
     const pad: Said['pad'] = {};
@@ -422,6 +438,8 @@ export function hintedIn(source: string): Said['pad'] {
       at.forEach((b, i) => { const what = (each.length === at.length ? each[i]! : does!).toLowerCase(); if (b! >= 0 && !pad[b!] && /^\p{L}/u.test(what)) pad[b!] = { name: what }; });
     }
     if (Object.keys(pad).length >= 5) return pad;
+    const paired = pairedIn(table);
+    if (Object.keys(paired).length >= 5) return paired;
   }
   return {};
 }
