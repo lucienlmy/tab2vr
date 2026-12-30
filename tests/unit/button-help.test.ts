@@ -683,6 +683,14 @@ describe('a hint for a button that a headset lacks', () => {
     expect(asked('Hold SELECT: recenter')).toEqual([[8, { what: 'Recenter', held: true }]]);
     for (const text of ['Hold R to reset', 'Press ↑ to jump', 'Hold View', 'View replay', 'Hold X to eject', 'Press on, view the map']) expect(asked(text), text).toEqual([]);
   });
+  it('a picture of the D-pad asks for it, with the words beside it', () => {
+    const p = pad(), sign = (way: string, ...more: Parameters<typeof el>[1][]) => el('div', el('kbd', `D-pad ${way}`), ...more);
+    p.read(el('body', sign('←', 'Start'), sign('↓', el('span', 'Controls')), el('div', 'Violet rings are the starts of races and tours. Go there and press ', el('kbd', 'D-pad ←'), '.'), el('div', el('kbd', 'D-pad ↑'), ' / ', el('kbd', 'D-pad →'))) as unknown as Element);
+    p.readNow();
+    expect([...p.asked].map(([b, { what }]) => [b, what])).toEqual([[14, 'Start'], [13, 'Controls'], [12, 'D-pad up'], [15, 'D-pad right']]);
+    const w = new KeyWords(); w.readList([{ keys: 'T', does: 'Taxi' }, { keys: 'F', does: 'Fly' }, { keys: 'H', does: 'Help' }, { keys: 'Q', does: 'Location' }, { keys: 'L', does: 'Lights' }, { keys: 'U', does: 'Customise' }, { keys: 'O', does: 'Shop' }]);
+    expect(choicesOf(state({ channel: 'gamepad', words: w, pad: p })).slice(0, 4).map((c) => c.button)).toEqual([14, 13, 12, 15]);
+  });
   it('a car on a gamepad steers with the stick: the arrows leave the ring to what is on no button', () => {
     const w = new KeyWords(); w.readList([['U', 'Customise car'], ['ArrowRight', 'Steer right'], ['ArrowLeft', 'Steer left'], ['Space', 'Drift'], ['ArrowDown', 'Brake'], ['ArrowUp', 'Gas'], ['Shift', 'Nitro'], ['C', 'Camera'], ['V', 'Chase'], ['R', 'Recover'], ['F', 'Photo']].map(([keys, does]) => ({ keys: keys!, does: does! })));
     const codes = choicesOf(state({ channel: 'gamepad', words: w, drives: true })).map((c) => c.code).filter(Boolean);

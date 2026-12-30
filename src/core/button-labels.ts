@@ -199,6 +199,12 @@ export function choicesOf(s: State): Choice[] {
   return [...out, ...maybe].slice(0, MOST);
 }
 const MOST = 8;
+/** An element that is nothing but "D-pad ←": which button that is. */
+function crossOf(el: Element): number | null {
+  if (el.childElementCount || el.childNodes.length > 3) return null;
+  const m = /^\s*d-?pad (?:(↑|up)|(↓|down)|(←|left)|(→|right))\s*$/i.exec(el.textContent ?? '');
+  return m && 12 + m.slice(1).findIndex(Boolean);
+}
 
 const BUTTON: Record<string, number> = {
   a: 0, b: 1, x: 2, y: 3, lb: 4, l1: 4, rb: 5, r1: 5, lt: 6, l2: 6, rt: 7, r2: 7, view: 8, select: 8, back: 8, create: 8, share: 8, l3: 10, 'ls click': 10, r3: 11, 'rs click': 11,
@@ -303,6 +309,8 @@ export class PadNames {
   /** Buttons that a headset lacks and the page asks for at this moment, with what they do. */
   readonly asked = new Map<number, { what: string; held: boolean }>();
   private readonly hints = new Set<Element>();
+  /** Pictures of one way of the D-pad: "D-pad ←" with "Start" beside it. */
+  private readonly crosses = new Set<Element>();
 
   /** Reads lists on the page: the name of a button in one element, what it does beside it. True: there is something new. */
   /** `air`: he flies, and what the page says of a button may be true only there. */
@@ -343,7 +351,7 @@ export class PadNames {
 
   /** Hints that ask for a button, also those that the page does not show yet. */
   private findHints(root: Element): void {
-    for (const el of this.hints) if (!el.isConnected) this.hints.delete(el);
+    for (const all of [this.hints, this.crosses]) for (const el of all) if (!el.isConnected) all.delete(el);
     // From the words up, not from the page down: the text of every part of a big page takes most of a frame to put together.
     const climb = (from: Element): void => {
       let hint: Element | null = null, text = '';
@@ -355,7 +363,7 @@ export class PadNames {
     };
     const walk = (el: Element): void => {
       if (this.hints.size >= 24 || NO_HINTS.test(el.localName)) return;
-      for (const n of el.childNodes) { if (n.nodeType === 1) walk(n as Element); else if (n.nodeType === 3 && ASKING.test((n as Text).data)) climb(el); }
+      for (const n of el.childNodes) { if (n.nodeType === 1) walk(n as Element); else if (n.nodeType === 3) { if (crossOf(el) !== null && this.crosses.size < 24) this.crosses.add(el); if (ASKING.test((n as Text).data)) climb(el); } }
     };
     walk(root);
   }
@@ -369,6 +377,14 @@ export class PadNames {
       const b = BUTTON[m[2]!.toLowerCase().replace('dpad', 'd-pad')]!;
       if (!this.asked.has(b)) this.asked.set(b, { what, held: /hold/i.test(m[1]!) });
     }
+    const bare = new Map<number, string>();
+    for (const el of this.crosses) {
+      const b = el.isConnected && el.parentElement && seen(el) ? crossOf(el) : null;
+      if (b === null || this.asked.has(b)) continue;
+      const does = besides(el.parentElement!, el.textContent!.trim()).replace(/\s+/g, ' ').trim(), what = does.length > 1 && does.length <= 30 && !/d-?pad/i.test(does) ? labelFrom(does) : '';
+      if (what) this.asked.set(b, { what, held: false }); else bare.set(b, `D-pad ${['up', 'down', 'left', 'right'][b - 12]}`);
+    }
+    for (const [b, what] of bare) if (!this.asked.has(b)) this.asked.set(b, { what, held: false });
     return JSON.stringify([...this.asked]) !== before;
   }
 
