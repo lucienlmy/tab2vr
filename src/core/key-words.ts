@@ -336,7 +336,10 @@ export class KeyWords {
   readList(list: ReadonlyArray<{ keys: string; does: string }>): boolean {
     const before = JSON.stringify(this);
     const shown = new Set(this.words.map((w) => w.code));
-    for (const row of list) if (onlyKeys(row.keys)) for (const { keys, does } of eachOf(row.keys, row.does) ?? [row]) this.add({ keys: codesOf(keys).filter((k) => !shown.has(k)), does }, true);
+    // `KeyE: 'heavy', KeyL: 'heavy'`, and the page tells the player of E: a second key for the same needs no button of its own.
+    const told = new Set(list.filter((r) => codesOf(r.keys).some((k) => LETTER.test(k) && shown.has(k))).map((r) => r.does));
+    const again = (r: { keys: string; does: string }) => told.has(r.does) && codesOf(r.keys).every((k) => LETTER.test(k) && !shown.has(k)) && !/^(?:swap|items|move)$/.test(actOf(r.does));
+    for (const row of list) if (onlyKeys(row.keys) && !again(row)) for (const { keys, does } of eachOf(row.keys, row.does) ?? [row]) this.add({ keys: codesOf(keys).filter((k) => !shown.has(k)), does }, true);
     for (const w of this.words) if (!shown.has(w.code)) this.unseen.add(w.code);
     // Two keys of their own only to roll, and none to jump: nobody walks here, whatever the word for the turns is.
     if (this.way !== 'drive' && this.roll && !this.codeOf('jump') && list.some((p) => /^\W*roll(?: left\W+(?:and |or )?(?:roll )?right)?\W*$/i.test(p.does) && codesOf(p.keys).join() === this.roll!.join())) this.way = 'fly';
@@ -706,6 +709,7 @@ function nextOnes(text: string): [string, string] | null {
 /** "Left flipper", and no way to go or to look. */
 const SIDED = /^\W*(left|right)\s+((?!(?:turn|move|steer|strafe|lean|look|roll|yaw|bank|go|walk|step|side|arrow|key|click|mouse|button|stick|lane|rotate|tilt|pan|drag|shift|ctrl|control|alt|hand|foot)\b)\p{L}{3,12})\W*$/iu;
 const PULLS = /(?:pull|drag)(?: back)?(?:\s*[\/,&]\s*|\s+)(?:and\s+|then\s+)?(?:release|let go)/i; // the words of two elements come without a space between them
+const LETTER = /^Key[A-Z]$/;
 /** "[enter] skip": on the screen while a film runs that nobody has to see to its end. */
 const SKIPS = /^\W*(?:(?:to )?skip(?: (?:the |this )?(?:intro|cut ?-?scene|scene|film|movie))?|пропустить(?: \p{L}+)?)\W*$/iu;
 const SKIP_ALONE = 40; // letters: a list of all keys has more

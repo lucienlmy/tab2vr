@@ -666,3 +666,15 @@ it('a film that a key skips is skipped with A, for as long as the page says so',
   expect(read('<p><kbd>N</kbd> skip</p>').asks).toBe(null);
   expect(read('<p>Press <kbd>Enter</kbd> to start</p>').skips).toBe(false);
 });
+
+it('a second key that a script has for the same thing takes no button from it', () => {
+  const page = '<dl><dt><kbd>E</kbd></dt><dd>Heavy blow</dd><dt><kbd>Space</kbd></dt><dd>Jump</dd><dt><kbd>Shift</kbd></dt><dd>Sprint</dd><dt><kbd>R</kbd></dt><dd>Heal</dd></dl>';
+  const list = [{ keys: 'E', does: 'heavy' }, { keys: 'L', does: 'heavy' }, { keys: 'R', does: 'heal' }, { keys: 'K', does: 'parry' }];
+  const w = read(page);
+  w.readList(list);
+  expect(w.words.map((x) => x.code)).toEqual(['KeyE', 'Space', 'ShiftLeft', 'KeyR', 'KeyK']);
+  // the page says nothing of either: both stay, nobody knows which one is meant
+  const bare = new KeyWords();
+  bare.readList(list);
+  expect(bare.words.map((x) => x.code)).toEqual(['KeyE', 'KeyL', 'KeyR', 'KeyK']);
+});
