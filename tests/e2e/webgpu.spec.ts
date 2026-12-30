@@ -591,6 +591,34 @@ test('a pipeline for each eye: things that read what the page draws before it ar
   expect(errors).toEqual([]);
 });
 
+test('a pipeline for each eye: what the page draws itself right before the pass of its world ends is there for each eye, and the page goes on', async ({ page }, info) => {
+  const errors = await open(page, 'mode=pipeline&hardware&late');
+  await headsetLenses(page);
+  await page.evaluate(() => { (window.__tab2vr as { profile: unknown }).profile = { id: 'test', match: [], eyePipeline: true }; });
+  await enterVr(page);
+  await keepSize(page);
+  await page.waitForTimeout(1500);
+  expect((await report(page)).log.filter((l) => /error/i.test(l)), 'the pass ends as it should').toEqual([]);
+  const look = async (once: boolean) => {
+    await page.evaluate((able) => { (window.__tab2vr as unknown as { eyePipeline: { second: { able: boolean } } }).eyePipeline.second.able = able; }, once);
+    const from = await xrFrames(page);
+    await expect.poll(() => xrFrames(page), { message: 'the page goes on', timeout: 15_000 }).toBeGreaterThan(from + 10);
+    return { late: await eyes(page, 'magenta'), red: await eyes(page, 'red') };
+  };
+  const once = await look(true);
+  await info.attach('once', { body: await page.screenshot(), contentType: 'image/png' });
+  expect(await page.evaluate(() => (window.__tab2vr as unknown as { eyePipeline: { second: { tapes: Array<{ broken: boolean; items: object[] }> } } }).eyePipeline.second.tapes.some((t) => !t.broken && t.items.some((i) => 'bundle' in i))), 'the world is gone through once').toBe(true);
+  const twice = await look(false);
+  info.annotations.push({ type: 'numbers', description: JSON.stringify({ once, twice }) });
+  for (const what of ['late', 'red'] as const) for (const side of ['left', 'right'] as const) {
+    expect(twice[what][side].count, `${what}, ${side}`).toBeGreaterThan(200);
+    expect(Math.abs(once[what][side].count - twice[what][side].count), `${what}, ${side}`).toBeLessThan(twice[what][side].count * 0.05);
+    expect(Math.abs(once[what][side].x - twice[what][side].x), `${what}, ${side}`).toBeLessThan(0.005);
+  }
+  expect((await report(page)).log.filter((l) => /error/i.test(l))).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
 for (const three of ['r187', 'now']) test(`a pipeline for each eye, three.js ${three}: a mirror in the world has the same in it for the second eye, whether that is gone through again or not`, async ({ page }, info) => {
   const errors = await open(page, 'mode=pipeline&pixels&mirror=' + three);
   await headsetLenses(page);

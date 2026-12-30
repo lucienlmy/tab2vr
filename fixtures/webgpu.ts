@@ -35,6 +35,7 @@
 //   ?puddles                            before its pipeline the page draws what puddles show: the world straight above the player, into a large square
 //   ?table                              a wet table: before its pipeline the page draws the world from below it, copies that picture with a quad, and lays both on the table by
 //                                       their place on the screen. They show a box that nothing else shows, red in the one and blue in the other. After `__real()` such a box stands where its reflection is
+//   ?late                               right before the pass of its world ends, the page draws a magenta box beside the red one that is not in its scene
 //   ?mirror                             a large mirror ahead shows a yellow box that stands behind the player
 //   ?told                               rows of boxes, each told by the page where the camera is: upper row all the same, lower row how far it is
 //                                       from that box. Magenta: that is not where the camera of the picture is
@@ -567,6 +568,18 @@ if (params.get('aside') === 'always') {
 } else if (params.has('aside')) {
   const list = (renderer as unknown as { _pipelines: { updateForRender(o: object): void; getForRender(o: object, promises: Array<Promise<void>>): void } })._pipelines;
   list.updateForRender = (o) => { list.getForRender(o, []); };
+}
+if (params.has('late')) {
+  type Draw = (o: object, scene: object, camera: object, geometry: object, material: object, group: null, lights: object, clipping: null, pass: null) => void;
+  interface Context { camera: THREE.Camera }
+  const r = renderer as unknown as { backend: { finishRender(c: Context): void }; _currentRenderContext: Context; _currentRenderObjectFunction: Draw; lighting: object; _renderLists: { get(s: object, c: object, l: object): { lightsNode: object } } };
+  const end = r.backend.finishRender, last = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.3, 0.3), new THREE.MeshBasicNodeMaterial({ color: 0xff00ff }));
+  last.position.set(0.8, 1.6, 0.6);
+  last.updateMatrixWorld();
+  r.backend.finishRender = function (c) {
+    if (c === r._currentRenderContext && c.camera === camera) r._currentRenderObjectFunction(last, scene, camera, last.geometry, last.material, null, r._renderLists.get(scene, camera, r.lighting).lightsNode, null, null);
+    end.call(this, c);
+  };
 }
 if (params.has('listed')) {
   renderer.render = () => {};

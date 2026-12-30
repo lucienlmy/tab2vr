@@ -52,7 +52,7 @@ interface Known { version: number; before: unknown; after: unknown; same: number
 interface Shared { of: object; read: () => ArrayLike<number> | null; was: ArrayLike<number> | null }
 type Item = { bundle: GPURenderBundle } | { args: Args; known: Known | null; looks: Look[] };
 interface Tape { target: object | null; mrt: object | null; items: Item[]; /** they bring the shared numbers up to date for the second eye */ leaders: Args[]; led: Set<object>; /** groups of such numbers, each to be set from them */ common: Binding[]; eyed: Eyed[]; /** things that would only bring numbers that have been the same for both eyes so far */ excused: Array<{ args: Args; shared: Shared[] }>; /** those that the leaders bring, to compare them */ tried: Shared[]; /** what those numbers were for the first eye */ told: Map<object, number[]>; /** pictures of its own for every eye that things in a bundle read */ memories: Set<object>; /** what is in the bundles */ drawn: Drawn[]; broken: boolean }
-interface Now { tape: Tape; camera: PerspectiveCamera; eye: number; /** in a mirror */ there: boolean; context: object | null; open: boolean; lens: (() => void) | null; look: Look[] | null; /** something else was drawn on the way */ busy: boolean; /** passes of three.js's own within this one */ inner: number; /** numbers that hang on the eye, as the second one has them */ seen: Map<object, number[]> }
+interface Now { tape: Tape; camera: PerspectiveCamera; eye: number; /** in a mirror */ there: boolean; context: object | null; open: boolean; /** all of the world is drawn: what comes now is drawn as three.js does it */ ended: boolean; lens: (() => void) | null; look: Look[] | null; /** something else was drawn on the way */ busy: boolean; /** passes of three.js's own within this one */ inner: number; /** numbers that hang on the eye, as the second one has them */ seen: Map<object, number[]> }
 
 const blank = (target: object | null, mrt: object | null): Tape => ({ target, mrt, items: [], leaders: [], led: new Set(), common: [], eyed: [], excused: [], tried: [], told: new Map(), memories: new Set(), drawn: [], broken: false });
 const SURE = 2, GIVE_UP = 4; // looks that found the same for both eyes, or not
@@ -279,9 +279,11 @@ export class SecondEye {
 
   /** `lens`: the camera's own; it has a wider one until three.js has looked for what is in the picture. */
   private record(tape: Tape, camera: PerspectiveCamera, lens: Matrix4, there: boolean, draw: () => void): void {
-    const r = this.renderer, now: Now = this.now = { tape, camera, eye: this.eye, there, context: null, open: false, lens: null, look: null, busy: false, inner: 0, seen: new Map() };
+    const r = this.renderer, now: Now = this.now = { tape, camera, eye: this.eye, there, context: null, open: false, ended: false, lens: null, look: null, busy: false, inner: 0, seen: new Map() };
     now.lens = () => { camera.projectionMatrix.copy(lens); now.lens = null; };
-    this.ours = now.eye ? () => {} : (...args) => { this.first(now, args); };
+    this.ours = (...args) => {
+      if (now.ended) r.renderObject(...args); else if (!now.eye) this.first(now, args);
+    };
     r.setRenderObjectFunction!(this.ours);
     let done = false;
     try { draw(); done = true; } finally {
@@ -548,6 +550,7 @@ export class SecondEye {
         const { now } = self;
         if (now && now.context === context) {
           if (now.eye) self.play(now); else self.close(now);
+          now.ended = true; // a page may draw more right before the pass ends: three.js still calls ours for it, and each eye is to have it
           self.renderer.setRenderObjectFunction!(null); // what follows is not the world
         } else if (now) now.inner--;
         was.finishRender.call(this, context);
