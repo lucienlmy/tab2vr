@@ -797,3 +797,10 @@ it('keys that a page only calls out over its game', () => {
   expect(calledOutIn('t?`SWIPE UP: BOOST`:`SPACE TO BOOST`,u?`DRAG TO STEER`:`ARROWS TO STEER`')).toEqual([{ keys: 'Space', does: 'boost' }, { keys: 'Arrows', does: 'steer' }]);
   expect(calledOutIn('"PRESS A TO JUMP","WELCOME TO SPACE","SPACE TO THINK"')).toEqual([]);
 });
+
+it('buttons under short names, with a list of what each is for', () => {
+  const read = "navigator.getGamepads();const dz=v=>v,b=i=>!!(p.buttons[i]&&p.buttons[i].pressed),n={x:dz(p.axes[0])+(b(15)?1:0)-(b(14)?1:0),a:b(0)||b(2),d:b(1)||b(5),t:b(3),q:b(4)};";
+  const pad = readsIn(read + "for (const [k, act] of [['a', 'atk'], ['d', 'dodge'], ['t', 'torch'], ['q', 'drink']]) if (n[k]) input[act] = 1;");
+  expect(pad).toMatchObject({ 0: { name: 'attack' }, 1: { name: 'dodge' }, 2: { name: 'attack' }, 3: { name: 'torch' }, 4: { name: 'drink' }, 5: { name: 'dodge' } });
+  expect(readsIn(read + "for (const [k, act] of [['a', 'atk'], ['d', 'dodge'], ['z', 'torch'], ['q', 'drink']]) if (n[k]) input[act] = 1;")).toEqual({}); // z is none of them
+});

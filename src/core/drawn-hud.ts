@@ -50,6 +50,7 @@ export class DrawnHud {
   private place: WebGLUniformLocation | null = null;
   private vao: WebGLVertexArrayObject | null = null;
   private small: { frame: WebGLFramebuffer; color: WebGLRenderbuffer; pixels: WebGLBuffer } | null = null;
+  private sheet: { texture: WebGLTexture; of: HTMLCanvasElement; version: number } | null = null;
   private sent: WebGLSync | null = null;
   private asked = -Infinity;
   private frame = -Infinity;
@@ -107,6 +108,46 @@ export class DrawnHud {
     }
   }
 
+  /** All over it, a canvas of the page. To be called as `paint`. `hard`: the page shows its pixels. */
+  lay(canvas: HTMLCanvasElement, version: number, hard: boolean): void {
+    const { renderer: r, gl, target } = this;
+    this.program ?? this.prepare();
+    const old = this.sheet, texture = old?.texture ?? gl.createTexture()!;
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    if (old?.of !== canvas || old.version !== version) {
+      gl.bindBuffer(gl.PIXEL_UNPACK_BUFFER, null);
+      for (const [what, value] of [[gl.UNPACK_FLIP_Y_WEBGL, 1], [gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, 1], [gl.UNPACK_ALIGNMENT, 4], [gl.UNPACK_ROW_LENGTH, 0], [gl.UNPACK_SKIP_ROWS, 0], [gl.UNPACK_SKIP_PIXELS, 0]] as const) gl.pixelStorei(what, value);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, canvas);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, hard ? gl.NEAREST : gl.LINEAR);
+      this.sheet = { texture, of: canvas, version };
+    }
+    this.over(texture);
+    gl.viewport(0, 0, target!.width, target!.height);
+    gl.uniformMatrix4fv(this.place, false, [2, 0, 0, 0, 0, 2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    forgetState(r);
+  }
+
+  /** Our program, with this picture, over what is there. */
+  private over(picture: WebGLTexture): void {
+    const { gl } = this;
+    for (const what of [gl.DEPTH_TEST, gl.CULL_FACE, gl.STENCIL_TEST, gl.SCISSOR_TEST, gl.POLYGON_OFFSET_FILL, gl.SAMPLE_ALPHA_TO_COVERAGE, gl.RASTERIZER_DISCARD]) gl.disable(what);
+    gl.enable(gl.BLEND);
+    gl.blendEquation(gl.FUNC_ADD);
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); // what is drawn over nothing has its alpha in it
+    gl.colorMask(true, true, true, true);
+    gl.depthMask(false);
+    gl.useProgram(this.program);
+    gl.bindVertexArray(this.vao);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, picture);
+    gl.bindSampler(0, null);
+  }
+
   /** Is there something of the page to show in this frame? */
   has(frame: number): boolean { return !!this.target && this.seen && frame - this.frame < GONE; }
 
@@ -157,17 +198,7 @@ export class DrawnHud {
     r.setRenderTarget(screen);
     try {
       this.program ?? this.prepare();
-      for (const what of [gl.DEPTH_TEST, gl.CULL_FACE, gl.STENCIL_TEST, gl.SCISSOR_TEST, gl.POLYGON_OFFSET_FILL, gl.SAMPLE_ALPHA_TO_COVERAGE, gl.RASTERIZER_DISCARD]) gl.disable(what);
-      gl.enable(gl.BLEND);
-      gl.blendEquation(gl.FUNC_ADD);
-      gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); // what is drawn over nothing has its alpha in it
-      gl.colorMask(true, true, true, true);
-      gl.depthMask(false);
-      gl.useProgram(this.program);
-      gl.bindVertexArray(this.vao);
-      gl.activeTexture(gl.TEXTURE0);
-      gl.bindTexture(gl.TEXTURE_2D, picture);
-      gl.bindSampler(0, null);
+      this.over(picture);
       for (const { viewport: v, projectionMatrix, matrixWorldInverse } of eyes) {
         if (!v) continue;
         gl.viewport(v.x, v.y, v.z, v.w);
@@ -183,11 +214,12 @@ export class DrawnHud {
   dispose(): void {
     const { gl, small } = this;
     this.target?.dispose();
+    if (this.sheet) gl.deleteTexture(this.sheet.texture);
     gl.deleteProgram(this.program);
     gl.deleteVertexArray(this.vao);
     if (small) { gl.deleteFramebuffer(small.frame); gl.deleteRenderbuffer(small.color); gl.deleteBuffer(small.pixels); }
     if (this.sent) gl.deleteSync(this.sent);
-    this.target = this.program = this.vao = this.small = this.sent = null;
+    this.target = this.program = this.vao = this.small = this.sheet = this.sent = null;
   }
 
   private makeSmall(): NonNullable<DrawnHud['small']> {

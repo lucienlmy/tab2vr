@@ -13,6 +13,9 @@ export function noteCanvas(canvas: HTMLCanvasElement, type: string, context: unk
   else if (type === 'webgl' || type === 'webgl2') bare3d.set(canvas, context as Drawing);
 }
 
+/** The page draws on it with 2D commands. */
+export const isFlatCanvas = (c: HTMLCanvasElement): boolean => flat.has(c);
+
 const clean = new WeakMap<Moving, { of: string; is: boolean }>();
 /** What moves in a page. */
 export type Moving = HTMLCanvasElement | HTMLVideoElement;

@@ -94,7 +94,7 @@ export const menuIn = (text: string): boolean => MENU.test(text);
 /** What the numbers in a table of settings are about, where they are no buttons. */
 const NO_BUTTON = /^(?:mode|device|index|id|stick|triggers?|dead ?zone|sensitivity|volume|version)$/;
 /** Short names that only make sense among the buttons of a gamepad. */
-const SHORT: Record<string, string> = { hand: 'handbrake', ebrake: 'handbrake', wipe: 'wipers', cam: 'camera' };
+const SHORT: Record<string, string> = { hand: 'handbrake', ebrake: 'handbrake', wipe: 'wipers', cam: 'camera', atk: 'attack' };
 
 const spoken = (name: string) => name.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/_/g, ' ').toLowerCase();
 
@@ -487,6 +487,17 @@ const RENAMED = /(?<![\w$.])([\w$]{1,12})\s*=\s*[\w$.?!]*\.buttons(?:\.map\((?:[
 const HOLDS = /[{,]\s*([A-Za-z]\w{2,24})\s*:\s*!{0,2}(?:\w{1,12}\(|(?:\w+\.)?buttons\[)(\d{1,2})[)\]](?:\??\.(?:pressed|value))?(?:\s*\?[^,{}:]{1,8}:[^,{}]{1,8})?\s*(?=[,}])/g;
 /** `{ drift: b(5) || b(7) }`: either of them */
 const EITHER = /[{,]\s*([A-Za-z]\w{2,24})\s*:\s*((?:\w{1,12}\(\d{1,2}\)\s*\|\|\s*){1,3}\w{1,12}\(\d{1,2}\))(?:\s*\?[^,{}:]{1,8}:[^,{}]{1,8})?\s*(?=[,}])/g;
+/** `n = { a: b(0) || b(2), d: b(1) || b(5), t: b(3) }; for (const [k, act] of [['a', 'atk'], ['d', 'dodge'], ['t', 'torch']]) …`: short names, and beside them what each is for. */
+const SHORT_ONE = /[{,]\s*([A-Za-z]\w?)\s*:\s*((?:!{0,2}\w{1,12}\(\d{1,2}\)\s*\|\|\s*){0,3}!{0,2}\w{1,12}\(\d{1,2}\))\s*(?=[,}])/g;
+const SHORT_FOR = /\[\s*(?:\[\s*["'`][A-Za-z]\w?["'`]\s*,\s*["'`][A-Za-z]\w{2,24}["'`]\s*\]\s*,?\s*){3,}\]/g;
+function shortIn(near: string): Array<[button: number, name: string]> {
+  const of = new Map([...near.matchAll(SHORT_ONE)].map(([, short, all]) => [short!, [...all!.matchAll(/\((\d+)\)/g)].map((m) => Number(m[1]))]));
+  for (const [list] of near.matchAll(SHORT_FOR)) {
+    const pairs = [...list.matchAll(/["'`](\w+)["'`]\s*,\s*["'`](\w+)["'`]/g)];
+    if (pairs.every(([, short]) => of.has(short!))) return pairs.flatMap(([, short, name]) => of.get(short!)!.map((b): [number, string] => [b, name!]));
+  }
+  return [];
+}
 /** `on(9, "toggleAssists")` */
 const NAMED = /\(\s*(\d{1,2})\s*,\s*(["'`])([A-Za-z]\w{2,24})\2\s*\)/g;
 /** `[[0,'hand'],[1,'reset'],[2,'cam'],[9,'pause']]` */
@@ -608,6 +619,7 @@ export function readsIn(source: string): Said['pad'] {
     const listed = new Set<string>(); // on purpose, and not only what is called there
     for (const [, button, name] of (ROW.exec(near)?.[0] ?? '').matchAll(/(\d{1,2})\s*,\s*["'`](\w+)/g)) if (!/^(?:up|down|left|right)$/i.test(name!)) { listed.add(button!); put(Number(button), name!); }
     for (const [, button, , name] of near.matchAll(WORDED)) { listed.add(button!); put(Number(button), name!); }
+    for (const [button, name] of shortIn(near)) { listed.add(String(button)); put(button, name); }
     for (const [, button, , name] of near.matchAll(NAMED)) put(Number(button), name!);
     for (const [, button, name, way] of near.matchAll(CALLS)) put(Number(button), name!, way);
     for (const give of [GIVES, HOLDS]) for (const [, name, button] of near.matchAll(give)) put(Number(button), name!);

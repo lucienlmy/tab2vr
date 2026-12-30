@@ -623,6 +623,16 @@ async function inTheCorner(page: Page, least = 100): Promise<void> {
   }
 }
 
+for (const three of ['three', 'three-r150']) test(`${three}: a HUD on a canvas that the last step of the page lays over its picture hangs in front of both eyes, and not in the corner of each`, async ({ page }) => {
+  const errors = await open(page, `three=${three}&mode=hdr&lays=hud&hud=off`);
+  await enterVr(page);
+  await stereo(page);
+  await inTheCorner(page);
+  await expect.poll(async () => { const { left, right } = await eyes(page, 'magenta'); return Math.min(left.x, right.x); }, 'well in sight').toBeGreaterThan(0.12);
+  for (const e of Object.values(await eyes(page, 'magenta'))) expect(e.y).toBeLessThan(0.9);
+  expect(errors).toEqual([]);
+});
+
 for (const [how, query] of [['a page that wipes the corner itself', 'mode=raf&wipes'], ['a page with a pipeline', 'mode=composer']] as const) test(`a map in a corner of the picture hangs there in front of both eyes: ${how}`, async ({ page }) => {
   const errors = await open(page, `${query}&inset=map&hud=off`);
   await enterVr(page);

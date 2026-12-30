@@ -33,6 +33,7 @@
 //   ?matrices=own                     shooter: composes the cameras' matrices itself, places the held box's camera from its own numbers,
 //                                               and takes a frame without any time for a whole step
 //   ?matrices=world                   any: writes where its camera is in the world itself, and switches three.js's own calculation off
+//   ?lays=hud                         hdr: its last step lays a HUD over the picture, from a canvas that is nowhere in the page
 //   ?hud=off                          no magenta mark of a HUD in the corner: tab2vr hangs it before the player, wherever he looks
 //   ?matrices=late                    any: updates its camera before it places it for the frame
 //   ?matrices=walk                    the same, and it takes a step in each frame
@@ -566,6 +567,16 @@ if (mode === 'hdr' || mode === 'water') {
   quad.frustumCulled = false;
   hdr = { world, reflection: buffer(0.7), below, quad };
   if (params.has('samples')) Object.assign(hdr.reflection, { samples: Number(params.get('samples')), storeMultisampledDepthBuffer: false });
+  if (params.get('lays') === 'hud') { // a canvas that is nowhere in the page, with a mark in its corner, drawn again now and then
+    const canvas = Object.assign(document.createElement('canvas'), { width: Math.ceil(innerWidth / 2), height: Math.ceil(innerHeight / 2) }), ctx = canvas.getContext('2d')!;
+    const over = new THREE.CanvasTexture(canvas), last = quad.material as THREE.ShaderMaterial;
+    over.magFilter = over.minFilter = THREE.NearestFilter;
+    const write = () => { ctx.clearRect(0, 0, canvas.width, canvas.height); ctx.fillStyle = '#f0f'; ctx.fillRect(12, canvas.height - 42, 60, 30); over.needsUpdate = true; };
+    write();
+    setInterval(write, 200);
+    last.uniforms['over'] = { value: over };
+    last.fragmentShader = 'uniform sampler2D over; ' + last.fragmentShader.replace(/\}$/, 'vec4 o = texture2D(over, st); gl_FragColor.rgb = mix(gl_FragColor.rgb, o.rgb, o.a); }');
+  }
   if (params.get('steps') === 'camera') { // one mesh for all steps, drawn with the camera of the world; the world's materials have the same uniforms
     const last = quad.material as THREE.ShaderMaterial, small = buffer(0.5), stage = new THREE.Scene().add(quad);
     const first = new THREE.ShaderMaterial({ uniforms: { map: { value: null }, gain: { value: 1 } }, vertexShader: last.vertexShader, fragmentShader: last.fragmentShader, depthTest: false });

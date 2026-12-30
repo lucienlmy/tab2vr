@@ -62,6 +62,7 @@ import { keepPlaces } from './eye-place';
 import { filled, insetOn, shareOfPicture, viewOf, watchClears, WorldSettings, type Four } from './inset';
 import { ReadPlaces } from './read-places';
 import { DrawnHud, hudPlace, hudSize, type HudEye } from './drawn-hud';
+import { LaidHuds } from './laid-hud';
 import { capturePageErrors, Log, readJson, safeLocalStorage } from './log';
 import { hookMath } from './math-hooks';
 import { FrameQueue, withClock, withLateClock } from './loop';
@@ -296,6 +297,7 @@ export class Tab2VR {
   private wasMenu = false;
   private film: Film | null = null;
   private hud: DrawnHud | null = null;
+  private laid: LaidHuds | null = null;
   private hudFailed = false;
   private filmFailed = false;
   /** the page's own final shader, if the profile names its exposure */
@@ -1073,7 +1075,11 @@ export class Tab2VR {
       else if (main) world();
       else if (toScreen && v.depth === 1) {
         const [scene, camera] = args as [Scene, PerspectiveCamera], { bend } = eyeFrames!;
-        eyeFrames!.onCanvas(scene, camera, first, bend ? () => bend.step(scene, camera, drawn) : drawn);
+        const laid = v.gpu || this.hudFailed || (camera as { isPerspectiveCamera?: boolean }).isPerspectiveCamera ? null : (this.laid ??= new LaidHuds(this.win)).in(scene, this.hudShape(v), v.shape);
+        if (laid?.kept) this.hudLaid(v, { w: laid.canvas.width, h: laid.canvas.height });
+        if (laid) this.drawHud(v, () => { this.hud!.lay(laid.canvas, laid.version, laid.hard); });
+        const bare = laid && !this.hudFailed ? () => { laid.without(drawn); } : drawn;
+        eyeFrames!.onCanvas(scene, camera, first, bend ? () => bend.step(scene, camera, bare) : bare);
       }
       else if (!toScreen && eyeFrames!.edges.has(target!) && !(args[1] as PerspectiveCamera).isPerspectiveCamera && onlyCovers(args[0] as Scene, args[1] as PerspectiveCamera)) eyeFrames!.edges.cover(drawn);
       else drawn();
