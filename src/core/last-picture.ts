@@ -12,7 +12,7 @@ import { MirrorShift } from './mirror-shift';
 import { PassNumbers } from './pass-numbers';
 import { Poses } from './poses';
 import { Stands, Watch, type Stand } from './stands';
-import { ViewThings } from './view-things';
+import { type Eye, EyePasts, ViewThings } from './view-things';
 import type { Material, Mesh, Object3D, PerspectiveCamera, Scene, WebGLRenderer, WebGLRenderTarget } from './three';
 
 type RenderArgs = Parameters<WebGLRenderer['render']>;
@@ -544,6 +544,7 @@ export class LastPicture {
     this.noted = wanted ? [] : null;
     this.passes.begin();
     this.watch.begin();
+    this.pasts.frame++;
     if (!wanted && this.calls.length) this.calls = []; // it gets older from here on
   }
 
@@ -556,7 +557,7 @@ export class LastPicture {
     if (this.playing || !this.noted) return;
     if (this.always && (args[0] as Scene).isScene) { this.poses.find(args[0]); this.poses.draws(); }
     const call = this.call(args, [], follows, side);
-    if (!(args[1] as PerspectiveCamera).isPerspectiveCamera) this.aside(() => { call.views = ViewThings.in(args[0], this.camera); });
+    if (!(args[1] as PerspectiveCamera).isPerspectiveCamera) this.aside(() => { this.pasts.see(0, this.eyeNow()); call.views = ViewThings.in(args[0], this.camera, this.pasts.was(0)); });
     this.noted.push(this.now = call);
     if (this.always && call.apart && call.target && isFlat(call.target)) this.aside(() => this.noteMirror(call, call.target!));
   }
@@ -642,6 +643,12 @@ export class LastPicture {
   private stood: Stand[] | null = null;
   private stands: Stands | null = null;
   private readonly watch = new Watch();
+  private readonly pasts = new EyePasts();
+  private eyeNow(): Eye {
+    const { camera } = this, lens = camera.projectionMatrix.clone(), by = this.middle ? shiftFrom(this.middle(), camera) : null;
+    if (by) { lens.elements[8]! -= by[0]; lens.elements[9]! -= by[1]; }
+    return { lens, world: camera.matrixWorld.clone() };
+  }
 
   /** Which world the page draws just now, and what draws in one: see `way`. */
   worlds: { now: () => Matrix4 | null; during: (way: Matrix4, draw: () => void) => void } | null = null;
@@ -985,7 +992,7 @@ export class LastPicture {
       if (places === null) uniform.value = value;
       else if (places && uniform.value !== value) for (const { uniform: at, second } of places) { const to = second(); if (to) { moved.push({ uniform: at, own: at.value }); at.value = to; } }
     }
-    const one = drawn?.size ? shared((object as Scene).overrideMaterial) : null, once = (): void => { this.renderer.render(...args); }, render = views ? (): void => { views.during(this.camera, once); } : once;
+    const one = drawn?.size ? shared((object as Scene).overrideMaterial) : null, once = (): void => { this.renderer.render(...args); }, render = views ? (): void => { this.pasts.see(this.eye, this.eyeNow()); views.during(this.camera, once, this.pasts.was(this.eye)); } : once;
     try { if (one) giveNumbers(one, drawn!, this.eye, render); else render(); } finally {
       for (const { uniform, own } of moved.reverse()) uniform.value = own;
       uniforms.forEach(({ uniform }, i) => { uniform.value = values[i]; });
