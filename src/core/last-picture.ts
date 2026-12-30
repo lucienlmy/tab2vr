@@ -12,6 +12,7 @@ import { MirrorShift } from './mirror-shift';
 import { PassNumbers } from './pass-numbers';
 import { Poses } from './poses';
 import { Stands, Watch, type Stand } from './stands';
+import { ViewThings } from './view-things';
 import type { Material, Mesh, Object3D, PerspectiveCamera, Scene, WebGLRenderer, WebGLRenderTarget } from './three';
 
 type RenderArgs = Parameters<WebGLRenderer['render']>;
@@ -88,6 +89,8 @@ interface Call {
   depth: OwnDepth | null;
   /** … and that one is a mirror on the ground, seen from where the player's camera is. */
   mirror: Mirror | null;
+  /** Things that the page has placed before the eye by itself. */
+  views: ViewThings | null;
 }
 
 /** What pages give their world for one draw only: other air under the water, another sky in a reflection. */
@@ -553,6 +556,7 @@ export class LastPicture {
     if (this.playing || !this.noted) return;
     if (this.always && (args[0] as Scene).isScene) { this.poses.find(args[0]); this.poses.draws(); }
     const call = this.call(args, [], follows, side);
+    if (!(args[1] as PerspectiveCamera).isPerspectiveCamera) this.aside(() => { call.views = ViewThings.in(args[0], this.camera); });
     this.noted.push(this.now = call);
     if (this.always && call.apart && call.target && isFlat(call.target)) this.aside(() => this.noteMirror(call, call.target!));
   }
@@ -954,7 +958,7 @@ export class LastPicture {
     }
   }
 
-  private draw({ scene, air, worn, layers, uniforms, shows, hidden, stand, shift, drawn }: Call, args: RenderArgs): void {
+  private draw({ scene, air, worn, layers, uniforms, shows, hidden, stand, shift, drawn, views }: Call, args: RenderArgs): void {
     const [object, camera] = args as [Object3D, PerspectiveCamera], own = camera.layers.mask, changed = worn.filter(([m, material]) => m.material !== material).map(([m, material]) => ({ m, material, now: m.material }));
     const was = scene && some(object, WORLD), before = airOf(air?.fog);
     const unstand = stand && this.stands?.set(stand);
@@ -981,7 +985,7 @@ export class LastPicture {
       if (places === null) uniform.value = value;
       else if (places && uniform.value !== value) for (const { uniform: at, second } of places) { const to = second(); if (to) { moved.push({ uniform: at, own: at.value }); at.value = to; } }
     }
-    const one = drawn?.size ? shared((object as Scene).overrideMaterial) : null, render = (): void => { this.renderer.render(...args); };
+    const one = drawn?.size ? shared((object as Scene).overrideMaterial) : null, once = (): void => { this.renderer.render(...args); }, render = views ? (): void => { views.during(this.camera, once); } : once;
     try { if (one) giveNumbers(one, drawn!, this.eye, render); else render(); } finally {
       for (const { uniform, own } of moved.reverse()) uniform.value = own;
       uniforms.forEach(({ uniform }, i) => { uniform.value = values[i]; });
@@ -1013,7 +1017,7 @@ export class LastPicture {
     const color: Color = { r: 0, g: 0, b: 0, alpha: r.getClearAlpha() };
     r.getClearColor({ copy: ({ r, g, b }: Color) => Object.assign(color, { r, g, b }) } as never);
     return {
-      side, way: this.worlds?.now() ?? null, mirror: null, apart: !!camera?.isPerspectiveCamera && !follows && !side && camera !== this.camera && !!scene?.isScene,
+      side, way: this.worlds?.now() ?? null, mirror: null, views: null, apart: !!camera?.isPerspectiveCamera && !follows && !side && camera !== this.camera && !!scene?.isScene,
       shift: camera === this.camera && this.middle ? shiftFrom(this.middle(), camera!) : null,
       args, clear, cleared: null, drawn: null, blit: null, copy: null, into: null, depth: ownDepth(r, camera), follows, target, part: target && isFlat(target) && target !== this.screen?.() ? this.partOf(target) : null, face: r.getActiveCubeFace(), level: r.getActiveMipmapLevel(), color,
       state: some(own, 'outputColorSpace' in own ? NEW_STATE : STATE), range: this.range, locks: this.locks.now,
