@@ -268,6 +268,29 @@ function isCounted(pad: Said['pad']): boolean {
   return ![6, 7].some((b) => /^(?:gas|brake|faster|slower|fire|aim|missile)$/.test(act(b))) && !/pause|menu|\bstart|option/i.test(pad[9]?.name ?? '');
 }
 
+/**
+ * `{id:"flares",label:"Flares and chaff",keys:["KeyF"],pad:P.B}`: everything the player can do, each with its key and its button. The button is a
+ * number, a name, or a member of a table of names; a trigger or a stick click is called the same everywhere.
+ */
+const ACTION = /\{[^{}]{20,400}\}/g, ON_BUTTON = /[{,]\s*["']?(?:game)?pad(?:Button)?["']?\s*:\s*(?:(\d{1,2})|(["'`])([\w -]{1,12})\2|[\w$]+\.(\w{1,12}))\s*(?=[,}])/i;
+const ACTION_NAME = /[{,]\s*["']?(?:label|title|name|text)["']?\s*:\s*(["'`])((?:(?!\1)[^\\\n]){2,120})\1/, ACTION_KEY = /[{,]\s*["']?(?:keys?|codes?)["']?\s*:\s*\[?\s*(["'`])(\w{3,12})\1/;
+const ACTION_ID = /[{,]\s*["']?(?:id|action)["']?\s*:\s*(["'`])(\w{2,24})\1/;
+const MEMBERS: Record<string, number> = { BACK: 8, SELECT: 8, VIEW: 8, START: 9, MENU: 9, L3: 10, LS: 10, R3: 11, RS: 11, UP: 12, DOWN: 13, LEFT: 14, RIGHT: 15 };
+function actionsIn(text: string): Said['pad'] {
+  const pad: Said['pad'] = {};
+  for (const [action] of text.matchAll(ACTION)) {
+    const [, number, , word, member] = ON_BUTTON.exec(action) ?? [], said = (word ?? member)?.toUpperCase().replace(/^D-?_?PAD[_ -]?/, '');
+    // `pad:"LS"` in a list of names is the stick itself, not a press of it.
+    const button = number !== undefined ? Number(number) : said === undefined || (word && /^[LR]S$/.test(said)) ? undefined : PAD_BUTTONS[said] ?? MEMBERS[said];
+    if (button === undefined || button > 17 || pad[button] || /[{,]\s*["']?hidden["']?\s*:\s*(?:!0|true)/.test(action)) continue;
+    const code = ACTION_KEY.exec(action)?.[2], name = ACTION_NAME.exec(action)?.[2]!.split(/\s*[:(,]|\s+-\s/)[0]!.trim().toLowerCase() || spoken(ACTION_ID.exec(action)?.[2] ?? '');
+    const click = /[{,]\s*["']?mouse["']?\s*:\s*([02])\b/.exec(action)?.[1], same = code && CODE.test(code) ? code : !code && click && `Button${click}`;
+    if (name) pad[button] = { ...(same && { code: same }), name };
+  }
+  const all = Object.values(pad);
+  return all.length >= 5 && all.filter((p) => !/^(?:other|none|move)$/.test(actOf(p.name!))).length >= 3 ? pad : {};
+}
+
 export function padIn(text: string): Said['pad'] {
   for (const [table] of text.matchAll(TABLE)) {
     const pad: Said['pad'] = {};
@@ -283,8 +306,8 @@ export function padIn(text: string): Said['pad'] {
     }
     if (!twice && all >= 6 && known >= 4 && !isCounted(pad)) return pad;
   }
-  const each = eachIn(text);
-  return Object.keys(each).length ? each : settingsIn(text);
+  for (const found of [eachIn, actionsIn]) { const pad = found(text); if (Object.keys(pad).length) return pad; }
+  return settingsIn(text);
 }
 
 /** `{flaps:{name:"B",button:1},gear:{name:"X",button:2}}`: each with what the page calls the button. */

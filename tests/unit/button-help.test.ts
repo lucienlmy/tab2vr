@@ -65,6 +65,14 @@ describe('flight and names of the buttons', () => {
     expect(padIn(PAD)).toMatchObject({ 0: { code: 'Space' }, 2: { name: 'reload or swap' }, 10: { code: 'ShiftLeft' }, 13: { code: 'KeyG' } });
     expect(padIn('{aaa:0,bbb:1,ccc:2,ddd:3,eee:4,fff:5,ggg:6}')).toEqual({});
   });
+  it('the buttons of a gamepad in a list of all that the player can do', () => {
+    const list = 'var P=Object.freeze({A:0,B:1,X:2,Y:3,LB:4,RB:5,LT:6,RT:7,BACK:8,START:9,L3:10,R3:11,UP:12,DOWN:13,LEFT:14,RIGHT:15}),L=[{id:`aim`,label:`Steer: it goes where you point`,kind:`axis`,pad:`LS`},' +
+      '{id:`boost`,label:`BOOST (hold): a burst of speed`,keys:[`ShiftLeft`,`ShiftRight`],pad:P.L3},{id:`up`,label:`Accelerate (hold)`,keys:[`KeyW`],pad:`RT`,padLabel:`RT`},{id:`assist`,label:`Assist`,keys:[`F4`],pad:P.DOWN,hidden:!0},' +
+      '{id:`gun`,label:`Fire guns`,mouse:0,pad:P.X},{id:`fire`,label:`Fire missile`,keys:[`Space`],pad:P.A},{id:`pause`,keys:[`KeyP`],pad:P.START},{id:`map`,label:`Map`,keys:[`KeyM`],pad:P.DOWN},{id:`roll`,label:`Roll`,keys:[`KeyA`]}]';
+    expect(padIn(list)).toEqual({
+      0: { code: 'Space', name: 'fire missile' }, 2: { code: 'Button0', name: 'fire guns' }, 7: { code: 'KeyW', name: 'accelerate' }, 9: { code: 'KeyP', name: 'pause' }, 10: { code: 'ShiftLeft', name: 'boost' }, 13: { code: 'KeyM', name: 'map' },
+    });
+  });
   it('the buttons of a gamepad in the sentences of a help', () => {
     const help = '<details><summary>Controller</summary><p>Lean the bike with the left stick and shift your weight with the right. Press A to pedal. Use LT for the front brake, RT for the rear or B for both. Hold X to bend your legs, then release to jump or pump. Press Start to pause.</p>';
     expect(toldIn(help)).toEqual({ 0: { name: 'pedal' }, 1: { name: 'brake' }, 2: { name: 'bend your legs' }, 6: { name: 'front brake' }, 7: { name: 'rear brake' } });

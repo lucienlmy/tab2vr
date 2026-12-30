@@ -161,7 +161,8 @@ export class EyePipeline {
     this.blurs = new BlurWidth(renderer.domElement.height);
     this.blursBack = this.blurs.listen(gpu.backend as unknown as Blurred);
     this.second = new SecondEye(gpu, (drawn) => this.history.memories(drawn), (picture) => { this.history.bring(picture); });
-    this.early = new EarlyQuads(renderer);
+    this.early = new EarlyQuads(renderer, (m) => copies.ofView(m));
+    this.history.outside = (object) => { this.early.drawn(object); };
     this.wet = new WetStreet(gpu);
   }
 

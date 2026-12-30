@@ -19,3 +19,18 @@ it('what is drawn from the world before the pipeline waits for it, with all that
   step(shade, true);
   expect(done, 'from then on as the page does it').toEqual(['shade']);
 });
+
+it('a step whose shader reads the camera of the page waits, too; one that reads its own does not', () => {
+  const r = { getRenderTarget: () => null, getActiveCubeFace: () => 0, getActiveMipmapLevel: () => 0, setRenderTarget: () => {} }, lens = {};
+  const early = new EarlyQuads(r as never, (v) => v === lens), done: string[] = [];
+  const step = (name: string, value: object) => {
+    const quad = { name, material: {} }, object = { object: quad, getBindings: () => [{ bindings: [{}, { uniforms: [{}, { nodeUniform: { node: { value } } }] }] }] };
+    return () => early.beside(quad as never, quad as never, () => { done.push(name); early.drawn(object as never); });
+  };
+  const clouds = step('clouds', lens), noise = step('noise', {});
+  clouds(); noise();
+  expect(done.splice(0), 'nobody knows yet').toEqual(['clouds', 'noise']);
+  noise(); clouds();
+  expect(done.splice(0)).toEqual(['noise']);
+  expect(early.take()).toHaveLength(1);
+});

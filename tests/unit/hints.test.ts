@@ -398,3 +398,8 @@ it('the key on a button of the HUD: what presses it, and nothing for a letter th
   expect([hints.cap('Drag'), new Hints({ drags: true }).cap('Click + drag'), new Hints({ drags: true }).cap('Drag')]).toEqual([null, 'Right stick', 'Right stick']);
   expect(['A', 'B', 'Click', '5', 'New'].map((k) => hints.presses(k))).toEqual([null, null, null, null, null]);
 });
+
+it('a key that the page has on a button of its gamepad, too, is named by what presses that', () => {
+  const pad = new Hints({ padNames: CAREFUL_NAMES, padDoes: () => undefined, padFor: (code) => ({ Space: 0, Button0: 2, KeyM: 13 } as Record<string, number>)[code] ?? null, ring: () => ['KeyG', 'Pad13'] });
+  expect([pad.cap('SPACE'), pad.cap('LMB'), pad.cap('M'), pad.cap('Tab')]).toEqual(['A', 'X', 'Press right stick ↓', null]);
+});

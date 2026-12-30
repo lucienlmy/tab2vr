@@ -656,6 +656,24 @@ test('a pipeline for each eye: what the page draws before it from its world, lik
   expect(errors).toEqual([]);
 });
 
+test("a pipeline for each eye: what the page works out before it from its camera's matrices alone, like clouds, is in its place for each eye", async ({ page }, info) => {
+  const errors = await open(page, 'mode=pipeline&hardware&clouds');
+  await headsetLenses(page);
+  await page.evaluate(() => { (window.__tab2vr as { profile: unknown }).profile = { id: 'test', match: [], eyePipeline: true }; });
+  await enterVr(page);
+  await keepSize(page);
+  // The ball is right above the red box.
+  const apart = async () => {
+    const box = await eyes(page, 'red'), ball = await eyes(page, 'magenta');
+    info.annotations.push({ type: 'numbers', description: JSON.stringify({ box, ball }) });
+    return Math.min(box.left.count, box.right.count, ball.left.count, ball.right.count) < 100 ? 1 : Math.max(Math.abs(box.left.x - ball.left.x), Math.abs(box.right.x - ball.right.x));
+  };
+  await expect.poll(apart, { timeout: 20_000 }).toBeLessThan(0.01);
+  await info.attach('vr', { body: await page.screenshot(), contentType: 'image/png' });
+  expect((await report(page)).log.filter((l) => /error/i.test(l))).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
 for (const [how, query] of [['', ''], [', with a reversed depth buffer and the lenses of a headset', '&reversed']] as const) test(`a pipeline for each eye: what a page draws for its wet table before that, and what it makes of it, are as far away as the thing they show${how}`, async ({ page }, info) => {
   const errors = await open(page, 'mode=pipeline&pixels&table' + query);
   if (query) await headsetLenses(page);

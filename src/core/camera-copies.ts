@@ -163,6 +163,13 @@ export class CameraCopies {
     return SOURCES.find((k) => c[k] === m) ?? null;
   }
 
+  /** Does it say where the camera is, or how it sees? */
+  ofView(m: unknown): boolean {
+    if (!this.camera || !(m as { isMatrix4?: boolean } | null)?.isMatrix4) return false;
+    const c = this.copies.get(m as Matrix4);
+    return this.source(m as Matrix4) !== null || (!!c && !c.place);
+  }
+
   /** The camera where the page has put it: its matrix may still be the last frame's. */
   private placed(): Matrix4 {
     const c = this.camera!, m = c.matrixWorld.clone();

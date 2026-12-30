@@ -31,6 +31,7 @@
 //   ?seldom                             with early and shaded: it does that in some frames only, as if to see how bright the world is, with the pass that its pipeline has, too.
 //                                       That one leaves out the boxes, and they read its depth instead
 //   ?shaded                             with early: boxes along the wall show what that buffer has to the right of them
+//   ?clouds                             with pipeline: before it the page works out a ball right above the red box from its camera's matrices alone, into a buffer of its own
 //   ?puddles                            before its pipeline the page draws what puddles show: the world straight above the player, into a large square
 //   ?table                              a wet table: before its pipeline the page draws the world from below it, copies that picture with a quad, and lays both on the table by
 //                                       their place on the screen. They show a box that nothing else shows, red in the one and blue in the other. After `__real()` such a box stands where its reflection is
@@ -53,7 +54,7 @@
 //   ?pad=off                            never asks for a gamepad
 //   ?webgl                              WebGPURenderer without WebGPU
 import * as THREE from 'three/webgpu';
-import { Fn, cameraPosition, float, getViewPosition, ivec2, length, mix, modelWorldMatrix, mrt, normalize, output, velocity, pass, positionView, reflector, rtt, screenCoordinate, screenSize, screenUV, texture, uniform, uv, vec2, vec4 } from 'three/tsl';
+import { Fn, cameraPosition, float, getViewPosition, ivec2, length, mix, modelWorldMatrix, mrt, normalize, output, velocity, pass, positionView, reflector, rtt, screenCoordinate, screenSize, screenUV, texture, uniform, uv, vec2, vec3, vec4 } from 'three/tsl';
 import { afterImage } from 'three/examples/jsm/tsl/display/AfterImageNode.js';
 import { bloom } from 'three/examples/jsm/tsl/display/BloomNode.js';
 import { gaussianBlur } from 'three/examples/jsm/tsl/display/GaussianBlurNode.js';
@@ -271,6 +272,14 @@ if (mode === 'pipeline' || mode === 'closed') {
     const picture = seldom ? again.mul(0).add(world) : world; // it draws the shared one, too, after the boxes
     const other = world.r.sub(world.g).sub(texture(half.texture, screenUV).r).abs().greaterThan(0.1);
     pipeline = new THREE.RenderPipeline(renderer, other.select(vec4(0.8, 0, 0.8, 1), picture));
+  } else if (params.has('clouds')) {
+    const sky = new THREE.RenderTarget(innerWidth, innerHeight, { type: THREE.HalfFloatType, depthBuffer: false }), lens = uniform(camera.projectionMatrixInverse), stands = uniform(camera.matrixWorld);
+    const quad = new THREE.QuadMesh(new THREE.MeshBasicNodeMaterial({ fragmentNode: Fn(() => {
+      const ray = normalize(stands.mul(vec4(getViewPosition(screenUV, float(0.5), lens), 0)).xyz), to = vec3(0, 2.2, 1.8).sub(stands.mul(vec4(0, 0, 0, 1)).xyz);
+      return vec4(length(to.sub(ray.mul(to.dot(ray)))).lessThan(0.2).and(to.dot(ray).greaterThan(0)).select(1, 0), 0, 0, 1);
+    })() }));
+    early = () => { renderer.setRenderTarget(sky); quad.render(renderer); renderer.setRenderTarget(null); };
+    pipeline = new THREE.RenderPipeline(renderer, texture(sky.texture, screenUV).r.greaterThan(0.5).select(vec4(0.8, 0, 0.8, 1), world));
   } else pipeline = new THREE.RenderPipeline(renderer, mode === 'closed' ? Fn(() => vec4(picture.rgb, world.a))() : picture);
 }
 const trail = uniform(0.98);

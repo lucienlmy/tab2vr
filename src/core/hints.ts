@@ -53,7 +53,7 @@ export class Hints {
   private readonly controls = new Map<string, Control>();
   private readonly keyboard: boolean;
 
-  constructor(private readonly page: Pick<Profile, 'keys' | 'buttons' | 'mouse' | 'sameKeys' | 'keyCaps'> & { /** a gamepad's button → what presses it */ padNames?: Record<string, string>; /** the button of the gamepad that does this, where the page is played with one */ padDoes?: (act: Act) => number | undefined; /** the right stick is a drag of the picture */ drags?: boolean; /** the keys on the ring, in its order: it changes as he plays */ ring?: () => readonly (string | undefined)[] } = {}) {
+  constructor(private readonly page: Pick<Profile, 'keys' | 'buttons' | 'mouse' | 'sameKeys' | 'keyCaps'> & { /** a gamepad's button → what presses it */ padNames?: Record<string, string>; /** the button of the gamepad that the page has for the same thing as this key */ padFor?: (code: string) => number | null; /** the button of the gamepad that does this, where the page is played with one */ padDoes?: (act: Act) => number | undefined; /** the right stick is a drag of the picture */ drags?: boolean; /** the keys on the ring, in its order: it changes as he plays */ ring?: () => readonly (string | undefined)[] } = {}) {
     // A key may have several controls: the plainest one is named.
     const rank = (c: string) => (c.endsWith('-hold') ? 2 : c.endsWith('-tap') ? 1 : 0);
     const map = Object.entries(page.keys ?? {}).sort(([a], [b]) => rank(a) - rank(b)) as Array<[Control, string]>;
@@ -163,6 +163,8 @@ export class Hints {
     if (control) return nameOf(control);
     const ringed = code && this.onRing(code);
     if (ringed) return ringed;
+    const twin = code && this.page.padFor?.(code.replace('Mouse', 'Button'));
+    if (typeof twin === 'number') { const label = this.onRing('Pad' + twin) ?? this.padButton(twin); if (label) return label; }
     if (this.keyboard && /^[a-z]$/.test(name)) return sure && /^[abxy]$/.test(name) ? { text: name.toUpperCase() + ' key' } : null;
     return this.padButton(name);
   }

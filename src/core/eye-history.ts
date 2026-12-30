@@ -10,7 +10,7 @@ interface Updated { type?: string; update?(frame: Frame): unknown; updateAfter?(
 interface ValueNode { value?: unknown; getUpdateType?(): string }
 interface Binding { uniforms?: Array<{ nodeUniform?: { node?: ValueNode } }>; textureNode?: ValueNode & { isStorageTextureNode?: boolean } }
 type Bindings = ReadonlyArray<{ bindings: readonly Binding[] }>;
-interface Drawn { object?: { isQuadMesh?: boolean }; material?: object; context?: Pass; getBindings(): Bindings; getNodeBuilderState?(): { updateNodes?: readonly Updated[]; updateAfterNodes?: readonly Updated[] } }
+export interface Drawn { object?: { isQuadMesh?: boolean }; material?: object; context?: Pass; getBindings(): Bindings; getNodeBuilderState?(): { updateNodes?: readonly Updated[]; updateAfterNodes?: readonly Updated[] } }
 interface Pass { textures?: readonly PageTexture[] | null; depthTexture?: PageTexture | null }
 interface Backend {
   draw(object: Drawn, info: unknown): void;
@@ -72,6 +72,8 @@ export class EyeHistory {
   /** The number of the page's frame: the same for both eyes. */
   private frameId = 0;
   private readonly backend: Backend;
+  /** Hears of what is drawn while no eye is. */
+  outside: ((object: Drawn) => void) | null = null;
   private readonly restore: Array<() => void> = [];
 
   constructor(gpu: GpuRenderer) {
@@ -179,7 +181,7 @@ export class EyeHistory {
           if (!pictures) self.pictures.set(object, pictures = self.lookAt(object));
           for (const node of pictures) if (isTexture(node.value)) self.reads(node.value);
           if (object.object?.isQuadMesh && object.material) self.wrote(object.material, object.context?.textures ?? []);
-        }
+        } else self.outside?.(object);
         draw.call(this, object, info);
       },
       compute(group, node, bindings, ...rest) {
