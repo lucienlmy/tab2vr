@@ -105,6 +105,12 @@ describe('makeRoom', () => {
     makeRoom(line, 1000);
     expect(line.map((i) => i.x)).toEqual([850, 940]);
   });
+  it('a panel with several lines is as wide as the longest of them, with the air it had (Ruhrside)', () => {
+    const plate = (x: number, y: number, w: number, h: number) => ({ x, y, w, h, own: false, kind: 'plate' });
+    const line = [item(20, 60), item(150, 20, 100), { ...item(20, 60), y: 40 }, { ...item(150, 20, 10), y: 40 }], boxes = [plate(10, 0, 170, 90), plate(0, 0, 900, 500), plate(10, 200, 170, 90)];
+    makeRoom(line, 1000, boxes);
+    expect(boxes.map((b) => [b.x, b.w])).toEqual([[10, 270], [0, 900], [10, 170]]);
+  });
   it('an icon between a key and what it does goes along with that, and the cap of the key grows', () => {
     const cap = (x: number, w = 30) => ({ x, y: 5, w, h: 30, own: false, kind: 'plate' });
     const line = [item(75, 10, 160), item(140, 34), item(214, 10, 160), item(277, 44), item(900, 50)], boxes = [cap(65), cap(204), cap(0, 1000)];

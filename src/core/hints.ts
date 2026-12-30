@@ -273,6 +273,7 @@ export function makeRoom(items: Placed[], width: number, boxes: Cap[] = []): Asi
       if (next && by && next.x > was[k]!.right) aside.push({ from: was[k]!.right, to: next.x, y: i.y, h: i.h, by });
       if (i.grown) widen(boxes, i, was[k]!, run, was);
     });
+    hold(boxes, run, was, grown, width);
   }
   return aside;
 }
@@ -290,6 +291,19 @@ function widen(boxes: Cap[], key: Placed, at: { x: number; right: number }, run:
     for (const layer of b.fade?.layers ?? []) if (layer.w >= b.w - 2) layer.w += w - b.w;
     b.x = Math.round(run[l]!.x - left);
     b.w = w;
+  }
+}
+
+/** The panel that a line stands in, with others above or below it: the line does not stick out of it. A panel as wide as half the page stays, so does the air that it had. */
+function hold(boxes: Cap[], run: Placed[], was: Array<{ x: number; right: number }>, line: Placed, width: number): void {
+  const left = was[0]!.x, right = was.at(-1)!.right, end = Math.min(width, Math.max(...run.map((i) => i.x + i.w)));
+  for (const b of boxes) {
+    if (b.kind !== 'plate' || b.own !== line.own || b.w > width / 2 || b.x > left || b.x + b.w < right || b.y > line.y || b.y + b.h < line.y + line.h) continue;
+    if (b.x + b.w > end + 2) continue; // there is room, or it has grown with the key already
+    const more = Math.round(end + Math.min(b.x + b.w - right, line.h) - b.x - b.w);
+    if (more <= 0) continue;
+    for (const layer of b.fade?.layers ?? []) if (layer.w >= b.w - 2) layer.w += more;
+    b.w += more;
   }
 }
 
