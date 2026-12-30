@@ -161,6 +161,17 @@ describe('what the keys of a page do, in its own words', () => {
     expect(says('<p>The dragon turns</p><p>Look at the view</p>')).toBe(false);
     expect(says('<button>Drag</button><button>Look</button>')).toBe(false);
   });
+  it('knows which is on the screen now: that a drag looks around, or that a click strikes', () => {
+    const root = dom('<p><kbd>Drag</kbd><span>Look</span></p><p><kbd>LMB</kbd> / <kbd>J</kbd> Strike</p>'), w = new KeyWords(), there = [true, true];
+    const mark = (n: Element, i: number): void => { Object.defineProperty(n, 'isConnected', { get: () => there[i] }); n.childNodes.forEach((c) => mark(c as Element, i)); };
+    root.childNodes.forEach((n, i) => mark(n as Element, i));
+    w.read(root);
+    expect([w.shows('drag'), w.shows('strike')]).toEqual([true, true]);
+    there[0] = false;
+    expect([w.shows('drag'), w.shows('strike'), w.dragLooks]).toEqual([false, true, true]);
+    there[1] = false;
+    expect(w.shows('strike')).toBe(false);
+  });
   it('an arrow in front of the name of a place is a button that leads there, not a key', () => {
     for (const text of ['← 福慧 0 闲游 地图 游记', '← Menu', '→ Map', '← 离池漫步', '← К пруду']) {
       const w = read(`<p>WASD to walk</p><button>${text}</button>`);

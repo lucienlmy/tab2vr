@@ -253,6 +253,15 @@ export class KeyWords {
   private photos = false;
   /** The page says that dragging the picture turns the view: "Drag to look", "Drag | Look". A click may do something else there. */
   dragLooks = false;
+  /** Where it says so, and where it says that a click strikes. */
+  private readonly drawn = { drag: new Set<Element>(), strike: new Set<Element>() };
+  /** Is one of these on the screen at this moment? A pilot looks around with a drag, and the same page has a duel where each click is a blow. */
+  shows(what: 'drag' | 'strike'): boolean { return [...this.drawn[what]].some((el) => el.isConnected && seen(el)); }
+  private place(what: 'drag' | 'strike', el: Element | undefined): void {
+    const { [what]: all } = this.drawn;
+    if (all.size >= 8) for (const old of all) if (!old.isConnected) all.delete(old);
+    if (el && all.size < 8) all.add(el);
+  }
   /** "Drag" was the last text, and the next one says what it does. */
   private drags = false;
   /** As it is now, for the buttons: what is read later does not change it. */
@@ -356,6 +365,7 @@ export class KeyWords {
     this.asks = pairs.find((p) => p.told && !p.pressed && BEGINS.test(p.does) && p.keys.some((k) => /^(?:Enter|Space)$/.test(k)) && (!p.el || seen(p.el)))?.keys.find((k) => /^(?:Enter|Space)$/.test(k)) ?? null;
     const known = pairs.filter((p) => !/^(?:other|none)$/.test(actOf(p.does))).length;
     for (const p of pairs) this.add(p, (known >= 3 && !p.pressed) || !!p.named);
+    for (const p of pairs) if (p.keys.includes('Button0') && /^(?:fire|melee)$/.test(actOf(p.does))) this.place('strike', p.el);
     if (this.swings && !this.pulls) this.pulls = PULLS.test(root.textContent ?? '');
     // "Shift: hover and land" in the air, "Shift: sprint" on the ground: only one of the two is shown, and which one changes.
     const { twice } = this, said = new Map<string, string>();
@@ -552,10 +562,11 @@ export class KeyWords {
     return all.length > 12 ? [null] : all;
   }
 
-  private dragged(text: string): void {
-    if (DRAG_LOOKS.test(text)) this.dragLooks = true;
-    else if (DRAG_ALONE.test(text)) this.drags = true;
-    else if (this.drags && /\p{L}/u.test(text) && !onlyKeys(text)) { this.dragLooks = LOOKS.test(text); this.drags = false; }
+  private dragged(text: string, el: Element): void {
+    const looks = DRAG_LOOKS.test(text) || (this.drags && LOOKS.test(text));
+    if (looks) { this.dragLooks = true; this.place('drag', el); }
+    if (!looks && DRAG_ALONE.test(text)) this.drags = true;
+    else if (this.drags && /\p{L}/u.test(text) && !onlyKeys(text)) this.drags = false;
   }
 
   private text(raw: string, out: Array<Pair | Turns>, pressed: boolean, el: Element): Piece[] {
@@ -563,7 +574,7 @@ export class KeyWords {
     const plain = raw.replace(/(?:\s\u00a0|\u00a0\s)\s*(?=[^\s:]{1,10}(?: ?\/ ?[^\s:]{1,10})?: )/g, ' · ').replace(/\s+/g, ' ').trim(), text = (HAN_ANY.test(plain) ? spaced(plain) : plain).replace(OF_PAD, '');
     if (!text) return plain ? [null] : [];
     if (/^(?:or|или)$/i.test(text)) return []; // between two keys
-    if (!this.dragLooks && !pressed) this.dragged(text);
+    if (!pressed) this.dragged(text, el);
     if (/^[IVX]$/.test(text) && inRoman(el, text)) return [null];
     const only = KEYS_ONLY.exec(text);
     if (only) return [{ keys: codesOf(only[1]!), ...(/^\W*hold\s/i.test(text) && { held: true }), ...(/\s\/\s/.test(only[1]!) && { each: only[1]! }) }];

@@ -6,7 +6,7 @@
 
 ## Supported sites
 
-102 games and sites, by genre. Click a genre to open its list.
+103 games and sites, by genre. Click a genre to open its list.
 
 <details>
 <summary><b>Racing and rally (24)</b></summary>
@@ -101,7 +101,7 @@
 </details>
 
 <details>
-<summary><b>Open-world adventures (8)</b></summary>
+<summary><b>Open-world adventures (9)</b></summary>
 
 - [London Rush](https://www.londonrush.online/): drive and walk around Piccadilly Circus: story missions, side jobs, police chases and a car radio. Triggers: gas and brake, left stick: steer and walk, B: handbrake, Y: get in and out of a car, A: talk and start missions, right stick: look around, right grip: next view, X: horn, hold X: phone, left grip: next radio station, hold the left grip: map (the left stick moves it, A drops a pin in the middle), right trigger on foot: punch, press the right stick: try a failed mission again, press the left stick: pause. In a street full of people it is far from smooth, even on an RTX 4090. The line of keys at the top of the game's screen is for the keyboard<br><br><a href="https://www.londonrush.online/"><img src="pictures/london-rush.jpg" width="600" alt="London Rush"></a>
 - [RED SANDS](https://red-sands.vercel.app/?quality=medium): a western in an open desert: ride a horse, hunt with a rifle, visit the town and stay out of trouble with the law. You see your cowboy from behind. Left stick: walk and ride, left grip: run, spur the horse, or hold your breath while you aim, right stick: turn the camera, up and down to raise and lower it, left trigger: aim, right trigger: shoot, right grip: reload, A: get on and off the horse, skin an animal, take the pelt, B: crouch, X: hop, Y: menu. While you aim, a small white cross shows where the shot goes: where you look. If it stutters, open it with `?quality=low` at the end of the address; `high` looks best and is heavy. The quality buttons in the game's menu load the page again, and that ends VR<br><br><a href="https://red-sands.vercel.app/?quality=medium"><img src="pictures/red-sands.jpg" width="600" alt="RED SANDS"></a>
@@ -111,6 +111,7 @@
 - [Stay Ten Seconds](https://stay-ten-seconds.duola.chatgpt.site/) \*: a film-like story about a man and his dog Lucy on a quiet street where something has gone wrong. Choose **BEGIN CHAPTER** or **FREE ROAM**, then press **Enter VR**. Left stick: walk, left grip: run, right stick: turn, A: use, B: flashlight, right grip: send Lucy, left trigger: aim, right trigger: shoot, X: swing the bat, Y: pause<br><br><a href="https://stay-ten-seconds.duola.chatgpt.site/"><img src="pictures/stay-ten-seconds.jpg" width="600" alt="Stay Ten Seconds"></a>
 - [Helike](https://helike.io/) \*: grow a species of your own on an alien planet: eat and hunt as a tiny cell, build and paint your body in the studio, then walk out onto land as a creature seen from behind. Press **Enter VR**, then point at **Start campaign**. The first stage plays in a big flat window, on land the world is all around you. Left stick: swim and walk, right stick: turn, A: dash, X: eat or hunt in the water, call on land, press the right stick: attack, left grip in the water: studio, Y: pause; to go on, choose **Resume** with the ray. It draws with WebGPU and needs [a browser flag](#sites-that-draw-with-webgpu)<br><br><a href="https://helike.io/"><img src="pictures/helike.jpg" width="600" alt="Helike"></a>
 - [Out on a Limb](https://tomreilly.dev/out-on-a-limb/) \*: you are a squirrel in an autumn forest: run along the branches, climb the trunks, leap from tree to tree and gather acorns. A long fall ends the run. Choose **Wake up** on the PC, then press **Enter VR**. Left stick: run, and climb when you run at a trunk, right stick: turn, X: leap, left grip: sprint, Y: pause; after a fall, choose **Try again** with the ray or press X. Press the right stick and tilt it to become a bird or a person, or to change the day into fog or moonlight<br><br><a href="https://tomreilly.dev/out-on-a-limb/"><img src="pictures/out-on-a-limb.jpg" width="600" alt="Out on a Limb"></a>
+- [Arrakeen](https://sandwake.apps.grok.bot/) \*: ride a giant sandworm across a desert and outgrow the others, or fly an ornithopter over them and gather spice. Point at **PLAY**, choose the rider or the pilot, the view, and **PLAY ONLINE** or **PLAY WITH BOTS**. The worm: left stick: steer, left stick back: dive, right grip: surge, B: drift, A: board the leader's worm, X: the other view, Y: settings. The ornithopter: left stick: fly, right stick: turn, right grip: up, B: down. The duel on the worm's back: right stick: guard, right trigger: strike, right grip: dodge. The bigger worm wins head-on, so dive under it. The camera rushes along with the worm and dives with it: if that makes you dizzy, this one is not for you. It was played only with an emulated headset so far<br><br><a href="https://sandwake.apps.grok.bot/"><img src="pictures/arrakeen.jpg" width="600" alt="Arrakeen"></a>
 
 </details>
 

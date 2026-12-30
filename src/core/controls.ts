@@ -806,8 +806,8 @@ export class ControlChoice {
   /** … or turn its view while the mouse drags the picture. */
   readonly drag = new DragTurn();
   private readonly hang = new HangWatch();
-  /** In the air a drag may be the gun or the rudder. Where the page flies like a camera that hangs still, or says itself that a drag looks around, and rolls nowhere, it turns the view as on the ground. */
-  get mayDrag(): boolean { return !this.flies || (!this.rolls && (this.drag.works || this.hang.hangs || this.words.dragLooks)); }
+  /** In the air a drag may be the gun or the rudder. Where the page flies like a camera that hangs still, or shows itself that a drag looks around, and rolls nowhere, it turns the view as on the ground. */
+  get mayDrag(): boolean { return !this.flies || (!this.rolls && (this.words.shows('drag') || ((this.drag.works || this.hang.hangs) && !this.words.shows('strike')))); }
   /** How fast the right stick turns the view evenly, radians a second. */
   readonly glide = GLIDE;
   /** The page has no way to move about, and tab2vr gives it one. */

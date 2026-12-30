@@ -1632,7 +1632,7 @@ export class Tab2VR {
     const { controls, dragger, gamepad: { gate }, keys } = this, pad = pads.right, left = pads.left?.axes;
     if (!controls || !dragger) return false;
     const { drag, cursor, words } = controls, known = drag.works, clicks = /^(?:fire|aim|melee|missile)$/;
-    const may = !cursor.steers && !controls.wheel && controls.mayDrag && !controls.turnTaken && !gate.hides('right', 'stick') && !pad?.buttons[3]?.pressed && !keys.holds('Button0') && !keys.holds('Button2')
+    const may = Math.abs(pad?.axes[2] ?? 0) > 0.2 && !cursor.steers && !controls.wheel && controls.mayDrag && !controls.turnTaken && !gate.hides('right', 'stick') && !pad?.buttons[3]?.pressed && !keys.holds('Button0') && !keys.holds('Button2')
       && (known || words.dragLooks || (cursor.still && !clicks.test(words.actOf('Button0') ?? '') && !clicks.test(words.actOf('Button2') ?? '')));
     // Who flies goes on all the while; to go straight on turns nothing.
     const alone = Math.hypot(left?.[2] ?? 0, controls.flies && words.dragLooks ? 0 : left?.[3] ?? 0) < 0.3;
