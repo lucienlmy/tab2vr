@@ -532,6 +532,15 @@ it('a table with the hints for a gamepad', () => {
   expect(hintedIn('[["a","b"],["c","d"],["e","f"],["g","h"],["i","j"]]')).toEqual({});
 });
 
+it('a table for a gamepad that puts the button first, several of them to a line', () => {
+  const own = '[["RT LT","gas, brake"],["Left stick","steer"],["A or RB","handbrake"],["Right stick","camera"],["Y","swap car"],["X","paint"],["LB","time of day"],["View","reset"],["Menu","pause"]]';
+  expect(hintedIn(`x=${own}`)).toEqual({ 0: { name: 'handbrake' }, 2: { name: 'paint' }, 3: { name: 'swap car' }, 4: { name: 'time of day' }, 5: { name: 'handbrake' }, 6: { name: 'brake' }, 7: { name: 'gas' }, 8: { name: 'reset' }, 9: { name: 'pause' } });
+  const keys = '[["W A S D","drive"],["Space","handbrake"],["Q E","turn camera"],["V","swap car"],["C","paint"],["T","time of day"],["M","music"],["R","reset"],["Esc","pause"]]';
+  expect(hintedIn(keys)).toEqual({});
+  expect(hintedIn(`[${keys},${own}]`), 'the keys beside it are not in the way').toMatchObject({ 7: { name: 'gas' } });
+  expect(hintedIn('[["A","vitamin"],["B","vitamin"],["C","vitamin"],["D","vitamin"],["E","vitamin"],["K","vitamin"]]'), 'letters that are no buttons').toEqual({});
+});
+
 it('a table whose keys are written in brackets does not break off the reading', () => {
   expect(hintedIn('[["Mouse","Look and steer"],["[W]","Flap (hold)"],["[S]","Brake"],["[A] [D]","Bank hard"],["[Space]","Dive"],["[E]","Call"]]')).toEqual({});
   expect(hintedIn('[["[W]","A","Flap"],["Jump","A"],["Roll","B"],["Reload","X"],["Fire","RT"],["Aim","LT"]]')).toMatchObject({ 1: { name: 'roll' }, 6: { name: 'aim' }, 7: { name: 'fire' } });
