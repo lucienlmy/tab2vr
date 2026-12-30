@@ -17,6 +17,9 @@ export const add = (...v: Vec[]): Vec => v.reduce<Vec>((s, a) => [s[0] + a[0], s
 export const length = (a: Vec): number => Math.hypot(a[0], a[1], a[2]);
 export const normalize = (a: Vec): Vec => scale(a, 1 / (length(a) || 1));
 
+/** A page that hands over its lens and its place in two matrices: the first alone looks like a camera that never leaves the middle of the world. */
+export const isOnlyLens = ({ right, up, forward, at }: Pose): boolean => right[0] === 1 && up[1] === 1 && Math.abs(forward[2]) === 1 && at.every((n) => n === 0);
+
 const UNEVEN = 0.6; // how far off the middle a page's own lens may look: more than any trick of anti-aliasing needs
 
 /** The camera of a column-major view-projection matrix at `i`, or null if it is something else (a shadow's, a model's). */

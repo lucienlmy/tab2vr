@@ -8,6 +8,7 @@ import { FrameErrors } from './frame-errors';
 import { LensCheck } from './lens-check';
 import { drawAim } from './marks';
 import { onScreen, ViewChain } from './view-chain';
+import { OPENS_AGAIN, WithoutGpu } from './without-gpu';
 import { EyeNumbers } from './eye-numbers';
 import { EyePipeline } from './eye-pipeline';
 import { CanvasPicture, type HeldPicture } from './held-picture';
@@ -149,6 +150,7 @@ const USED_MS = 2500; // the door of a car takes its time
 const ASK_MS = 250; // a start screen that has heard the click is gone by then
 const LOOK = 1.8; // radians a second: the stick, where it turns the page's view
 const ADVICE = 'advice: '; // marks our own words in the log
+const CAMERA_MS = 2000; // a page's own camera is found within a few pictures of its world
 const LEFT_MS = 700; // ms: a page that has gone from one canvas to another draws the old one no more
 const RECENT = 1000; // ms: a page that has drawn its scene this lately is still showing it
 const QUIET = 2000; // ms: one that has drawn nothing for so long has finished, and waits for the player
@@ -345,6 +347,7 @@ export class Tab2VR {
   private readonly devices: GpuDevices;
   /** a page that draws with WebGPU itself, until three.js is found on it */
   private direct: GpuPage | null = null;
+  private readonly withoutGpu: WithoutGpu;
   private directVr: GpuPageInVr | null = null;
   private watched: GPUDevice | null = null;
   private lostDevice: GPUDevice | null = null;
@@ -496,6 +499,7 @@ export class Tab2VR {
     ];
     watchSubmits(win);
     this.devices = new GpuDevices(win, this.log);
+    this.withoutGpu = new WithoutGpu(win, this.log);
     if (this.profile?.scripts) patchPageScripts(win, this.profile.scripts, this.log);
     if (this.profile?.picturesNear) keepPicturesNear(win, this.profile.picturesNear);
     if (GpuPage.supported(win)) this.direct = new GpuPage(win, this.log, this.profile?.gpuCamera, this.profile?.eyeHistory);
@@ -511,6 +515,7 @@ export class Tab2VR {
       end: (why) => this.exit(why),
     });
     this.panel = new Panel(win, this);
+    if (this.withoutGpu.asked) this.askEarly();
     this.ui = new UiMirror(win, this.log, this.settings, this.panel, () => this.pointer.adjusting, this.profile ?? undefined);
     if (!this.own) {
       const freed = new FreedMouse();
@@ -620,8 +625,11 @@ export class Tab2VR {
     });
   }
 
+  /** The page draws with a WebGPU renderer of its own whose camera nobody has found: without WebGPU it may draw with three.js. */
+  private get opensAgain(): boolean { return !this.lent && this.isDirect && !this.direct!.ready && this.withoutGpu.helps(this.direct!.drawing); }
+
   /** There is no world yet, but one may come: the player can ask for VR now. */
-  get canAsk(): boolean { return !this.session && !this.entering && !this.pickView(true) && mayCome(this.startState); }
+  get canAsk(): boolean { return !this.session && !this.entering && !this.pickView(true) && (this.opensAgain || mayCome(this.startState)); }
   get asksEarly(): boolean { return this.back.asks; }
   private askEarly(): void {
     if (this.back.asks) return;
@@ -633,7 +641,7 @@ export class Tab2VR {
   forgetAsked(): void { this.back.forget(); this.log.info('VR is not asked for any more'); this.panel.refresh(); }
 
   /** What the panel says until there is a try to enter VR. */
-  get advice(): string | null { return this.session || this.entering ? null : this.refused ?? (this.asked && this.ready && !this.back.asks ? null : this.back.advice(startAdvice(this.startState))); }
+  get advice(): string | null { return this.session || this.entering ? null : this.opensAgain ? OPENS_AGAIN : this.refused ?? (this.asked && this.ready && !this.back.asks ? null : this.back.advice(startAdvice(this.startState))); }
 
   /** What the site's profile says, and how its picture is drawn. */
   private both: Profile | null = null;
@@ -672,7 +680,15 @@ export class Tab2VR {
   private attach(renderer: WebGLRenderer, how: string): void {
     if (this.views.some((v) => v.renderer === renderer)) return;
     const gpu = asGpu(renderer);
-    if (!gpu && hasNoContext(renderer)) return this.log.info('a renderer of the page itself in the clothes of three.js (' + how + '): it draws with something else than WebGL');
+    if (!gpu && hasNoContext(renderer, this.win)) {
+      this.log.info('a renderer of the page itself in the clothes of three.js (' + how + '): it draws with something else than WebGL');
+      if (!this.direct?.drawing) return;
+      this.withoutGpu.seen();
+      // The player has asked for VR in the menu, and the world has only just come: nothing is lost yet.
+      this.win.setTimeout(() => { if (this.asksEarly && this.opensAgain) this.withoutGpu.openAgain(); }, CAMERA_MS);
+      return;
+    }
+    if (!gpu) this.withoutGpu.drawsWithGl();
     this.direct?.dispose();
     this.direct = null;
     const v: View = {
@@ -1210,6 +1226,7 @@ export class Tab2VR {
     const v = this.pickView();
     if (!v && this.pickView(true)) return this.refuse('WebGL context is lost: wait a few seconds, and reload the page if it does not come back');
     const direct = !v && this.direct?.ready ? this.direct : null;
+    if (!v && this.opensAgain) return this.withoutGpu.openAgain();
     if (!v && !direct) return this.canAsk ? this.askEarly() : this.log.info(startAdvice(this.startState));
     this.back.forget();
     if (!this.win.navigator.xr) return this.refuse(NO_WEBXR);
@@ -3071,9 +3088,17 @@ function goesBefore(v: View, best: View): boolean {
   if (a !== b && area(a ? best : v) > area(a ? v : best) / 2) return b;
   return v.canvasWidth > best.canvasWidth;
 }
-/** Some pages keep the scenes of three.js and draw them with WebGPU of their own, behind the same functions. There is nothing of WebGL to take over. */
-function hasNoContext(r: WebGLRenderer): boolean {
-  try { return typeof r.getContext === 'function' && !r.getContext(); } catch { return false; }
+/** Some pages keep the scenes of three.js and draw them with WebGPU of their own, behind the same functions. There is nothing of WebGL to take over,
+ * also when they answer with something that only looks like a context: the browser knows its own ones. */
+function hasNoContext(r: WebGLRenderer, win: Win): boolean {
+  try { if (typeof r.getContext !== 'function') return false; } catch { return false; }
+  let gl: unknown;
+  try { gl = r.getContext(); } catch { return false; }
+  if (!gl) return true;
+  return [win.WebGL2RenderingContext, win.WebGLRenderingContext].every((kind) => {
+    if (!kind) return true;
+    try { kind.prototype.isContextLost.call(gl as WebGLRenderingContext); return false; } catch { return true; }
+  });
 }
 function isLost(v: View): boolean { return !v.gpu && v.renderer.getContext().isContextLost(); }
 

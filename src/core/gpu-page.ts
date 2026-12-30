@@ -1,7 +1,7 @@
 // Pages that draw with WebGPU themselves, without three.js: finds their picture and their camera, and in VR runs their
 // drawing once for each eye. `Recorder` keeps what they tell the graphics card, `CameraFinder` knows what of it is the camera.
 import { withBox, withWindow } from './eye-frames';
-import { add, CameraFinder, lensOfEye, MATRICES, matricesOf, middleOf, raysOf, reaches, rowsOf, scale, sidesOf, UpAxis, vectorOf, type CameraPlaces, type Matrices, type MatrixKind, type PageCamera, type Side, type Spot, type VectorKind } from './gpu-camera';
+import { add, CameraFinder, isOnlyLens, lensOfEye, MATRICES, matricesOf, middleOf, raysOf, reaches, rowsOf, scale, sidesOf, UpAxis, vectorOf, type CameraPlaces, type Matrices, type MatrixKind, type PageCamera, type Side, type Spot, type VectorKind } from './gpu-camera';
 import { GpuEyes } from './gpu-eyes';
 import { GpuRig } from './gpu-rig';
 import type { GpuOver } from './gpu-screen';
@@ -78,7 +78,7 @@ export class GpuPage {
   /** Does it draw at all? */
   get drawing(): boolean { return this.canvases.size > 0; }
   /** Is there a world to look around in? */
-  get ready(): boolean { return !!this.best && !!this.picture; }
+  get ready(): boolean { return !!this.best && !isOnlyLens(this.best.camera) && !!this.picture; }
   get camera(): PageCamera | null { return this.best?.camera ?? null; }
   get found(): string[] { return this.finder.found; }
 

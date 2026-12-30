@@ -25,11 +25,11 @@ async function open(page: Page, query = '', binding = true, slow = 0, guess = fa
   return errors;
 }
 
-test('own WebGPU behind the functions of three.js: the page still goes into VR with its own drawing', async ({ page }) => {
-  await page.addInitScript(() => addEventListener('DOMContentLoaded', () => {
-    const facade = { domElement: document.createElement('canvas'), render() {}, setAnimationLoop() {}, getContext: () => null, getRenderTarget: () => null, xr: {}, info: { render: {} } };
+for (const answers of ['nothing', 'a lookalike']) test(`own WebGPU behind the functions of three.js, ${answers} for a context: the page still goes into VR with its own drawing`, async ({ page }) => {
+  await page.addInitScript((like) => addEventListener('DOMContentLoaded', () => {
+    const facade = { domElement: document.createElement('canvas'), render() {}, setAnimationLoop() {}, getContext: () => (like ? { isContextLost: () => false, getParameter: () => 4, getExtension: () => null } : null), getRenderTarget: () => null, xr: {}, info: { render: {} } };
     (window as unknown as { __THREE_DEVTOOLS__?: EventTarget }).__THREE_DEVTOOLS__?.dispatchEvent(new CustomEvent('observe', { detail: facade }));
-  }));
+  }), answers === 'a lookalike');
   await open(page);
   expect((await report(page)).log.join('\n')).toContain('in the clothes of three.js');
   await enterVr(page);
