@@ -36,6 +36,13 @@ for (const three of ['three', 'three-r150']) {
   });
 }
 
+for (const three of ['three', 'three-r128']) test(`${three}: a page that puts its own haze into every shader of three.js has its menu in VR as bright as on the page`, async ({ page }) => {
+  await open(page, `three=${three}&ui=menu&haze`);
+  await enterVr(page);
+  await expect.poll(() => cyan(page)).toBeGreaterThan(200);
+  expect(await errors(page)).toEqual([]);
+});
+
 test('HUD text shows up only when turned on', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('tab2vr.settings', '{"hud":false}'));
   await open(page, 'ui=hud');

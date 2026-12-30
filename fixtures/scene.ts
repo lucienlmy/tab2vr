@@ -81,6 +81,7 @@
 //   ?due=<ms>                           has a frame due each so many ms, and leaves out those that come sooner: 5 of 6 on a headset with 72
 //   ?ui=menu | hud | form | list | column | tools | named | broad | icons | result | map | canvas | eye-hud | picture | dash | beside | closed      HTML interface over the canvas
 //   ?loads                              any: nothing is in its world until the event fixture:loaded; =stars | nothing: a title with START over points, or over nothing at all
+//   ?haze                              any: has put its own haze into the pieces that three.js makes every shader from
 //   ?managed                           any: colours are worked out as light, as react-three-fiber had it with older versions, and a box is all fog in the colour of the background
 //   ?shadows=switch                    any: a lamp with shadows; the events shadows-off and shadows-on switch them as a page does that finds itself slow, shadows-rest leaves their maps
 import * as THREE from 'three';
@@ -112,6 +113,7 @@ const finish = finished?.getContext('2d', { alpha: false });
 if (finish) finish.filter = 'brightness(4)';
 container?.append(renderer.domElement);
 
+if (params.has('haze')) Object.assign(THREE.ShaderChunk, { fog_fragment: 'gl_FragColor.rgb *= 0.25;' });
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(finished ? 0x101828 : 0x4060a0);
 if (params.has('managed')) {

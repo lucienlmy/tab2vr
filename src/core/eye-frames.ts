@@ -1,6 +1,7 @@
 // WebGL pages that finish their picture themselves (sky, clouds, haze, glow, colours): the page's whole frame runs
 // once for each eye, straight into that eye's half of the headset's picture. The page's own camera stands in for the eye.
 // Both runs get the same time, so the second one moves nothing: the page must count its steps from the time of the frame.
+import { narrowSpots } from './blur-width';
 import type { DirectionalLight, Frustum, Matrix4, Object3D, Quaternion, Vector2, Vector3 } from 'three';
 import { Left, unround, withAreaLimit, withoutLimits, type Detail, type Told } from './detail';
 import { EyeSize, type Size } from './eye-size';
@@ -302,6 +303,8 @@ export class EyeFrames {
   private readonly at: Matrix4;
   /** The lens of the first eye: the page has calculated with it. */
   private firstLens: Matrix4 | null = null;
+  /** How large the eye sees a thing, as a part of how large the page's own lens has it. */
+  private opened = 1;
   /** What both eyes see together, if the page is asked only once for the two of them. */
   private wideLens: Matrix4 | null = null;
   /** What the page has put off when it was told its new size: it looks at its window only then. */
@@ -572,9 +575,8 @@ export class EyeFrames {
     if (!numbers || !eye || !this.applied) return draw();
     if (!index) this.saw = true;
     // A step over the whole picture is one sheet, alone in its scene; a screen with hundreds of things in it is something else.
-    if (step && !camera?.isPerspectiveCamera && step.children.length <= FEW_SHEETS) for (const o of [step, ...step.children]) {
-      for (const m of [(o as Sheet).material ?? []].flat()) if (m.uniforms) numbers.given(m.uniforms, (m as { fragmentShader?: string }).fragmentShader);
-    }
+    const sheets = step && !camera?.isPerspectiveCamera && step.children.length <= FEW_SHEETS ? [step, ...step.children].flatMap((o) => (o as Sheet).material ?? []) : [];
+    for (const m of sheets) if (m.uniforms) numbers.given(m.uniforms, (m as { fragmentShader?: string }).fragmentShader);
     const sides = this.sides.map((s) => ({ world: this.besideEye(s), projection: eye.projectionMatrix }));
     numbers.body = this.rig.world;
     numbers.look(index, eye.matrixWorld, eye.projectionMatrix, sides);
@@ -584,7 +586,8 @@ export class EyeFrames {
     // Steps of the picture may be handed the place of a camera itself.
     const moved = sides.length && !camera?.isPerspectiveCamera ? this.sides.filter((s) => !s.camera.parent).map((s) => ({ c: s.camera, own: s.camera.position.clone(), to: sides[this.sides.indexOf(s)]!.world })) : [];
     for (const { c, to } of moved) c.position.setFromMatrixPosition(to);
-    try { if (blurs && !this.last!.isPlaying) this.last!.steadily(step!, index, draw); else draw(); } finally { for (const { c, own } of moved) c.position.copy(own); back(); }
+    const wide = narrowSpots(sheets, this.opened);
+    try { if (blurs && !this.last!.isPlaying) this.last!.steadily(step!, index, draw); else draw(); } finally { wide(); for (const { c, own } of moved) c.position.copy(own); back(); }
   }
 
   /** The page is about to draw with its camera. If it writes the camera's place in the world itself, it has never asked it to update. */
@@ -991,6 +994,7 @@ export class EyeFrames {
     this.toEye(1);
     this.given.pos.copy(c.position);
     this.given.quat.copy(c.quaternion);
+    if (this.eye) this.opened = this.eye.projectionMatrix.elements[5]! / lensPower(c);
     if (!this.index && this.eye) dotsOf(this.renderer.getContext())?.sees(...this.told, this.density, this.eye.projectionMatrix.elements[5]!, lensPower(c));
     if (this.lens) {
       this.lenses = {

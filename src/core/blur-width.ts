@@ -65,3 +65,32 @@ export class BlurWidth {
     for (const { bindings } of object.getBindings()) for (const { uniforms } of bindings) for (const { nodeUniform } of uniforms ?? []) if (isPoint(nodeUniform?.node?.value)) all.add(nodeUniform.node.value);
   }
 }
+
+/** A round spot of samples around each point, `r` points of the picture wide: "vec2(cos(a), sin(a)) * r * px". That is how a page blurs what is out of focus. */
+const ROUND = /vec2\(\s*cos\(\s*\w+\s*\)\s*,\s*sin\(\s*\w+\s*\)\s*\)((?:\s*\*\s*[\w.]+)+)/g;
+const spots = new Map<string, readonly string[]>();
+
+/** The numbers of a shader that say how large a point is where it draws such a spot. */
+export function spotsIn(shader: string): readonly string[] {
+  let names = spots.get(shader);
+  if (!names) {
+    names = [...new Set([...shader.matchAll(ROUND)].flatMap((m) => m[1]!.split('*').map((n) => n.trim())).filter((n) => /^[A-Za-z_]\w*$/.test(n) && new RegExp(`uniform\\s+(?:\\w+\\s+)?vec2\\s[^;]*\\b${n}\\b`).test(shader)))];
+    spots.set(shader, names);
+  }
+  return names;
+}
+
+interface Step { uniforms?: Record<string, { value: unknown }>; fragmentShader?: string }
+
+/** The same for the steps of a page with WebGL: `step` is a part of the page's own. Returns the way back. */
+export function narrowSpots(materials: Iterable<Step>, step: number): () => void {
+  if (!(step < 1)) return () => {};
+  const all = new Set<Vector2>();
+  for (const { uniforms, fragmentShader } of materials) for (const name of uniforms && fragmentShader ? spotsIn(fragmentShader) : []) {
+    const value = uniforms![name]?.value;
+    if (isPoint(value)) all.add(value);
+  }
+  const was = [...all].map((v) => [v, v.x, v.y] as const), k = Math.max(step, FINEST);
+  for (const [v, x, y] of was) v.set(x * k, y * k);
+  return () => { for (const [v, x, y] of was) v.set(x, y); };
+}

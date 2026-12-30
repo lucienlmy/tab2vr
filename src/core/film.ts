@@ -3,6 +3,7 @@
 // an HDR buffer as on the page, and then through a plain film curve.
 import type { Material, Mesh, MeshBasicMaterial, Texture } from 'three';
 import { meshesOf } from './any-mesh';
+import { withoutPageWork } from './own-shader';
 import { baseCtor, type Scene, type WebGLRenderer, type WebGLRenderTarget } from './three';
 
 const HALF_FLOAT = 1016, FLOAT = 1015, PACKED_FLOAT = 35899, NO_TONE_MAPPING = 0; // packed: R11F_G11F_B10F
@@ -67,6 +68,7 @@ export class Film {
     Object.assign(material, { map: this.buffer.texture as Texture, depthTest: false, depthWrite: false, toneMapped: false, fog: false });
     const { exposure } = this;
     material.onBeforeCompile = (shader) => {
+      withoutPageWork(shader);
       shader.uniforms['filmExposure'] = exposure;
       shader.vertexShader = shader.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\ngl_Position = vec4(position.xy, 0.0, 1.0);');
       if (adapt) {
