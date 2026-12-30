@@ -77,7 +77,7 @@ const ACTS: Array<[Act, RegExp]> = ([
   ['other', LIST], // it lies over the game until it is put away
   ['again', 're-?start|try again|new (?:run|game|race|route)|start (?:race|over|again|the race)|retry|заново|рестарт'],
   ['respawn', 'respawn|reset|recover|unstuck|back (?:on|to)(?: the)? (?:road|street|track|trail|path|course|run|slope|piste)|flip (?:the )?(?:car|vehicle)|вернуть'],
-  ['none', 'mute|volume|music|sound|audio|chat|talk|score ?board|leaderboard|full ?screen|hide|debug|photo|screenshot|save|quit|exit(?: game| to)|fps|language|skip|close|back(?! for(?!\\p{L}))|cancel|confirm|demo|watch|weather|colou?r|settings|options|звук'],
+  ['none', 'mute|volume|music|sound|audio|chat|(?:push|hold|press)[ -]to[ -]talk|score ?board|leaderboard|full ?screen|hide|debug|photo|screenshot|save|quit|exit(?: game| to)|fps|language|skip|close|back(?! for(?!\\p{L}))|cancel|confirm|demo|watch|weather|colou?r|settings|options|звук'],
   ['handbrake', 'hand ?brake|e-?brake|drift|ручник'],
   ['missile', 'missiles?|torpedo(?:es)?|rockets?|bombs?|secondary|special|ракет'],
   ['target', '(?:cycle |next |lock(?: on)? )?targets?|lock(?: on)?|цель'],
@@ -106,7 +106,7 @@ const ACTS: Array<[Act, RegExp]> = ([
   ['sprint', 'sprint|run|dash|бег\\p{L}*'],
   ['fire', 'fire|shoot|attack|guns?|lasers?|огонь|стрел\\p{L}*'],
   ['aim', 'aim|zoom|scope|sights?|прицел\\p{L}*'],
-  ['use', 'use|interact|pick ?up|open|grab|take|loot|buy|act(?:ion)?|enter|talk to|revive|board|действ\\p{L}*|взаимод\\p{L}*|использ\\p{L}*'],
+  ['use', 'use|interact|pick ?up|open|grab|take|loot|buy|act(?:ion)?|enter|talk|speak|revive|board|действ\\p{L}*|взаимод\\p{L}*|использ\\p{L}*'],
   ['brake', 'brakes?|reverse|тормоз'],
   ['gas', 'accelerate|gas|throttle|thrust|pedal|газ'],
   ['move', 'move(?:ment)?|walk|drive|steer(?:ing)?|fly|flight|pitch|yaw|turn|climb|dive|swim(?:ming)?|strafe|glide|ход\\p{L}*|движ\\p{L}*|рул\\p{L}*|пол[её]т|лет\\p{L}*'],
@@ -151,6 +151,9 @@ const OTHER_DEVICE = /^\W*(?:controller|gamepad|joystick|xbox|playstation|touch(
 /** "Gamepad: A jump · B roll · X interact": those letters are buttons, and the keys of the same letters do something else. Up to where the keyboard has its turn. */
 export const OF_PAD = /^\W*(?:gamepad|controller|joystick|xbox|playstation|геймпад|контроллер|manette|mando|controle)(?!\p{L})[^:.;]{0,20}:\s.*?(?:(?:keyboard|keys|клавиатура)(?!\p{L})[^:.;]{0,20}:\s|$)/iu;
 const NEAR = 24; // letters: what stands further on belongs to something else
+
+/** To the other players, where many play: what a person in the world says is behind the key that uses things. */
+const CHATS = /^\W*(?:talk|speak)\W*$/i, CHAT_KEY = /^(?:Key[TVY]|Enter|Slash)$/;
 
 export function actOf(text: string): Act {
   let act: Act = 'other', at = NEAR;
@@ -411,7 +414,7 @@ export class KeyWords {
       if (this.sides.name === name) this.sides[at] ??= code;
       return;
     }
-    const does = many ? all : all.replace(ALSO_PAUSES, ''), bare = keys.length === 1 && !pressed && !/^(?:Key[WASD]$|Arrow|Mouse|Button|Wheel|Escape)/.test(keys[0]!) ? BARE_WAY.exec(does) : null, said = bare ? (bare[1] ? 'up' : 'down') : actOf(does), act = said !== 'none' ? said : keys.length === 1 && BODY.test(keys[0]!) && COVER.test(does) ? 'crouch' : this.photos && PHOTO.test(does) ? 'other' : said;
+    const does = many ? all : all.replace(ALSO_PAUSES, ''), bare = keys.length === 1 && !pressed && !/^(?:Key[WASD]$|Arrow|Mouse|Button|Wheel|Escape)/.test(keys[0]!) ? BARE_WAY.exec(does) : null, said = bare ? (bare[1] ? 'up' : 'down') : CHATS.test(does) && keys.some((k) => CHAT_KEY.test(k)) ? 'none' : actOf(does), act = said !== 'none' ? said : keys.length === 1 && BODY.test(keys[0]!) && COVER.test(does) ? 'crouch' : this.photos && PHOTO.test(does) ? 'other' : said;
     if (act === 'other' && (COUNTS.test(all) || INITIALS.test(all))) return;
     if (!pressed && !unsure && LANDS.test(does)) this.lands = true;
     if (pressed && act === 'none') return; // "Close  E" on a button: in play the key does something else

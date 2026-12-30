@@ -24,6 +24,7 @@
 //   ?bend=<n>                          cockpit: bends its finished picture like a lens
 //   ?reversed                          any: the depth buffer the other way round, as games with far views ask for
 //   ?reversed=draw                     raf, composer: the same, but the page turns it round itself, for its draws of the world only
+//   ?reversed=world                    raf, composer: asked for from three.js, and turned back for everything but the draws of the world
 //   ?stops                             raf, composer: the page's own loop stands still while three.js says that a headset is on
 //   ?lamps=glow|plain                  finish=canvas: two bright green lamps, and the page puts light around them, or only makes them bright
 //   ?finish=canvas                     any: three.js draws a dark picture to a canvas that nobody sees, and the page makes it bright on another one
@@ -262,9 +263,16 @@ const badge = new THREE.Mesh(new THREE.PlaneGeometry(0.2, 0.2), new THREE.MeshBa
 badge.position.set(-0.85, -0.85, 0);
 hud.add(badge);
 
-const turns = params.get('reversed') === 'draw';
+const partly = params.get('reversed') === 'world', turns = params.get('reversed') === 'draw' || partly;
+/** three.js remembers the depth that it wipes with the wrong way round after a turn: two other values set that right. */
+function turnDepth(on: boolean): void {
+  const { depth } = renderer.state.buffers as unknown as { depth: { setReversed(on: boolean): void; setClear(to: number): void } };
+  depth.setReversed(on); depth.setClear(0.5); depth.setClear(1);
+}
+if (partly) { turnDepth(false); (camera as unknown as { _reversedDepth: boolean })._reversedDepth = true; camera.updateProjectionMatrix(); }
 /** A finer depth for one draw: the renderer itself was made with the usual one. */
 function turned(draw: () => void): void {
+  if (partly) { turnDepth(true); try { draw(); } finally { turnDepth(false); } return; }
   const { depth } = renderer.state.buffers as unknown as { depth: { setReversed(on: boolean): void } }, e = camera.projectionMatrix.elements, own = [2, 6, 10, 14].map((i) => e[i]!);
   const mark = (on: boolean) => { (camera as unknown as { _reversedDepth: boolean })._reversedDepth = on; camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert(); depth.setReversed(on); };
   for (const i of [2, 6, 10, 14]) e[i] = (e[i + 1]! - e[i]!) / 2;

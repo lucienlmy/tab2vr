@@ -108,9 +108,19 @@ export class MenuPictures {
       if (r - l < SMALL || b - t < SMALL) continue;
       // Their texts are not read under a dialog. What the menu lies on stays: there may be nothing else around the dialog.
       if (modal && !modal.contains(el) && !this.isBackground({ x: l, y: t, w: r - l, h: b - t })) continue;
+      if (modal && !modal.contains(el) && this.isUnderGame(el)) continue;
       if (POINTS.some(([x, y]) => isSeen<Element>(el, doc.elementsFromPoint(l + (r - l) * x, t + (b - t) * y), (e) => this.covers(e), (e) => e.localName === 'canvas' && this.covers(e) && this.solid(e as HTMLCanvasElement)))) seen.push({ el, size: (r - l) * (b - t) });
     }
     return seen.sort((a, b) => b.size - a.size).slice(0, MOST).map(({ el }) => el);
+  }
+
+  /** While a dialog is open the browser leaves the rest of the page out of what lies at a point: a picture under the game would seem to be right behind the dialog. */
+  private isUnderGame(el: Element): boolean {
+    const { win } = this;
+    return [...win.document.querySelectorAll('canvas')].some((c) => {
+      const { left: x, top: y, width: w, height: h } = c.getBoundingClientRect();
+      return this.isBackground({ x, y, w, h }) && c.checkVisibility() && this.covers(c) && this.solid(c) && (el.contains(c) || isAbove(win, c, el));
+    });
   }
 
   /** So large that it is what the menu lies on. */

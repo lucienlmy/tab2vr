@@ -4,7 +4,7 @@
 import { kindOf, remember } from './aim-depth';
 import { aside } from './aside';
 import type { Pose } from './mirror';
-import { ownDepth } from './reversed-depth';
+import { turnedNow } from './reversed-depth';
 import type { WebGLRenderer, WebGLRenderTarget } from './three';
 
 const COMPLETION = 0x91b1; // of KHR_parallel_shader_compile
@@ -46,7 +46,7 @@ export class MirrorShift {
 
   private get able(): boolean {
     const { gl, renderer: r } = this, c = r.capabilities as { logarithmicDepthBuffer?: boolean; reversedDepthBuffer?: boolean; reverseDepthBuffer?: boolean };
-    return !this.failed && !!gl?.blitFramebuffer && !c.logarithmicDepthBuffer && !c.reversedDepthBuffer && !c.reverseDepthBuffer && !ownDepth(r);
+    return !this.failed && !!gl?.blitFramebuffer && !c.logarithmicDepthBuffer && !c.reversedDepthBuffer && !c.reverseDepthBuffer && !turnedNow(r);
   }
 
   /** `draw`: the page draws its mirrored world into `target`. How far away everything is there will be needed for the other eye. */

@@ -97,7 +97,7 @@ for (const mode of ['raf', 'composer']) test(`${mode}: with a reversed depth buf
   expect(reversed / usual).toBeLessThan(1.05);
 });
 
-for (const mode of ['raf', 'composer']) test(`${mode}: a page that turns its depth round for its own draws only has the near before the far`, async ({ page: first, context }) => {
+for (const mode of ['raf', 'composer']) for (const way of ['draw', 'world']) test(`${mode}: a page that turns its depth round for its own draws only has the near before the far (${way})`, async ({ page: first, context }) => {
   const count = async (query: string, page: Page) => {
     const errors = await open(page, `mode=${mode}${query}`);
     await enterVr(page);
@@ -108,7 +108,7 @@ for (const mode of ['raf', 'composer']) test(`${mode}: a page that turns its dep
     const seen = await eyes(page, 'red');
     return [seen.left.count, seen.right.count];
   };
-  const usual = await count('', first), turned = await count('&reversed=draw', await context.newPage());
+  const usual = await count('', first), turned = await count(`&reversed=${way}`, await context.newPage());
   for (const eye of [0, 1]) {
     expect(turned[eye]! / usual[eye]!).toBeGreaterThan(0.95);
     expect(turned[eye]! / usual[eye]!).toBeLessThan(1.05);
@@ -857,6 +857,28 @@ test('what the browser lays under a modal dialog is under it in VR too: the dens
   await expect.poll(async () => (await seen()).wide.length).toBe(1);
   await page.evaluate(() => document.querySelector<HTMLDialogElement>('#menu')!.close());
   await expect.poll(seen, 'gone with the dialog').toEqual({ panes: [], wide: [] });
+});
+
+test('a picture that a page has under its game is not behind a dialog, and a list shows what is chosen in it', async ({ page }) => {
+  await open(page, 'mode=composer');
+  await page.evaluate(() => {
+    const c = document.createElement('canvas');
+    c.width = c.height = 64;
+    c.getContext('2d')!.fillRect(0, 0, 64, 64);
+    document.body.style.background = `url(${c.toDataURL()}) 50%/cover`;
+    document.body.insertAdjacentHTML('beforeend', '<dialog id="menu" style="width:400px;border:0;background:#dcbf8c;color:#210"><h2>Settings</h2><label>Picture <select id="quality" style="display:block;width:300px;height:40px;padding:0 10px;border:1px solid #210;background:#ecd9ae;color:#210"><option>Automatic<option>High</select></label><button style="width:300px;height:50px">Back</button></dialog>');
+    document.querySelector<HTMLDialogElement>('#menu')!.showModal();
+  });
+  await enterVr(page);
+  const seen = () => page.evaluate(() => {
+    const l = (window.__tab2vr as unknown as { ui: { last: { items: Array<{ text: string; x: number }>; pictures?: unknown[] } | null } }).ui.last, x = document.querySelector('#quality')!.getBoundingClientRect().x;
+    return { chosen: l?.items.filter((i) => /Automatic|High/.test(i.text)).map((i) => [i.text, Math.round(i.x - x)]) ?? [], pictures: l?.pictures?.length ?? 0 };
+  });
+  await expect.poll(seen, { timeout: 10_000 }).toEqual({ chosen: [['Automatic ▾', 11]], pictures: 0 });
+  await page.waitForTimeout(2500); // pictures are looked for now and then
+  expect((await seen()).pictures).toBe(0);
+  await page.evaluate(() => { document.querySelector<HTMLSelectElement>('#quality')!.selectedIndex = 1; });
+  await expect.poll(async () => (await seen()).chosen).toEqual([['High ▾', 11]]);
 });
 
 test('a shadow that fades away in a corner and a corner that is turned over are no filled rectangles', async ({ page }) => {

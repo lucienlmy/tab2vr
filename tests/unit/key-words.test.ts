@@ -685,3 +685,8 @@ it('a second key that a script has for the same thing takes no button from it', 
   lamp.readList([{ keys: 'J', does: 'light' }]);
   expect([blow.actOf('KeyJ'), blow.labelOf('KeyJ'), lamp.actOf('KeyJ')]).toEqual(['other', 'Light attack', 'light']);
 });
+it('to talk to somebody is what the key that uses things does; the talk of the players among themselves is not', () => {
+  const act = (key: string, does: string) => read(`<dl><div><dt>W A S D</dt><dd>walk</dd></div><div><dt>${key}</dt><dd>${does}</dd></div><div><dt>Space</dt><dd>jump</dd></div></dl>`).actOf(`Key${key}`);
+  expect(['sit, talk, use, ride', 'talk', 'talk to Basil', 'speak'].map((does) => act('E', does))).toEqual(['use', 'use', 'use', 'use']);
+  expect([act('T', 'talk'), act('V', 'push to talk'), act('B', 'hold to talk')]).toEqual(['none', 'none', 'none']);
+});

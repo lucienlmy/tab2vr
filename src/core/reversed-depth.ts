@@ -6,7 +6,7 @@ type Lens = { elements: number[] };
 type Eye = PerspectiveCamera & { _reversedDepth?: boolean };
 type Xr = { getCamera(): { cameras: Eye[] }; updateCamera?(camera: PerspectiveCamera): void };
 
-type DepthState = { getReversed?(): boolean; setReversed?(on: boolean): void };
+type DepthState = { getReversed?(): boolean; setReversed?(on: boolean): void; setClear?(depth: number): void };
 const depthOf = (renderer: WebGLRenderer) => (renderer as { state?: { buffers?: { depth?: DepthState } } }).state?.buffers?.depth;
 
 /** Earlier versions turned the lens round for each draw themselves; their cameras know nothing of it. */
@@ -53,21 +53,37 @@ export function reverseEyes(renderer: WebGLRenderer, camera: PerspectiveCamera):
   };
 }
 
-/** How a page has the depth for this draw only, though the renderer was made with the usual one. `lens`: its camera's lens is turned too. */
-export interface OwnDepth { lens: boolean }
+/** Is the depth turned round for what is drawn now? */
+export const turnedNow = (renderer: WebGLRenderer): boolean => !!depthOf(renderer)?.getReversed?.();
+
+/** How a page has the depth for one draw. `lens`: its camera's lens is turned too. */
+export interface OwnDepth { on: boolean; lens: boolean }
+/** Null: this three.js can't turn it. A renderer that was made with a turned depth says nothing here: a page may still have the usual one for most of its draws. */
 export function ownDepth(renderer: WebGLRenderer, camera?: PerspectiveCamera): OwnDepth | null {
-  const { capabilities } = renderer as unknown as { capabilities?: { reversedDepthBuffer?: boolean } };
-  return !capabilities?.reversedDepthBuffer && depthOf(renderer)?.getReversed?.() ? { lens: !!(camera as Eye | undefined)?._reversedDepth } : null;
+  const depth = depthOf(renderer);
+  return depth?.getReversed && depth.setReversed ? { on: depth.getReversed(), lens: !!(camera as Eye | undefined)?._reversedDepth } : null;
 }
 
-/** The same for a draw that is repeated without the page. Until the returned function is called. */
-export function turnDepth(renderer: WebGLRenderer, { lens }: OwnDepth, camera?: PerspectiveCamera): () => void {
-  const depth = depthOf(renderer)!, eye = lens ? (camera as Eye) : null, { projectionMatrix: p, projectionMatrixInverse: inverse } = eye ?? {};
+/**
+ * three.js turns the depth that it wipes with, too, but remembers the turned one as if it were the usual: each turn there or back takes it for the other
+ * end. The next picture would then be wiped with what is nearest, and nothing in the world would show. Two values, as it skips one that it believes to be set.
+ */
+function turn(depth: DepthState, on: boolean): void {
+  depth.setReversed!(on);
+  depth.setClear?.(0.5);
+  depth.setClear?.(1);
+}
+
+/** The same for a draw that is repeated without the page. Until the returned function is called. Null: it is so already. */
+export function turnDepth(renderer: WebGLRenderer, { on, lens }: OwnDepth, camera?: PerspectiveCamera): (() => void) | null {
+  const depth = depthOf(renderer)!, before = depth.getReversed!();
+  if (before === on) return null;
+  const eye = on && lens ? (camera as Eye) : null, { projectionMatrix: p, projectionMatrixInverse: inverse } = eye ?? {};
   const own = p && [p.clone(), inverse!.clone()] as const, was = !!eye?._reversedDepth;
   if (eye && !was) { reverseLens(p!); inverse!.copy(p!).invert(); eye._reversedDepth = true; }
-  depth.setReversed!(true);
+  turn(depth, on);
   return () => {
-    depth.setReversed!(false);
+    turn(depth, before);
     if (own) { p!.copy(own[0]); inverse!.copy(own[1]); eye!._reversedDepth = was; }
   };
 }

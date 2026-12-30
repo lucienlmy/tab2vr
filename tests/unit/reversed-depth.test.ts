@@ -1,6 +1,6 @@
 import { Matrix4, PerspectiveCamera, Vector3, WebGPUCoordinateSystem, type WebGLRenderer } from 'three';
 import { describe, expect, it } from 'vitest';
-import { reverseEyes, reverseLens } from '../../src/core/reversed-depth';
+import { ownDepth, reverseEyes, reverseLens, turnDepth } from '../../src/core/reversed-depth';
 
 const lens = () => new Matrix4().makePerspective(-0.12, 0.08, 0.1, -0.11, 0.1, 1000);
 const depth = (m: Matrix4, z: number) => new Vector3(0, 0, z).applyMatrix4(m).z;
@@ -42,5 +42,37 @@ describe('reversed depth', () => {
     restore();
     expect(xr.updateCamera).toBe(before);
     expect(depth(eyes[1]!.projectionMatrix, -0.1)).toBeCloseTo(-1, 5);
+  });
+
+  it('a repeated draw has the depth as the page had it, whatever the renderer was made with, and wipes with the far', () => {
+    // As three.js has it: the turned value is remembered as the usual one.
+    let on = false, known: number | null = 1, card = 1;
+    const depth = {
+      getReversed: () => on,
+      setReversed(to: boolean) { if (to === on) return; on = to; const was = known!; known = null; this.setClear(was); },
+      setClear(d: number) { if (known === d) return; if (on) d = 1 - d; card = d; known = d; },
+    };
+    const page = (to: boolean) => { depth.setReversed(to); depth.setClear(0.5); depth.setClear(1); }; // as the pages do that know it
+    for (const reversedDepthBuffer of [false, true]) {
+      const r = { state: { buffers: { depth } }, capabilities: { reversedDepthBuffer } } as unknown as WebGLRenderer, camera = new PerspectiveCamera();
+      page(true);
+      const world = ownDepth(r, camera)!;
+      page(false);
+      const quad = ownDepth(r)!;
+      for (let i = 0; i < 3; i++) {
+        const back = turnDepth(r, world, camera)!;
+        expect([on, card]).toEqual([true, 0]);
+        back();
+        expect([on, card]).toEqual([false, 1]);
+        expect(turnDepth(r, quad)).toBeNull();
+      }
+      page(true); // it is left on, and a draw had the usual one
+      const back = turnDepth(r, quad)!;
+      expect([on, card]).toEqual([false, 1]);
+      back();
+      expect([on, card]).toEqual([true, 0]);
+      page(false);
+    }
+    expect(ownDepth({ state: { buffers: { depth: {} } } } as unknown as WebGLRenderer)).toBeNull();
   });
 });

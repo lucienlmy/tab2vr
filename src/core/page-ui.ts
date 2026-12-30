@@ -415,7 +415,10 @@ export function* readingPageUi(win: Window & typeof globalThis, cover?: string, 
     // Many pages make the shade under a window a button, so that a click beside the window closes it.
     const shade = button && !input && !el.textContent?.trim() && el instanceof win.HTMLElement && el.offsetWidth * el.offsetHeight > width * height * 0.8;
     const inMenu = !menus || (!full && menus.some((menu) => holds(menu, el)));
-    if (coloured && !own && (!button || shade) && !selected && !input && el instanceof win.HTMLElement && inMenu) { readPlate(el); if (!el.firstChild) readHung(el); readTold(el); return; }
+    if (coloured && !own && (!button || shade) && !selected && !input && el instanceof win.HTMLElement && inMenu) {
+      readPlate(el);
+      if (tag !== 'select' && tag !== 'textarea') { if (!el.firstChild) readHung(el); readTold(el); return; } // what is chosen or written in these is no text of the page's own
+    }
     if (room === 'window' && inMenu) readPlate(el as HTMLElement); // the light around it tells that this is a menu, but it is a window all the same
     if (!button && !selected && !plate && !full && !input && tag !== 'select' && tag !== 'textarea') return;
     const r = el.getBoundingClientRect();
@@ -450,7 +453,8 @@ export function* readingPageUi(win: Window & typeof globalThis, cover?: string, 
         if (text) addText(r, text, cs, opacity, own, zoomOf(el));
       }
     } else if (tag === 'select') {
-      addText(r, ((el as HTMLSelectElement).selectedOptions[0]?.text ?? '') + ' ▾', cs, opacity, own, zoomOf(el));
+      const from = own ? 0 : Math.min((parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.borderLeftWidth) || 0), r.width / 4);
+      addText(new win.DOMRect(r.left + from, r.top, r.width - from, r.height), ((el as HTMLSelectElement).selectedOptions[0]?.text ?? '') + ' ▾', cs, opacity, own, zoomOf(el));
     } else if (tag === 'textarea' && (el as HTMLTextAreaElement).value) addText(r, (el as HTMLTextAreaElement).value, cs, opacity, own, zoomOf(el));
     if (coloured && !own && !input && el instanceof win.HTMLElement) readTold(el);
   };
