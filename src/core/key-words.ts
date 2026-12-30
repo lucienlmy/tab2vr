@@ -234,6 +234,8 @@ export class KeyWords {
   sides: { name: string; left?: string; right?: string } | null = null;
   /** The key that the page asks for at this moment before anything begins: "Press Enter to start". */
   asks: string | null = null;
+  /** That key only ends a film. */
+  skips = false;
   /** "A / D adjust the aim", and no word of a way ahead: a cue, a club, a cannon. Nobody walks or drives there. */
   get swings(): boolean { return this.across && !this.way; }
   private across = false;
@@ -362,7 +364,10 @@ export class KeyWords {
       this.photos = true;
       for (const w of this.words) if (w.act === 'none' && PHOTO.test(this.labels.get(w.code) ?? '')) w.act = 'other';
     }
-    this.asks = pairs.find((p) => p.told && !p.pressed && BEGINS.test(p.does) && p.keys.some((k) => /^(?:Enter|Space)$/.test(k)) && (!p.el || seen(p.el)))?.keys.find((k) => /^(?:Enter|Space)$/.test(k)) ?? null;
+    const go = /^(?:Enter|Space)$/, now = pairs.filter((p) => !p.pressed && p.keys.some((k) => go.test(k)) && (!p.el || seen(p.el)));
+    const skip = now.find((p) => SKIPS.test(p.does) && (p.el?.textContent ?? '').length < SKIP_ALONE), first = now.find((p) => p.told && BEGINS.test(p.does)) ?? skip;
+    this.asks = first?.keys.find((k) => go.test(k)) ?? null;
+    this.skips = !!first && first === skip;
     const known = pairs.filter((p) => !/^(?:other|none)$/.test(actOf(p.does))).length;
     for (const p of pairs) this.add(p, (known >= 3 && !p.pressed) || !!p.named);
     for (const p of pairs) if (p.keys.includes('Button0') && /^(?:fire|melee)$/.test(actOf(p.does))) this.place('strike', p.el);
@@ -514,6 +519,7 @@ export class KeyWords {
       if (heads.length && cells.length > heads.length + 1) this.others = new Set(heads);
       if (this.others) skip = new Set(cells.filter((_, i) => this.others!.has(i)));
     }
+    if (el.localName === 'dl') skip = otherColumns(el);
     const pieces = this.walk(el, out, inside, skip);
     if (el.localName === 'table') this.others = around;
     return pieces;
@@ -607,6 +613,15 @@ export class KeyWords {
   }
 }
 
+/** `<dt>keyboard</dt><dd>gamepad</dd><dd></dd> <dt>Shift</dt><dd>LT</dd><dd>sprint</dd>`: a table made of a list, its first row the names of the devices. That row, and what the other rows have for another device. */
+function otherColumns(list: Element): Set<Node> | null {
+  const rows: Element[][] = [];
+  for (const c of [...list.childNodes].filter((n): n is Element => n.nodeType === 1)) { if (c.localName === 'dt') rows.push([c]); else if (c.localName === 'dd') rows.at(-1)?.push(c); }
+  const head = rows[0] ?? [], others = head.flatMap((c, i) => (i && OTHER_DEVICE.test(c.textContent ?? '') ? [i] : []));
+  if (!others.length || head.length <= others.length + 1) return null;
+  return new Set([...head, ...rows.slice(1).flatMap((r) => (r.length === head.length ? others.map((i) => r[i]!) : []))]);
+}
+
 /** What stands next to a "I", "V" or "X" where a page numbers its levels or its heroes. */
 const NEXT_ROMAN: Record<string, RegExp> = { I: /^(?:II|III)$/, V: /^(?:IV|VI)$/, X: /^(?:IX|XI)$/ };
 /** <i>I</i><b>Callum</b> … <i>II</i><b>Lily</b>: numbers, each in an element of its own, and no keys. */
@@ -691,6 +706,9 @@ function nextOnes(text: string): [string, string] | null {
 /** "Left flipper", and no way to go or to look. */
 const SIDED = /^\W*(left|right)\s+((?!(?:turn|move|steer|strafe|lean|look|roll|yaw|bank|go|walk|step|side|arrow|key|click|mouse|button|stick|lane|rotate|tilt|pan|drag|shift|ctrl|control|alt|hand|foot)\b)\p{L}{3,12})\W*$/iu;
 const PULLS = /(?:pull|drag)(?: back)?(?:\s*[\/,&]\s*|\s+)(?:and\s+|then\s+)?(?:release|let go)/i; // the words of two elements come without a space between them
+/** "[enter] skip": on the screen while a film runs that nobody has to see to its end. */
+const SKIPS = /^\W*(?:(?:to )?skip(?: (?:the |this )?(?:intro|cut ?-?scene|scene|film|movie))?|пропустить(?: \p{L}+)?)\W*$/iu;
+const SKIP_ALONE = 40; // letters: a list of all keys has more
 const BEGINS = /^\W*(?:start|play|begin|continue|начать|играть|продолжить)(?!\p{L})/iu;
 const SPOT = 160; // letters: more is a list or a whole screen
 /** Keys with more than one name in sight at once: "Click: Strike" and "Click: Break free" in a list of controls. That is all they can do, not what they do now. */

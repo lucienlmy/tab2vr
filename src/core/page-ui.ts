@@ -1265,15 +1265,20 @@ const LIST = { rows: 5, tall: 0.05 }; // of the window's height, from one row to
 function hasList(win: Window & typeof globalThis, width: number, height: number): boolean {
   const ROW = 'button:enabled,a[href],[role="button"],[role="menuitem"]', at = win.document.activeElement;
   if (!at?.matches(ROW)) return false;
-  const first = at.getBoundingClientRect(), rows: number[] = [];
+  const first = at.getBoundingClientRect(), lined: DOMRect[] = [];
   for (const b of win.document.querySelectorAll<HTMLElement>(ROW)) {
     const r = b.getBoundingClientRect(), y = r.y + r.height / 2;
-    if (!r.width || Math.abs(r.x - first.x) > width * 0.01 && Math.abs(r.x + r.width / 2 - first.x - first.width / 2) > width * 0.01) continue;
+    // Some pages move the row that is chosen a little to the side: it is still one of them.
+    if (!r.width || Math.abs(r.x - first.x) > Math.max(width * 0.01, first.height) && Math.abs(r.x + r.width / 2 - first.x - first.width / 2) > width * 0.01) continue;
     if (r.height < height * LIST.tall || y < 0 || y > height || !/\p{L}{2}/u.test(b.textContent ?? '') || b.closest('[inert]')) continue;
-    if (b.checkVisibility({ opacityProperty: true, visibilityProperty: true })) rows.push(y);
+    if (b.checkVisibility({ opacityProperty: true, visibilityProperty: true })) lined.push(r);
   }
-  rows.sort((a, b) => a - b);
-  return rows.filter((y, i) => !i || y - rows[i - 1]! >= height * LIST.tall).length >= LIST.rows;
+  // The others stand in one line among themselves, or each is somewhere of its own.
+  const inLine = (a: DOMRect, b: DOMRect) => Math.abs(a.x - b.x) <= width * 0.01 || Math.abs(a.x + a.width / 2 - b.x - b.width / 2) <= width * 0.01;
+  return lined.some((one) => {
+    const rows = lined.filter((r) => inLine(r, one) || inLine(r, first) && r.y === first.y).map((r) => r.y + r.height / 2).sort((a, b) => a - b);
+    return rows.filter((y, i) => !i || y - rows[i - 1]! >= height * LIST.tall).length >= LIST.rows;
+  });
 }
 
 const TITLED = { title: 0.04, button: 0.04, apart: 0.5, aligned: 0.02 }; // of the window's height, the last one of its width
@@ -1288,9 +1293,10 @@ function hasTitledButton(win: Window & typeof globalThis, width: number, height:
   if (r.height < height * TITLED.button || !shows(b)) return false;
   if (!b.contains(win.document.elementsFromPoint(x, y).find((e) => e.localName !== PANEL_TAG) ?? null)) return false;
   return [...win.document.querySelectorAll('h1,h2,h3,[role="heading"]')].some((h) => {
-    if (!/\p{L}{2}/u.test(h.textContent ?? '') || parseFloat(win.getComputedStyle(h).fontSize) < height * TITLED.title || !shows(h)) return false;
+    // Drawn letters are no text: such a heading says in its label what it is.
+    if (!/\p{L}{2}/u.test(h.textContent?.trim() || h.getAttribute('aria-label') || '') || parseFloat(win.getComputedStyle(h).fontSize) < height * TITLED.title || !shows(h)) return false;
     const t = h.getBoundingClientRect(), near = width * TITLED.aligned;
-    return t.bottom > 0 && t.bottom <= r.top + 1 && r.top - t.bottom < height * TITLED.apart && (Math.abs(t.x - r.x) < near || Math.abs(t.x + t.width / 2 - x) < near);
+    return t.bottom > 0 && t.bottom <= r.top + 1 && r.top - t.bottom < height * TITLED.apart && (Math.abs(t.x - r.x) < Math.max(near, r.height) || Math.abs(t.x + t.width / 2 - x) < near);
   });
 }
 

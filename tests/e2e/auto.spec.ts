@@ -1412,3 +1412,24 @@ test('a pause menu over a busy game is there at once and as a whole, whatever bu
   expect(shown, `ms until all of it is there: ${log.join('; ')}`).toBeLessThan(1000);
   expect(errors).toEqual([]);
 });
+
+test('a list whose chosen row stands a little aside is a menu, and so is one button under a heading of drawn letters', async ({ page }) => {
+  await open(page, 'mode=composer');
+  await page.evaluate(() => document.body.insertAdjacentHTML('beforeend', '<style>#side{position:fixed;left:77px;top:60px;z-index:1000}#side button{display:block;height:42px;border:0;background:none;color:#fff;font-size:22px}#side button:focus{margin-left:30px}#side h1{font-size:90px;margin:0;width:500px;height:120px}</style><div id="side"></div>'));
+  await enterVr(page);
+  const state = () => page.evaluate(() => (window.__tab2vr.report() as unknown as { menuScreen: { state: string } }).menuScreen.state);
+  const show = (heading: string, rows: string[], focus = true) => page.evaluate(([heading, rows, focus]) => {
+    const side = document.getElementById('side')!;
+    side.innerHTML = heading + (rows as string[]).map((t) => `<button>${t}</button>`).join('');
+    if (focus) side.querySelector('button')!.focus();
+  }, [heading, rows, focus] as const);
+  const rows = ['wake it', 'watch', 'controls', 'sound: on', 'picture: auto', 'effects: on'], drawn = '<h1 aria-label="It stands"><svg viewBox="0 0 5 1"></svg></h1>';
+  await show('', rows);
+  await expect.poll(state).toBe('menu');
+  await show('', rows, false); // nothing is chosen: a list of what the player has
+  await expect.poll(state).toBe('hud');
+  await show(drawn, ['stand up again']);
+  await expect.poll(state).toBe('menu');
+  await show('<h1><svg viewBox="0 0 5 1"></svg></h1>', ['stand up again']); // a picture that says nothing
+  await expect.poll(state).toBe('hud');
+});

@@ -115,7 +115,7 @@ export function rowsOf(s: State): Row[] {
     const way = /-stick-(up|down|left|right)$/.exec(control)?.[1];
     if (way && hand === 'left') continue;
     if (control === 'y-tap' && words.noPause) continue;
-    const own = control === 'a' && words.asks ? { icon: '▶️', text: 'Start', now: true } : /^(?:left|right)-trigger$/.test(control) && words.sides?.left && words.sides.right && codes === words.sides[hand] ? { icon: '👆', text: `${hand === 'left' ? 'Left' : 'Right'} ${words.sides.name}` } : null;
+    const own = control === 'a' && words.asks ? { icon: words.skips ? '⏭️' : '▶️', text: words.skips ? 'Skip' : 'Start', now: true } : /^(?:left|right)-trigger$/.test(control) && words.sides?.left && words.sides.right && codes === words.sides[hand] ? { icon: '👆', text: `${hand === 'left' ? 'Left' : 'Right'} ${words.sides.name}` } : null;
     if (own) { rows.push({ hand, part: at[2], how: '', ...own }); continue; }
     const code = codes.split(/[ +]/)[0]!, act = words.actOf(code) ?? usualOf(words, code, s.flies), drives = code === 'Button0' && /Key|Arrow/.test(codes);
     const label = words.labelOf(code), shot = words.swings && code === 'Button0' && (!label || act === 'again') ? NAMES.fire! : drives || label || !armed(words) ? null : code === 'Button0' && (!act || control === 'left-trigger') ? (control === 'left-trigger' ? NAMES.aim! : NAMES.fire!) : code === 'Button2' && !act ? NAMES.aim! : null;

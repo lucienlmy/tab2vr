@@ -642,3 +642,27 @@ it('the key on a picture of what the hero can do has its name from the tooltip',
   // a tooltip on something that has words of its own is about those
   expect(read('<div title="Kindle"><span>Fire</span><kbd>Q</kbd></div>').labelOf('KeyQ')).toBe('Fire');
 });
+
+it('a list with a column for a gamepad gives each key its own words, and nothing of the gamepad', () => {
+  const k = (...n: string[]) => n.map((x) => `<kbd>${x}</kbd>`).join(''), row = (key: string, pad: string, does: string) => `<dt>${key}</dt><dd class="pad">${pad}</dd><dd>${does}</dd>\n`;
+  const rows = (head: string, more = '') => `<dl>${head}${row(k('W', 'A', 'S', 'D'), 'left stick', 'move')}${row(k('shift'), 'LT', 'sprint')}${row(k('left click'), 'X', 'cut, up to three in a row')}${row(k('E'), 'Y', 'heavy blow')}`
+    + `${row(k('right click'), 'LB', 'hold to block. press as his sword lands to throw him off balance')}${row(k('space'), 'B', 'roll')}${row(k('F'), 'A', 'jump over the ring when he stomps')}${row(k('R'), 'd-pad', 'heal, a few times a fight')}${more}</dl>`;
+  const w = read(rows('<dt class="head">keyboard and mouse</dt><dd class="pad head">gamepad</dd><dd></dd>\n', row(k('mouse'), 'right stick', 'look') + row(k('esc', 'M'), 'menu', 'pause, sound')));
+  expect(['ShiftLeft', 'Button2', 'KeyE', 'Space', 'KeyF', 'KeyR'].map((c) => w.labelOf(c))).toEqual(['Sprint', 'Hold to block', 'Heavy blow', 'Roll', 'Jump over the ring', 'Heal']);
+  expect(layoutOf('mouse', { flies: false, cursor: false, words: w })).toMatchObject({ 'right-trigger': 'Button0', 'left-trigger': 'Button2', 'left-grip': 'ShiftLeft', a: 'KeyE', b: 'Space', x: 'KeyF', 'right-grip': 'KeyR' });
+  // no head that names a gamepad: every column is read, as before
+  expect(read('<dl><dt><kbd>F</kbd></dt><dd>Flashlight</dd><dd>needs a battery</dd></dl>').labelOf('KeyF')).toBe('Flashlight');
+});
+
+it('a film that a key skips is skipped with A, for as long as the page says so', () => {
+  const w = read('<p id="skip"><kbd>enter</kbd> skip</p>');
+  expect([w.asks, w.skips]).toEqual(['Enter', true]);
+  expect(layoutOf('mouse', { flies: false, cursor: false, words: w }).a).toBe('Enter');
+  w.read(dom('<p id="skip"></p>'));
+  expect([w.asks, w.skips]).toEqual([null, false]);
+  // in a list of all keys it is one of many, and "skip" on another key is that key's
+  const row = (k: string, does: string) => `<dt><kbd>${k}</kbd></dt><dd>${does}</dd>`;
+  expect(read(`<dl>${row('W', 'Walk')}${row('Enter', 'Skip')}${row('Space', 'Jump over what is in the way')}${row('R', 'Reload')}</dl>`).asks).toBe(null);
+  expect(read('<p><kbd>N</kbd> skip</p>').asks).toBe(null);
+  expect(read('<p>Press <kbd>Enter</kbd> to start</p>').skips).toBe(false);
+});
