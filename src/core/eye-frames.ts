@@ -1006,6 +1006,9 @@ export class EyeFrames {
     this.lent = this.lensNow();
   }
 
+  /** From the middle of the page's own picture to its upper edge, radians. */
+  get pageHalf(): number | null { return this.eye && this.applied ? Math.atan(this.opened / this.eye.projectionMatrix.elements[5]!) : null; }
+
   /** Where the page has its camera in this frame. */
   get pageAt(): Matrix4 { return this.at; }
 

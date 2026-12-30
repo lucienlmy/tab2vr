@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { aim, aimAt, button, enterVr, eyes, frames, tapY } from './helpers';
+import { aim, aimAt, button, colorsAt, enterVr, eyes, frames, putCardsAway, tapY } from './helpers';
 
 // Pages without a profile: what plays them is found out from what they listen to and how their camera moves.
 interface Game { look: { yaw: number; pitch: number; shots: number; fire: number }; keys: Set<string>; car: { speed: number; yaw: number; turns: number }; camera: { position: { toArray(): number[] } } }
@@ -905,6 +905,42 @@ test('a page that shows its world from above: with a level horizon the middle of
   const { far, up } = await body();
   expect(up).toBeCloseTo(1, 4);
   expect(Math.abs(far - 20 / Math.sin(Math.PI / 3))).toBeLessThan(2.5); // the headset's own height is not taken out of it
+});
+
+const sky = (page: Page) => page.evaluate(() => { const s = (window.__tab2vr as unknown as { farSky: { shown: boolean; looks: number; over: boolean } }).farSky; return { shown: s.shown, looks: s.looks, over: s.over }; });
+const glErrors = (page: Page) => page.evaluate(() => { const g = (window.__tab2vr as unknown as { active: { renderer: { getContext(): WebGL2RenderingContext } } }).active.renderer.getContext(); return g.getError(); });
+/** High over the horizon, for the left eye and the right one, and the ground right before the player. */
+const highAndLow = async (page: Page) => { await putCardsAway(page); const [left, right, ground] = await colorsAt(page, [{ x: 0.22, y: 0.2 }, { x: 0.72, y: 0.2 }, { x: 0.22, y: 0.62 }]); return { left: left!, right: right!, ground: ground! }; };
+
+for (const [how, more] of [['', ''], [', into a picture with several samples', '&samples=4']] as const) {
+  test(`a page that looks down on its world and paints nothing above the horizon has a sky there for both eyes${how}`, async ({ page }) => {
+    await open(page, `mode=game&pad=off&drive=above&bare${more}`);
+    await expect.poll(async () => (await sky(page)).shown, { timeout: 15000 }).toBe(true);
+    const samples = await page.evaluate(() => new Promise<number>((done) => { const s = (window.__tab2vr as unknown as { farSky: { watch(...a: unknown[]): void } }).farSky, { watch } = s; s.watch = function (...a) { s.watch = watch; done((a[0] as { samples: number }).samples); watch.apply(s, a); }; }));
+    expect(samples, 'the way this is about').toBe(more ? 4 : 0);
+    await page.waitForTimeout(500);
+    const { left, right, ground } = await highAndLow(page);
+    for (const c of [left, right]) { expect(c[1], 'in the colour of the ground').toBeGreaterThan(60); expect(c[1]! - c[0]!).toBeGreaterThan(25); }
+    expect(Math.abs(left[1]! - right[1]!), 'the same for both').toBeLessThan(6);
+    expect(ground[1], 'the ground is still there').toBeGreaterThan(60);
+    expect(await glErrors(page)).toBe(0);
+  });
+}
+
+test('what lies in the dark on a table stays in the dark', async ({ page }) => {
+  await open(page, 'mode=game&pad=off&drive=above&bare=table');
+  await expect.poll(async () => (await sky(page)).looks, { timeout: 15000 }).toBeGreaterThan(5);
+  expect((await sky(page)).shown).toBe(false);
+  const { left, right } = await highAndLow(page);
+  for (const c of [left, right]) expect(Math.max(...c.slice(0, 3))).toBeLessThan(12);
+});
+
+test('the sky goes when the page itself looks up to the horizon: what is black there is meant so', async ({ page }) => {
+  await open(page, 'mode=game&pad=off&drive=above&bare');
+  await expect.poll(async () => (await sky(page)).shown, { timeout: 15000 }).toBe(true);
+  await page.evaluate(() => { (window as unknown as { cue: boolean }).cue = true; });
+  await expect.poll(async () => (await sky(page)).shown).toBe(false);
+  expect((await sky(page)).over).toBe(true);
 });
 
 const unitsInMeter = (page: Page) => page.evaluate(() => (window.__tab2vr.report() as { worldSize: { meter: number } | null }).worldSize?.meter);

@@ -1023,7 +1023,10 @@ if (drive === 'board') {
 }
 // The world from above, on a large field.
 if (unit !== 1) { camera.far *= unit; camera.updateProjectionMatrix(); }
-if (drive === 'above') scene.add(new THREE.Mesh(new THREE.PlaneGeometry(200 * unit, 200 * unit).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x305030 })));
+const bare = params.get('bare'); // ?drive=above&bare: nothing is painted where the world ends, and that is at the horizon; bare=table: a short way off already
+if (bare !== null) { scene.background = null; camera.far = 8000; camera.updateProjectionMatrix(); }
+if (drive === 'above' && bare !== null && bare !== 'table') scene.add(new THREE.Mesh(new THREE.PlaneGeometry(12000, 12000).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x40a060 })));
+else if (drive === 'above') scene.add(new THREE.Mesh(new THREE.PlaneGeometry(200 * unit, 200 * unit).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x305030 })));
 function move(): void {
   if (!drive) return;
   if (drive === 'range') return;

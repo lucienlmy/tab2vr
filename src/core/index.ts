@@ -36,6 +36,7 @@ import { CAREFUL_NAMES, pedalNames, HoldButton, MenuPresses, readHands, VirtualG
 import { ButtonHelp } from './button-help';
 import { ControlChoice, type Vec } from './controls';
 import { AimDepth } from './aim-depth';
+import { endsBelow, FarSky } from './far-sky';
 import { FromAbove, liftedBy } from './from-above';
 import { FromBelow, type Pane } from './from-below';
 import { WorldSize } from './world-size';
@@ -311,6 +312,8 @@ export class Tab2VR {
   /** pages without a profile: what their camera goes round, and how far away is what it aims at */
   private readonly orbit = new Orbit();
   private aimDepth: AimDepth | null = null;
+  /** What a page that looks down on its world has left out. */
+  private farSky: FarSky | null = null;
   /** The same for the line of the player's own hand: in the third person it is another one. */
   private handDepth: AimDepth | null = null;
   /** What is nearer than that on the hand's line may be the hero; 0: nobody asks. */
@@ -1069,7 +1072,8 @@ export class Tab2VR {
       r.setRenderTarget(eyeFrames!.target);
       this.mainDrawn = eyeFrames!.drawn = true;
     }
-    const world = () => { v.graphics.draw(this.frameStats.frames, this.settings, drawn); }, line = fire?.(), into = r.getRenderTarget() as WebGLRenderTarget | null;
+    const bare = () => { v.graphics.draw(this.frameStats.frames, this.settings, drawn); }, line = fire?.(), into = r.getRenderTarget() as WebGLRenderTarget | null;
+    const world = main && into && v.depth === 1 && this.farSky ? () => { this.underSky(v, into, args[0] as Scene, args[1] as PerspectiveCamera, bare); } : bare;
     try {
       if (main && line && into) this.aimDepth!.watch(into, args[1] as PerspectiveCamera, line.from, line.dir, this.orbit.radius ? this.orbit.radius + 0.5 : 0.7, () => this.watchHand(into, args[1] as PerspectiveCamera, world), this.orbit.reach);
       else if (main) world();
@@ -1084,6 +1088,16 @@ export class Tab2VR {
       else if (!toScreen && eyeFrames!.edges.has(target!) && !(args[1] as PerspectiveCamera).isPerspectiveCamera && onlyCovers(args[0] as Scene, args[1] as PerspectiveCamera)) eyeFrames!.edges.cover(drawn);
       else drawn();
     } finally { if (toScreen) r.setRenderTarget(target); }
+  }
+
+  private underSky(v: View, into: WebGLRenderTarget, scene: Scene, camera: PerspectiveCamera, draw: () => void): void {
+    const { rig, farSky } = this, eyeFrames = this.eyeFrames!, up: [number, number, number] = rig?.zUp ? [0, 0, 1] : [0, 1, 0];
+    if (!rig || !farSky || rig.round.middle || !camera.isPerspectiveCamera) return draw();
+    if (!eyeFrames.isSecond) {
+      const half = eyeFrames.pageHalf, e = eyeFrames.pageAt.elements, long = Math.hypot(e[8]!, e[9]!, e[10]!) || 1;
+      farSky.read(this.win.performance.now(), half === null ? null : endsBelow((e[8]! * up[0] + e[9]! * up[1] + e[10]! * up[2]) / long, half));
+    }
+    farSky.watch(into, camera, up, !!scene.background, draw);
   }
 
   /** Something with edges of its own goes straight into the headset's buffer. */
@@ -1913,6 +1927,8 @@ export class Tab2VR {
     if (this.controls) this.eyeFrames.poses = this.controls.channel === 'mouse' || this.controls.mouse ? 'none' : 'matrices';
     else if (this.picksPicture) this.eyeFrames.poses = 'matrices'; // a profile about the controls says nothing about when the page places its camera
     if (this.picksPicture) {
+      this.farSky?.dispose();
+      this.farSky = v.gpu ? null : new FarSky(v.renderer, (what) => { this.log.info(what); });
       this.aimDepth?.dispose();
       this.aimDepth = new AimDepth(v.renderer);
       this.handDepth?.dispose();
@@ -2515,6 +2531,7 @@ export class Tab2VR {
     this.hudNow = { frame: -1, flat: -Infinity, shape: { w: 1, h: 1 } };
     this.wholeEye = null;
     this.hudFailed = false;
+    this.attempt('sky', () => { this.farSky?.dispose(); this.farSky = null; });
     this.attempt('aim', () => { this.aimDepth?.dispose(); this.handDepth?.dispose(); this.aimDepth = this.handDepth = null; });
     this.attempt('shaders', () => patches?.restore());
     this.attempt('glass', () => glass?.restore());
