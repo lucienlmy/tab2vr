@@ -26,6 +26,8 @@ const NAMES: Record<string, string> = {
   rmb: 'Mouse2', 'right click': 'Mouse2', 'right mouse': 'Mouse2', 'right mouse button': 'Mouse2',
   wheel: 'Wheel', 'mouse wheel': 'Wheel', 'scroll wheel': 'Wheel',
 };
+/** The controllers of a headset have no D-pad: its four ways are on the ring. */
+const CROSS = /^d ?pad ?(?:(↑|up)|(↓|down)|(←|left)|(→|right))$/;
 const OPPOSITE = [['up', 'down'], ['left', 'right']] as const;
 
 // In a sentence only what can't be a usual word there; letters must be capitals.
@@ -148,6 +150,8 @@ export class Hints {
     const name = text.trim().toLowerCase().replace(/[-\s]+/g, ' ');
     if (sure && this.page.drags && /^(?:(?:left )?(?:click|mouse) ?(?:\+|&|and)? ?)?drag$/.test(name)) return { text: 'right stick' };
     if (name === 'mouse') return this.page.mouse ? { text: this.page.mouse.look ? 'right stick' : 'right controller' } : null;
+    const cross = CROSS.exec(name)?.slice(1).findIndex(Boolean);
+    if (cross !== undefined) return this.onRing('Pad' + (12 + cross));
     const letters = name.replace(/[ /]/g, '');
     if (/^[a-z]{2,4}$/.test(letters) && !(name in NAMES)) {
       const stick = this.stickOf([...letters].map((c) => 'Key' + c.toUpperCase()));

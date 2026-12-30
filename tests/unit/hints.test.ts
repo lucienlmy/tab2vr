@@ -355,6 +355,11 @@ describe('a game played with a gamepad whose signs name keys', () => {
   });
 });
 
+it('the controllers have no D-pad: a hint names the way to it on the ring', () => {
+  const h = new Hints({ padNames: {}, ring: () => ['KeyF', 'Pad12', 'Pad15', 'Pad13'] });
+  expect([h.cap('D-pad ↑'), h.cap('D-Pad Right'), h.cap('DPAD DOWN')]).toEqual(['Press right stick →', 'Press right stick ↓', 'Press right stick ←']);
+  expect(h.cap('D-pad ←')).toBeNull(); // not on it
+});
 it('a key that is only on the ring: the right stick is pressed and tilted to it', () => {
   let ring: string[] = ['KeyG', 'KeyF', 'KeyX'];
   const h = new Hints({ keys: { a: 'KeyE' }, ring: () => ring });

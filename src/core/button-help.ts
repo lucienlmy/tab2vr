@@ -238,7 +238,7 @@ export class ButtonHelp {
   }
 
   /** The keys on the ring, clockwise from the top. */
-  get ringed(): Array<string | undefined> { return this.on.controls.channel ? this.choices.map((c) => c.code) : []; }
+  get ringed(): Array<string | undefined> { return this.on.controls.channel ? this.choices.map((c) => c.code ?? (c.button === undefined ? undefined : 'Pad' + c.button)) : []; }
 
   get report(): object { return { rows: this.rows.map((r) => `${r.hand} ${r.part} ${r.how} ${r.text}`.replace(/ +/g, ' ')), ring: this.choices.map((c) => `${c.code ?? 'pad' + c.button} ${c.text}`), aloft: this.aloft.aloft, shown: this.shown }; }
 }
