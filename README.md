@@ -6,7 +6,7 @@
 
 ## Supported sites
 
-111 games and sites, by genre. Click a genre to open its list.
+112 games and sites, by genre. Click a genre to open its list.
 
 <details>
 <summary><b>Racing and rally (24)</b></summary>
@@ -66,7 +66,7 @@
 </details>
 
 <details>
-<summary><b>Shooters and fights (20)</b></summary>
+<summary><b>Shooters and fights (21)</b></summary>
 
 - [Dead Headway](https://dead-headway.vercel.app/): first-person shooter in a flooded subway station at night: restore the power, take the recorder off the train and get out alive. Your right hand aims, your head looks around freely. Right trigger: shoot, left trigger: aim down the sights, right grip: reload, B: other gun, left stick: walk (forward is where the gun points), left grip: run, right stick: turn, up to jump, down to crouch, A: use, X: flashlight, press the left stick: grenade, Y: pause. A small white cross shows where the shot goes. Scopes don't magnify in VR<br><br><a href="https://dead-headway.vercel.app/"><img src="pictures/dead-headway.jpg" width="600" alt="Dead Headway"></a>
 - [HELL DEBUG](https://html-classic.itch.zone/html/21740611/index.html): a voxel shooter in the spirit of DOOM: a small crab with a shotgun clears a server hell of bugs, four areas and a boss. In Russian. It also works on [its itch.io page](https://srtnk.itch.io/hell-debug): press **Run game** there first, then see [Games inside a frame](#games-inside-a-frame). Your right hand aims, your head looks around freely. Right trigger: shoot, left trigger or right grip: claw, also finishes off weak enemies, left stick: walk, right stick: turn, A: jump, left grip: dash, B: next weapon, Y: pause<br><br><a href="https://html-classic.itch.zone/html/21740611/index.html"><img src="pictures/hell-debug.jpg" width="600" alt="HELL DEBUG"></a>
@@ -88,6 +88,7 @@
 - [Mountain King](https://starknightt.github.io/mountain-king/) \*: a warrior in a red cape against one enemy, a mountain that stands up and fights. You see your warrior from behind. Press **Enter VR**, point at **wake the mountain** and choose how hard he hits; A skips the film before the fight. Left stick: walk, left grip: run, right stick: turn, right trigger: cut, A: heavy blow, left trigger: block, best at the moment his sword reaches you, B: roll, X: jump, right grip: heal, Y: pause; to go on, choose **keep fighting** with the ray. It draws with WebGPU and needs [a browser flag](#sites-that-draw-with-webgpu). If it stutters, open it with `?q=low` at the end of the address; `?q=high` looks best and is heavy. It was played only with an emulated headset so far, and how fast it runs on a strong graphics card is not known<br><br><a href="https://starknightt.github.io/mountain-king/"><img src="pictures/mountain-king.jpg" width="600" alt="Mountain King"></a>
 - [Halflight](https://jasonmichalas.github.io/halflight/) \*: a duel of two samurai on shallow water under an eclipse, seen from the side. You draw your blows: hold the right trigger, draw a line, a triangle, a circle, a square or a half-moon in the air with the right hand, and let go. A short press is a quick cut. Left trigger: guard, left stick: move, up: jump, down: crouch, left grip: dash, A and B: kicks, Y: pause. Press the right stick and tilt it for more moves. Begin with **Practice**<br><br><a href="https://jasonmichalas.github.io/halflight/"><img src="pictures/halflight.jpg" width="600" alt="Halflight"></a>
 - [Wreckchair](https://wreckchair.vercel.app/) \*: eight armoured wheelchairs ram each other in a fairground arena, five rounds to a match. Hit the others from behind, at the red lamp, and guard your own back. Left stick: drive and turn, A: shove, B: your driver's ability, press the right stick: camera distance, Y: pause. When you are knocked out, aim with the left stick and throw things with A, or press B to skip ahead. Between rounds you buy parts: point at a card and pull the trigger, X: ready<br><br><a href="https://wreckchair.vercel.app/"><img src="pictures/wreckchair.jpg" width="600" alt="Wreckchair"></a>
+- [Torchlight Depths](https://loktar00.github.io/llm-test-pages/iso-dungeon-opus56/) \*: a lone hero with a torch and a sword fights rats, slimes and skeletons, room by room, down a dark dungeon. You look down on it from above. Left stick: walk, A or X: strike, B or right grip: dodge, left grip: drink a potion, hold the left grip and press Y: torch, right stick: turn the view. The game has no pause, and when you do nothing for a few seconds, the hero goes on by himself; any button gives him back to you<br><br><a href="https://loktar00.github.io/llm-test-pages/iso-dungeon-opus56/"><img src="pictures/torchlight-depths.jpg" width="600" alt="Torchlight Depths"></a>
 
 </details>
 
@@ -191,7 +192,7 @@
 
 </details>
 
-24 of them have their own settings built in. The other 87 are marked with \*: tab2vr works out by itself how to show and control these. They were played through their first minutes with controllers only, with an emulated headset. Their buttons are in [Games that are not on the list](#games-that-are-not-on-the-list).
+24 of them have their own settings built in. The other 88 are marked with \*: tab2vr works out by itself how to show and control these. They were played through their first minutes with controllers only, with an emulated headset. Their buttons are in [Games that are not on the list](#games-that-are-not-on-the-list).
 
 The pictures were not taken in VR. They belong to the authors of the sites: some are their own promotional pictures, the others are screenshots. The pictures of [Tailfin](https://github.com/felixpy/tailfin) (© Felix Yang) and [The Golden Line](https://github.com/StarKnightt/golden-line) (© Prasenjit (StarKnightt)) come from their repositories, under the MIT license. If you are an author and want a picture changed or removed, open an [issue](https://github.com/neokrasav4ik/tab2vr/issues).
 
