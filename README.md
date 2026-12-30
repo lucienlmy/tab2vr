@@ -6,7 +6,7 @@
 
 ## Supported sites
 
-106 games and sites, by genre. Click a genre to open its list.
+107 games and sites, by genre. Click a genre to open its list.
 
 <details>
 <summary><b>Racing and rally (24)</b></summary>
@@ -118,12 +118,13 @@
 </details>
 
 <details>
-<summary><b>Air and space combat (4)</b></summary>
+<summary><b>Air and space combat (5)</b></summary>
 
 - [SKYFLARE](https://skyflare-game.vercel.app/): jet combat over a coast. Left stick: steer, right trigger: guns, right grip: missile, A: drift, X: boost, left trigger: brake, left grip: special weapon, B: look back, Y: next target, press the left stick to pause<br><br><a href="https://skyflare-game.vercel.app/"><img src="pictures/skyflare.jpg" width="600" alt="SKYFLARE"></a>
 - [Canyon Flight](https://canyon-flight-skyduel.netlify.app/) \*: duels of fighter jets between mountains. Choose **START DUEL**. Left stick: fly, right trigger: boost, left trigger: brake, A: pulse gun, B: missile, X: follow the other plane, left grip: roll, Y: pause<br><br><a href="https://canyon-flight-skyduel.netlify.app/"><img src="pictures/canyon-flight.jpg" width="600" alt="Canyon Flight"></a>
 - [Squadron X](https://x.danielfarina.com/): space combat from inside the cockpit of a star fighter, with missions from asteroid fields to canyons. Left stick: steer, right stick: roll, and up / down for more or less throttle, right trigger: guns, right grip: torpedo, left trigger: boost, A: next target, B: shield, X: cockpit or view from behind, Y: pause. The game sometimes turns your view towards an enemy by itself: press the left grip once after the page has loaded to stop that. There is no crosshair in VR yet: aim by your own shots, they fly straight ahead<br><br><a href="https://x.danielfarina.com/"><img src="pictures/squadron-x.jpg" width="600" alt="Squadron X"></a>
 - [AFTERWAKE](https://afterwake.affablecoin32.chatgpt.site/) \*: a fast chase of jets over a stormy sea, between islands and giant ruined arches. Choose **START ARCADE**. Left stick: steer, right trigger: speed up, left trigger: brake, Y: pause<br><br><a href="https://afterwake.affablecoin32.chatgpt.site/"><img src="pictures/afterwake.jpg" width="600" alt="AFTERWAKE"></a>
+- [Below the Radar](https://below-the-radar.mindblown.ai/) \*: a fighter jet low over a river in the Grand Canyon, with three missions to fly in any order. Press **Enter VR**, point at **Start**, then **Briefing**, wait until the flight is ready and choose **Launch**. You see your plane from behind. Left stick: steer, right trigger: faster, left trigger: brake, X: guns, A: missile when the target is locked, B: flares, left grip / right grip: dash left / right, press the left stick: boost, right stick: look around, Y: pause; point at **Resume** and pull the trigger to go on. The view from the cockpit is in the ring: press the right stick and tilt it to **Camera**. It draws with WebGPU and needs [a browser flag](#sites-that-draw-with-webgpu)<br><br><a href="https://below-the-radar.mindblown.ai/"><img src="pictures/below-the-radar.jpg" width="600" alt="Below the Radar"></a>
 
 </details>
 
@@ -186,7 +187,7 @@
 
 </details>
 
-24 of them have their own settings built in. The other 82 are marked with \*: tab2vr works out by itself how to show and control these. They were played through their first minutes with controllers only, with an emulated headset. Their buttons are in [Games that are not on the list](#games-that-are-not-on-the-list).
+24 of them have their own settings built in. The other 83 are marked with \*: tab2vr works out by itself how to show and control these. They were played through their first minutes with controllers only, with an emulated headset. Their buttons are in [Games that are not on the list](#games-that-are-not-on-the-list).
 
 The pictures were not taken in VR. They belong to the authors of the sites: some are their own promotional pictures, the others are screenshots. The pictures of [Tailfin](https://github.com/felixpy/tailfin) (© Felix Yang) and [The Golden Line](https://github.com/StarKnightt/golden-line) (© Prasenjit (StarKnightt)) come from their repositories, under the MIT license. If you are an author and want a picture changed or removed, open an [issue](https://github.com/neokrasav4ik/tab2vr/issues).
 
