@@ -55,7 +55,8 @@ test('the button that starts the game gives an empty name first, also when it wa
     menu.innerHTML = `<div><input id="a" placeholder="Your name" ${size}><button id="look" ${size}>Colours</button><button id="go" ${size}>Join the race</button><button id="play" ${size}>Play now</button></div>
       <form id="f"><input id="b" name="nickname" required ${size}><button id="send" ${size}>OK</button></form>
       <section><input id="c" placeholder="Pilot" ${size}><button id="wait" disabled ${size}>Hangar</button></section>
-      <form id="s"><input id="d" name="username" ${size}><input id="p" type="password" ${size}><button id="in" ${size}>Start</button></form>`;
+      <form id="s"><input id="d" name="username" ${size}><input id="p" type="password" ${size}><button id="in" ${size}>Start</button></form>
+      <div><input id="e" aria-label="Kaptan adı" name="name" ${size}><p><button aria-label="Kapat" ${size}>×</button><button id="gorev" ${size}>Göreve başla</button></p></div>`;
     const value = (id: string) => document.querySelector<HTMLInputElement>(id)!.value;
     document.querySelector('#look')!.addEventListener('click', () => w.told.push('look ' + value('#a')));
     document.querySelector('#go')!.addEventListener('click', () => { w.told.push('go ' + value('#a')); document.querySelector<HTMLInputElement>('#a')!.value = ''; });
@@ -64,6 +65,7 @@ test('the button that starts the game gives an empty name first, also when it wa
     document.querySelector('#s')!.addEventListener('submit', (e) => { e.preventDefault(); w.told.push('account ' + value('#d')); });
     document.querySelector('#c')!.addEventListener('input', () => { document.querySelector<HTMLButtonElement>('#wait')!.disabled = !value('#c'); });
     document.querySelector('#wait')!.addEventListener('click', () => w.told.push('hangar ' + value('#c')));
+    document.querySelector('#gorev')!.addEventListener('click', () => w.told.push('duty ' + value('#e')));
   });
   await expect.poll(() => mode(page)).toBe('menu');
   const told = () => page.evaluate(() => (window as unknown as { told: string[] }).told);
@@ -75,7 +77,8 @@ test('the button that starts the game gives an empty name first, also when it wa
   await press('#send');
   await press('#wait');
   await press('#in');
-  expect(await told()).toEqual(['look ', 'go Player', 'play Player', 'form Player', 'hangar Player', 'account ']);
+  await press('#gorev');
+  expect(await told()).toEqual(['look ', 'go Player', 'play Player', 'form Player', 'hangar Player', 'account ', 'duty Player']);
 });
 
 test('a small field at the edge that asks for a name is a menu, a field of a chat is not', async ({ page }) => {

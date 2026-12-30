@@ -21,6 +21,8 @@ const EMPTY = 'input:not([type]),input[type="text"]', SECRET = 'input[type="pass
 const JOIN = /^\W*(?:join|launch|go|let.?s go|ready|ride|drive|race|fly|fight|spawn|embark|connect|set off|поехали|в бой|вперёд)(?!\p{L})/iu;
 const NEAR = 4; // boxes around a button that says nothing of a start: more is not its form any more
 const isShown = (el: Element): boolean => { const r = el.getBoundingClientRect(); return r.width > 3 && r.height > 3 && el.checkVisibility({ opacityProperty: true, visibilityProperty: true }); };
+/** Is it the one button with words in the box: a window that asks for a name and has one way on, whatever the language. */
+const isOnly = (button: Element, box: Element): boolean => /\p{L}{2}/u.test(button.textContent ?? '') && [...box.querySelectorAll('button,[role="button"],a[href]')].every((b) => b === button || !/\p{L}{2}/u.test(b.textContent ?? '') || !isShown(b));
 
 /**
  * The empty field for a name that a press on `button` leaves behind: a game answers that with a word under the field, or with a button that
@@ -29,11 +31,11 @@ const isShown = (el: Element): boolean => { const r = el.getBoundingClientRect()
 export function unnamed(button: Element, starts: boolean): HTMLInputElement | null {
   const form = (button as HTMLButtonElement).form ?? null, off = button.matches(':disabled'), sends = !!form && (button as HTMLButtonElement).type === 'submit';
   starts ||= JOIN.test(button.textContent ?? '');
-  if (!starts && !off && !sends) return null;
   for (let e: Element | null = button, i = 0; e; e = parentOf(e), i++) {
     if (!starts && i > NEAR && !(form && form.contains(e))) return null;
     const fields = [...e.querySelectorAll<HTMLInputElement>(EMPTY)].filter((f) => asksName(f) && !f.disabled && isShown(f));
     if (!fields.length) continue;
+    if (!starts && !off && !sends && !(i <= NEAR && isOnly(button, e))) return null;
     if ([...(fields[0]!.form ?? e).querySelectorAll(SECRET)].some(isShown)) return null;
     return fields.find((f) => !f.value.trim()) ?? null;
   }
