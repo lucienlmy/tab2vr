@@ -6,7 +6,7 @@
 
 ## Supported sites
 
-105 games and sites, by genre. Click a genre to open its list.
+106 games and sites, by genre. Click a genre to open its list.
 
 <details>
 <summary><b>Racing and rally (24)</b></summary>
@@ -154,7 +154,7 @@
 </details>
 
 <details>
-<summary><b>Calm walks and rides (7)</b></summary>
+<summary><b>Calm walks and rides (8)</b></summary>
 
 - [Old London Bridge](https://old-london-bridge-1600.denis-shiryaev.chatgpt.site/): a walk across London Bridge as it was around 1600, with houses and shops on it. Left stick: walk, right stick: turn, trigger: run, A: walk by itself, B: a note about the place, X: view from above, Y: menu<br><br><a href="https://old-london-bridge-1600.denis-shiryaev.chatgpt.site/"><img src="pictures/old-london-bridge.jpg" width="600" alt="Old London Bridge"></a>
 - [The Golden Line](https://starknightt.github.io/golden-line/): an endless steam train ride through the countryside, from golden hour into dusk. Right trigger: faster, left trigger: slower, A: driver's cab and back, B: window seat, X: view of the train, Y: beside the track, left grip: viaduct, right grip: tunnel. It draws with WebGPU and needs [a browser flag](#sites-that-draw-with-webgpu)<br><br><a href="https://starknightt.github.io/golden-line/"><img src="pictures/golden-line.jpg" width="600" alt="The Golden Line"></a>
@@ -163,6 +163,7 @@
 - [Echoes of Yonghe](https://owenli725.github.io/echoes-of-yonghe/) \*: a stroll through a Beijing temple garden in four seasons, with a cat, bells and small musical games. The buttons on the screen are in Chinese. Left stick: walk, right stick: turn, right trigger: pick what the right hand points at, B: through her eyes or from behind, A: the card of small games<br><br><a href="https://owenli725.github.io/echoes-of-yonghe/"><img src="pictures/echoes-of-yonghe.jpg" width="600" alt="Echoes of Yonghe"></a>
 - [No Dry Exit](https://nodryexit.com/) \*: a first-person puzzle about finding a way through a huge, quiet flooded city. The first loading can take several minutes. Choose **Begin** and skip the intro, then press **Enter VR**. Left stick: walk, right stick: turn, right trigger: pull a lever or use what is in front of you, Y: pause; point at **Continue** and pull the trigger to go on<br><br><a href="https://nodryexit.com/"><img src="pictures/no-dry-exit.jpg" width="600" alt="No Dry Exit"></a>
 - [Black Ice](https://flxrnc.github.io/black-ice/) \*: a snowy village at night under the northern lights, with a glowing fox to follow. Choose **Play**, then sweep your right hand from side to side to wipe the snow off your goggles: you can't walk before that. Left stick: walk, right stick: turn, left grip: faster, right trigger: pick up snow, again: throw it, left trigger: draw on the snow, A: take the shovel on the lake or put it down, press the left stick: make a snow angel, right grip: hide or show the list, hold it: back to the street, Y: pause; point at **Continue** and pull the trigger to go on<br><br><a href="https://flxrnc.github.io/black-ice/"><img src="pictures/black-ice.jpg" width="600" alt="Black Ice"></a>
+- [Veinwood](https://veinwood.vercel.app/) \*: a walk through an old town under the mountains that grew from one drawn map, with people to talk to, a tram and a giant globe on the square. Press **Enter VR** and choose **Walk in**. Left stick: walk, right stick: turn, push it up: take off, then up and down: rise and sink, hold the right grip: back on your feet, left grip: run, X: jump, A: talk, sit down or use what is in front of you, B: map; point at a place on it and pull the trigger to go there, Y: menu with the time of day; choose **Back to the walk** to go on<br><br><a href="https://veinwood.vercel.app/"><img src="pictures/veinwood.jpg" width="600" alt="Veinwood"></a>
 
 </details>
 
@@ -185,7 +186,7 @@
 
 </details>
 
-24 of them have their own settings built in. The other 81 are marked with \*: tab2vr works out by itself how to show and control these. They were played through their first minutes with controllers only, with an emulated headset. Their buttons are in [Games that are not on the list](#games-that-are-not-on-the-list).
+24 of them have their own settings built in. The other 82 are marked with \*: tab2vr works out by itself how to show and control these. They were played through their first minutes with controllers only, with an emulated headset. Their buttons are in [Games that are not on the list](#games-that-are-not-on-the-list).
 
 The pictures were not taken in VR. They belong to the authors of the sites: some are their own promotional pictures, the others are screenshots. The pictures of [Tailfin](https://github.com/felixpy/tailfin) (© Felix Yang) and [The Golden Line](https://github.com/StarKnightt/golden-line) (© Prasenjit (StarKnightt)) come from their repositories, under the MIT license. If you are an author and want a picture changed or removed, open an [issue](https://github.com/neokrasav4ik/tab2vr/issues).
 
