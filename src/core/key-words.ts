@@ -43,7 +43,7 @@ const KEYS_MORE = new RegExp(flags(`^\\s*(?:or|или)\\s+(?:(?:the|a)\\s+)?(${K
 /** "X could not open the link": that is somebody of this name. No key does anything of the kind. */
 const TELLS = /^(?:could|couldn['’]?t|cannot|can['’]t|did|didn['’]t|was|wasn['’]t)(?![\p{L}\w])/iu;
 /** "Tap [Space] when the circle is green", "Space during a slide to lunge": that is when to press it, not what it does. */
-const WHEN = /^\W*(?:when|whenever|while|during|until|once|if|as soon|then|когда|пока|во время|если)(?!\p{L})/iu;
+const WHEN = /^\W*(?:when|whenever|while|during|until|once|if|as|then|когда|пока|во время|если)(?!\p{L})/iu;
 /** "111 ms early", "+1": what has just happened, not what a key is called. */
 const COUNTS = /^\W*\d+(?:[.,]\d+)?(?:\s|$)/;
 /** "K" in a circle and "K.R.A" beside it: somebody in a list of the best, and the letter stands for his picture. */
@@ -73,6 +73,7 @@ const LIST = '(?:(?:hide|show|toggle|open|close)(?: ?(?:/|or|and) ?)?){1,2} (?:t
 const ACTS: Array<[Act, RegExp]> = ([
   ['other', 'record(?:ing)?|export|(?:(?:switch|change|cycle|toggle|select|next) (?:the )?)?(?:fir(?:e|ing) ?(?:modes?|selector)|select[- ]fire)'], // how the weapon fires is no shot
   ['other', '(?:lower|put away|stow) (?:the |your )?(?:weapons?|guns?)|(?:un)?holster|sheathe?|put away'], // empty hands: no other weapon comes
+  ['other', 'light (?:attacks?|blows?|hits?|strikes?|cuts?|slash(?:es)?|swings?|punch(?:es)?|kicks?)'], // no lamp
   ['other', LIST], // it lies over the game until it is put away
   ['again', 're-?start|try again|new (?:run|game|race|route)|start (?:race|over|again|the race)|retry|заново|рестарт'],
   ['respawn', 'respawn|reset|recover|unstuck|back (?:on|to)(?: the)? (?:road|street|track|trail|path|course|run|slope|piste)|flip (?:the )?(?:car|vehicle)|вернуть'],
@@ -339,7 +340,8 @@ export class KeyWords {
     // `KeyE: 'heavy', KeyL: 'heavy'`, and the page tells the player of E: a second key for the same needs no button of its own.
     const told = new Set(list.filter((r) => codesOf(r.keys).some((k) => LETTER.test(k) && shown.has(k))).map((r) => r.does));
     const again = (r: { keys: string; does: string }) => told.has(r.does) && codesOf(r.keys).every((k) => LETTER.test(k) && !shown.has(k)) && !/^(?:swap|items|move)$/.test(actOf(r.does));
-    for (const row of list) if (onlyKeys(row.keys) && !again(row)) for (const { keys, does } of eachOf(row.keys, row.does) ?? [row]) this.add({ keys: codesOf(keys).filter((k) => !shown.has(k)), does }, true);
+    const blows = list.some((r) => /^heavy$/i.test(r.does)); // beside "heavy" a "light" is a blow, no lamp
+    for (const row of list) if (onlyKeys(row.keys) && !again(row)) for (const { keys, does } of eachOf(row.keys, row.does) ?? [row]) this.add({ keys: codesOf(keys).filter((k) => !shown.has(k)), does: blows && /^light$/i.test(does) ? 'light attack' : does }, true);
     for (const w of this.words) if (!shown.has(w.code)) this.unseen.add(w.code);
     // Two keys of their own only to roll, and none to jump: nobody walks here, whatever the word for the turns is.
     if (this.way !== 'drive' && this.roll && !this.codeOf('jump') && list.some((p) => /^\W*roll(?: left\W+(?:and |or )?(?:roll )?right)?\W*$/i.test(p.does) && codesOf(p.keys).join() === this.roll!.join())) this.way = 'fly';
@@ -459,7 +461,7 @@ export class KeyWords {
     const each = many ? does.split(/\s+[·•|]\s+/) : [];
     if (each.length === keys.length && each.length > 1 && !keys.some((k) => /^Key[WASD]$|^Arrow/.test(k))) { keys.forEach((k, i) => this.add({ keys: [k], does: each[i]!, held, unsure, pressed, told }, list)); return; }
     const what = act === 'move' ? 'other' : act === 'other' && keys.includes('ShiftLeft') && QUICKER.test(does) ? 'sprint' : act; // "Shift to fly" is one more thing to press, no way to move about
-    if (what === 'other' && list && keys.length === 1 && /^Button[02]$/.test(keys[0]!) && !pressed && does.length < 19 && !/mouse|start|continue|select|play|resume|lock|click/i.test(does) && !this.labels.has(keys[0]!)) this.labels.set(keys[0]!, labelFrom(does));
+    if (what === 'other' && list && keys.length === 1 && /^Button[02]$/.test(keys[0]!) && !pressed && does.split(/[,;(]/)[0]!.length < 19 && !/mouse|start|continue|select|play|resume|lock|click/i.test(does) && !this.labels.has(keys[0]!)) this.labels.set(keys[0]!, labelFrom(does));
     // The wheel zooms a map or a camera, it does not aim; and the right button is on the left trigger, whatever a game does with it.
     if (what === 'aim' && keys.every((k) => k === 'Wheel')) return;
     if (list && !pressed && keys.length === 1 && keys[0] === 'Button2' && /^(?:use|throw|melee|shield)$/.test(what)) { if (!this.labels.has('Button2')) this.labels.set('Button2', labelFrom(does)); return; }

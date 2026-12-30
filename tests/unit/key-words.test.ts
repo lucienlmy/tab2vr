@@ -648,6 +648,8 @@ it('a list with a column for a gamepad gives each key its own words, and nothing
   const rows = (head: string, more = '') => `<dl>${head}${row(k('W', 'A', 'S', 'D'), 'left stick', 'move')}${row(k('shift'), 'LT', 'sprint')}${row(k('left click'), 'X', 'cut, up to three in a row')}${row(k('E'), 'Y', 'heavy blow')}`
     + `${row(k('right click'), 'LB', 'hold to block. press as his sword lands to throw him off balance')}${row(k('space'), 'B', 'roll')}${row(k('F'), 'A', 'jump over the ring when he stomps')}${row(k('R'), 'd-pad', 'heal, a few times a fight')}${more}</dl>`;
   const w = read(rows('<dt class="head">keyboard and mouse</dt><dd class="pad head">gamepad</dd><dd></dd>\n', row(k('mouse'), 'right stick', 'look') + row(k('esc', 'M'), 'menu', 'pause, sound')));
+  expect(w.labelOf('Button0')).toBe('Cut');
+  w.read(dom('<p><kbd>right click</kbd> as his sword reaches you</p>')); // when to press it is no name for it
   expect(['ShiftLeft', 'Button2', 'KeyE', 'Space', 'KeyF', 'KeyR'].map((c) => w.labelOf(c))).toEqual(['Sprint', 'Hold to block', 'Heavy blow', 'Roll', 'Jump over the ring', 'Heal']);
   expect(layoutOf('mouse', { flies: false, cursor: false, words: w })).toMatchObject({ 'right-trigger': 'Button0', 'left-trigger': 'Button2', 'left-grip': 'ShiftLeft', a: 'KeyE', b: 'Space', x: 'KeyF', 'right-grip': 'KeyR' });
   // no head that names a gamepad: every column is read, as before
@@ -677,4 +679,9 @@ it('a second key that a script has for the same thing takes no button from it', 
   const bare = new KeyWords();
   bare.readList(list);
   expect(bare.words.map((x) => x.code)).toEqual(['KeyE', 'KeyL', 'KeyR', 'KeyK']);
+  // beside "heavy" a "light" is a blow; alone it is a lamp
+  const blow = new KeyWords(), lamp = new KeyWords();
+  blow.readList([...list, { keys: 'J', does: 'light' }]);
+  lamp.readList([{ keys: 'J', does: 'light' }]);
+  expect([blow.actOf('KeyJ'), blow.labelOf('KeyJ'), lamp.actOf('KeyJ')]).toEqual(['other', 'Light attack', 'light']);
 });
