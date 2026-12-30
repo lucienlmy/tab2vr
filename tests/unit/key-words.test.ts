@@ -19,6 +19,17 @@ function dom(html: string): Element {
 const read = (html: string) => { const w = new KeyWords(); w.read(dom(html)); return w; };
 const list = (html: string) => Object.fromEntries(read(html).words.map((w) => [w.code.replace(/^Key/, ''), w.act]));
 
+it('"Y  Get out" under "RT  Accelerate" is a button of a gamepad, no key (Ruhrside)', () => {
+  const row = (cls: string) => (cap: string, does: string) => `<div>${cap.split('/').map((c) => `<kbd${cls}>${c}</kbd>`).join('<i>/</i>')}<span>${does}</span></div>`;
+  const rows = [['RT/LT', 'Accelerate / brake'], ['Left stick', 'Steer'], ['A', 'Handbrake'], ['B', 'Horn'], ['D-pad ↑', 'Change the view'], ['Y', 'Get out']] as const;
+  for (const cls of ['', ' class="pad"']) expect(read(`<div>${rows.map(([c, d]) => row(cls)(c, d)).join('')}</div>`).words).toEqual([]);
+  expect(read(`<div>${row(' class="pad"')('Y', 'Get in')}</div>`).words).toEqual([]);
+  // Keys stay keys: alone, among others, and beside a list of the gamepad.
+  const keys = [['F', 'Reload'], ['Space', 'Handbrake'], ['Y', 'Horn']] as const, keyboard = `<div>${keys.map(([c, d]) => row('')(c, d)).join('')}</div>`;
+  expect(read(keyboard).words.map((w) => w.code)).toEqual(['KeyF', 'Space', 'KeyY']);
+  expect(read(`<div>${keyboard}<div>${rows.map(([c, d]) => row('')(c, d)).join('')}</div></div>`).words.map((w) => w.code)).toEqual(['KeyF', 'Space', 'KeyY']);
+});
+
 it('the name of the game is no key with a name, though it ends with one', () => {
   const list = '<div><div><span>Space</span><span>Jump</span></div><div><span>Ctrl</span><span>Slide</span></div><div><span>R</span><span>Reload</span></div></div>';
   const under = (title: string, html: string) => {

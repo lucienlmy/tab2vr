@@ -493,7 +493,7 @@ export class KeyWords {
 
   /** Pairs keys with what stands beside them, in the smallest part of the page that has both. Returns what is still alone. */
   private last(el: Element, out: Array<Pair | Turns>, inside = false): Piece[] {
-    if (padStrip(el)) return [null];
+    if (padStrip(el) || padRow(el)) return [null];
     if (el.localName !== 'body' && PAD_ONLY.test(piecesOf(el))) return []; // "Hold View / Create" beside the key that does the same: no name for that key
     if (oneWord(el) || nameOfGame(el)) return [null];
     const hung = el.localName === 'button' ? hungOn(el) : null;
@@ -645,6 +645,23 @@ export function padStrip(el: Element): Array<{ sign: string; what: string; own: 
     sign = signs.length === 1 && signs[0]!.textContent?.trim() ? signs[0]! : null;
   }
   return shoulder && any > 2 && out.length > 2 ? out : null;
+}
+
+/** A name on a key cap that no keyboard has. */
+const PAD_CAP = /^(?:[LR][BT]|[LR]S(?: click)?|[LR][1-3]|d-?pad(?: ?(?:[↑↓←→]|up|down|left|right))?|(?:left|right) (?:stick|bumper|trigger)|(?:menu|view) button)$/i;
+const NAMED_PAD = /(?:^|[\s_-])(?:game)?pad(?:$|[\s_-])/i;
+const capsIn = (el: Node, out: Element[] = []): Element[] => {
+  for (const n of el.childNodes) { if (out.length > 40) break; if (n.nodeType === 1) { if ((n as Element).localName === 'kbd') out.push(n as Element); else capsIn(n, out); } }
+  return out;
+};
+/** Rows of the page, each a cap with its text: "RT  Accelerate", "Left stick  Steer", "Y  Get out". With names of a gamepad among them, and no key, that "Y" is a button too.
+ *  Or the page calls the cap one itself: `<kbd class="pad">Y</kbd>`. */
+function padRow(el: Element): boolean {
+  const caps = [...el.childNodes].filter((n): n is Element => (n as Element).localName === 'kbd'), said = (k: Element) => (k.textContent ?? '').trim(), pads = (k: Element) => PAD_SIGN.test(said(k)) || PAD_CAP.test(said(k));
+  if (!caps.length || !caps.every(pads)) return false;
+  if (caps.every((k) => NAMED_PAD.test(k.getAttribute?.('class') ?? '') || PAD_CAP.test(said(k)))) return true;
+  const list = el.localName === 'body' ? null : el.parentElement, all = list && list.localName !== 'body' ? capsIn(list) : [];
+  return all.length > 2 && all.length <= 40 && all.every(pads) && all.some((k) => PAD_CAP.test(said(k)));
 }
 
 /** The buttons of a gamepad that are nothing else: "X" is a key as well. */
