@@ -51,6 +51,9 @@ export class EyeMemory {
     this.given.clear();
   }
 
+  /** Has the page read something that it had drawn in an earlier frame? */
+  get remembers(): boolean { return this.remembered.size > 0; }
+
   draws(t: PageTexture): boolean { return this.own.has(t); }
 
   /** The page starts a frame of its own. */

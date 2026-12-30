@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CAREFUL_NAMES } from '../../src/core/input';
-import { Hints, isLikelyKey, makeRoom, withAside } from '../../src/core/hints';
+import { Hints, isLikelyKey, keyCapOf, makeRoom, withAside } from '../../src/core/hints';
 import { renameKeyCaps } from '../../src/core/key-caps';
 import { applyEdits, joinSticks, type TextItem } from '../../src/core/page-ui';
 import { matchesUrl } from '../../src/core/profile';
@@ -74,6 +74,16 @@ it('Pelagos: its hints name the buttons', () => {
 
 it('a bold W or 5 is not a key for certain', () => {
   expect(['E', 'Shift', 'WASD', 'W', '5'].map((k) => isLikelyKey(k, 'maybe'))).toEqual([true, true, true, false, false]);
+});
+
+it('a single letter in bold is a key where the ones beside it are keys', () => {
+  const line = (...words: string[]) => {
+    const all = words.map((w) => ({ localName: 'b', textContent: w, getAttribute: () => null, closest: () => null, childNodes: [], nextSibling: { textContent: ' pump for speed · ' } }) as unknown as Element);
+    for (const el of all) Object.assign(el, { parentElement: { children: all, childNodes: { length: 9 } } });
+    return keyCapOf(all[0]!, true);
+  };
+  expect(line('W', 'A D', 'space', 'esc')).toBe('yes');
+  expect(line('A', 'B', 'C')).toBe('maybe');
 });
 
 describe('makeRoom', () => {

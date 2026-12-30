@@ -1,6 +1,6 @@
 // WebGPU pages whose last step takes the pixels one by one (it sharpens, or adds grain) believe that the canvas is as large as their picture.
 // In the headset the picture may be smaller or larger than the eye: such a step would then fill a corner of the eye, or show a part of the picture.
-// It gets a canvas of the size the page has been told, and that is put into the eye as a whole. The same for WebGL: own-size.ts.
+// So would one that divides the number of a pixel by the size of the picture. It gets a canvas of the size the page has been told, and that is put into the eye as a whole. The same for WebGL: own-size.ts.
 import type { GpuRenderer } from './webgpu';
 import type { Material, Mesh, Object3D, WebGLRenderer, WebGLRenderTarget } from './three';
 import { baseCtor } from './three';
@@ -49,8 +49,46 @@ export function partOf(eye: { elements: ArrayLike<number> }): Part {
   return [(1 + (x - 1) * w) / 2, (1 - (y + 1) * h) / 2, w, h];
 }
 
-/** Does this shader read pixels by their number, at the place it draws? */
-export const readsPixels = (wgsl: string): boolean => /@builtin\(\s*position\s*\)/.test(wgsl) && /\btextureLoad\s*\(/.test(wgsl);
+const NAME = '[A-Za-z_]\\w*';
+/** Divided by, or as a part of something. */
+const over = (place: string): RegExp => new RegExp(`\\b${place}(?:\\.xy)?\\s*(?:\\+[^()+*/;]*\\)\\s*)?/\\s*(${NAME}(?:\\.${NAME})*)`, 'g');
+
+/** The parts of `text` between commas, as far as the bracket that closes it. */
+function partsOf(text: string): string[] {
+  const parts = [''];
+  let depth = 0;
+  for (const c of text) {
+    if (c === ')' && !depth) break;
+    depth += /[(<[]/.test(c) ? 1 : /[)>\]]/.test(c) ? -1 : 0;
+    if (c === ',' && !depth) parts.push(''); else parts[parts.length - 1] += c;
+  }
+  return parts.map((p) => p.trim());
+}
+
+/** Does it work out where in the picture it is from a size that the page keeps? three.js's own size, among its numbers of the pass, is always that of what it draws into. */
+function dividesByOwn(wgsl: string, place: string): boolean {
+  for (const [, by] of wgsl.matchAll(over(place))) if (!by!.startsWith('render.')) return true;
+  // In a function that the page has written itself: which of its parameters is the place?
+  for (const { 1: name, index, 0: start } of wgsl.matchAll(new RegExp(`\\bfn\\s+(${NAME})\\s*\\(`, 'g'))) {
+    const params = partsOf(wgsl.slice(index + start.length)).map((p) => p.split(':')[0]!.trim()), body = wgsl.slice(index + start.length).split(/\n?\bfn\s/, 1)[0]!;
+    for (const call of wgsl.matchAll(new RegExp(`(fn\\s+)?\\b${name}\\s*\\(`, 'g'))) {
+      if (call[1]) continue;
+      const given = partsOf(wgsl.slice(call.index + call[0].length)), k = given.findIndex((g) => new RegExp(`^${place}(?:\\.xy)?$`).test(g));
+      if (k < 0 || !params[k]) continue;
+      for (const [, by] of body.matchAll(over(params[k]!))) {
+        const size = given[params.indexOf(by!)];
+        if (size && !size.startsWith('render.')) return true;
+      }
+    }
+  }
+  return false;
+}
+
+/** Does this shader read pixels by their number, at the place it draws, or find its place by a size of the page's own? */
+export function readsPixels(wgsl: string): boolean {
+  const place = new RegExp(`@builtin\\(\\s*position\\s*\\)\\s*(${NAME})`).exec(wgsl)?.[1];
+  return !!place && (/\btextureLoad\s*\(/.test(wgsl) || dividesByOwn(wgsl, place));
+}
 
 export class GpuCanvas {
   private readonly backend: Backend;

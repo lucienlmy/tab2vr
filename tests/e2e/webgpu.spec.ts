@@ -1706,3 +1706,30 @@ test('steps: a drop on the glass, in the middle of the page\'s pixels, is straig
     expect(Math.abs(seen[0]![e].y - seen[1]![e].y), e).toBeLessThan(0.01);
   }
 });
+
+test('steps: a page that finds its place in the picture by a size of its own, and bends the picture like a lens: it fills both eyes, and everything is where it is without that', async ({ context }, info) => {
+  const seen: Array<Awaited<ReturnType<typeof eyes>>> = [];
+  for (const bend of ['', '&bend=0.3']) {
+    const page = await context.newPage(), errors = await open(page, `mode=glass${bend}`);
+    await headsetLenses(page);
+    await enterVr(page);
+    await zeroSettled(page);
+    if (bend) await expect.poll(async () => (await report(page)).log.join(), { timeout: 30_000 }).toContain('bends it like a lens');
+    const before = await xrFrames(page);
+    await expect.poll(() => xrFrames(page), { timeout: 20_000 }).toBeGreaterThan(before + 3);
+    await expect.poll(async () => (await eyes(page, 'red')).left.count, { timeout: 20_000 }).toBeGreaterThan(50);
+    seen.push(await eyes(page, 'red'));
+    await info.attach(`glass${bend}`, { body: await page.screenshot(), contentType: 'image/png' });
+    if (!bend) expect((await report(page)).log.join()).not.toContain('bends it');
+    expect(errors).toEqual([]);
+    await page.close();
+  }
+  info.annotations.push({ type: 'numbers', description: JSON.stringify(seen) });
+  // The box is straight ahead: its middle is that of each lens, and a little to the side because it is near.
+  expect(Math.abs((seen[0]!.left.x + seen[0]!.right.x) / 2 - 0.5), 'the whole picture, not a corner of it').toBeLessThan(0.02);
+  for (const s of seen) expect(Math.abs(s.left.y - s.right.y)).toBeLessThan(0.005);
+  for (const e of ['left', 'right'] as const) {
+    expect(Math.abs(seen[0]![e].x - seen[1]![e].x), e).toBeLessThan(0.01);
+    expect(Math.abs(seen[0]![e].y - seen[1]![e].y), e).toBeLessThan(0.01);
+  }
+});

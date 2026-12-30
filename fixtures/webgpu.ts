@@ -1,6 +1,6 @@
 // Test scene on WebGPURenderer.
 //   ?behind=sky    raf, closed, steps: the canvas can be seen through, and the page has a sky behind it
-//   ?mode=raf | animloop | pipeline | closed | r3f | ball | steps | window | cards
+//   ?mode=raf | animloop | pipeline | closed | r3f | ball | steps | window | cards | glass
 //       pipeline: the page draws through a RenderPipeline with bloom; closed: the same, with a transparent sky,
 //       a camera on its own layer and a pipeline that hides its nodes in a function; r3f: like React Three Fiber,
 //       hands its loop to renderer.xr when a session starts, and keeps the usual one; ball: the pipeline draws a ball
@@ -55,7 +55,7 @@
 //   ?pad=off                            never asks for a gamepad
 //   ?webgl                              WebGPURenderer without WebGPU
 import * as THREE from 'three/webgpu';
-import { Fn, cameraPosition, float, getViewPosition, ivec2, length, mix, modelWorldMatrix, mrt, normalize, output, velocity, pass, positionView, reflector, rtt, screenCoordinate, screenSize, screenUV, texture, uniform, uv, vec2, vec3, vec4 } from 'three/tsl';
+import { Fn, cameraPosition, float, getViewPosition, ivec2, length, mix, modelWorldMatrix, mrt, normalize, output, velocity, pass, positionView, reflector, rtt, sampler, screenCoordinate, screenSize, screenUV, texture, uniform, uv, vec2, vec3, vec4, wgslFn } from 'three/tsl';
 import { afterImage } from 'three/examples/jsm/tsl/display/AfterImageNode.js';
 import { bloom } from 'three/examples/jsm/tsl/display/BloomNode.js';
 import { gaussianBlur } from 'three/examples/jsm/tsl/display/GaussianBlurNode.js';
@@ -377,6 +377,33 @@ if (mode === 'steps') {
     picture.value = pictures[turn]!.texture;
     light.value = lights[turn]!.texture;
     if (!pairs) draw(finish, null);
+    renderer.toneMapping = toneMapping;
+  };
+}
+if (mode === 'glass') { // the page keeps the size of its picture itself, 0.8 of its window, and its only step divides the number of a pixel by that; `&bend=0.2`: it bends the picture around its middle like a lens
+  const world = new THREE.RenderTarget(1, 1, { type: THREE.HalfFloatType }), res = uniform(new THREE.Vector2()), bend = uniform(Number(params.get('bend') ?? 0));
+  const show = wgslFn(`fn show(p: vec2f, res: vec2f, bend: f32, src: texture_2d<f32>, s: sampler) -> vec4f {
+    let raw = p / res - 0.5;
+    return vec4f(textureSampleLevel(src, s, raw * (1.0 + bend * dot(raw, raw)) / (1.0 + bend * 0.5) + 0.5, 0.0).rgb, 1.0);
+  }`);
+  const picture = texture(world.texture), material = new THREE.MeshBasicNodeMaterial();
+  material.fragmentNode = show({ p: screenCoordinate.xy, res, bend, src: picture, s: sampler(picture) });
+  const quad = new THREE.QuadMesh(material), size = () => {
+    const [w, h] = [innerWidth, innerHeight].map((n) => Math.round(n * 0.8)) as [number, number];
+    renderer.setPixelRatio(1);
+    renderer.setSize(w, h, false);
+    res.value.set(w, h);
+    world.setSize(w, h);
+  };
+  addEventListener('resize', size);
+  size();
+  steps = () => {
+    const { toneMapping } = renderer;
+    renderer.toneMapping = THREE.NoToneMapping;
+    renderer.setRenderTarget(world);
+    renderer.render(scene, camera);
+    renderer.setRenderTarget(null);
+    quad.render(renderer);
     renderer.toneMapping = toneMapping;
   };
 }

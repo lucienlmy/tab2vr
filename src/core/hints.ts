@@ -216,6 +216,8 @@ function nameOf(control: Control): Label {
   return hold ? { text, how: 'hold' } : m?.[2] === 'press' ? { text, how: 'press' } : { text };
 }
 
+/** The name of a key, and never a grade or a number. */
+const SURELY = /^(?:space(?:bar)?|shift|ctrl|esc(?:ape)?|tab|w ?a ?s ?d|[lr]mb)$/i;
 const PEDAL = /^(?:gas|brake|faster|slower)$/;
 // "W · Forward", also in the language that the page has chosen by the browser.
 const ONWARD = /^(?:forwards?|ahead|вперёд|вперед|vorwärts|avan[cçz]\p{L}*|acc?[eé]l[eé]r\p{L}*|beschleunig\p{L}*|前[进進])(?!\p{L})/iu;
@@ -237,7 +239,9 @@ export function keyCapOf(el: Element, caught = false): 'yes' | 'maybe' | 'no' {
   if (el.localName === 'kbd' || /(?:^|[-_\s])(?:key|kbd|keycap)(?:$|[-_\s])/i.test(el.getAttribute('class') ?? '')) return 'yes';
   const does = el.closest('[aria-keyshortcuts]')?.getAttribute('aria-keyshortcuts')?.toLowerCase().split(/\s+/); // a page says itself which keys do what the button does
   if (does?.includes((el.textContent ?? '').trim().toLowerCase())) return 'yes';
-  return /^(?:b|strong|dt)$/.test(el.localName) && /^\s*[a-z]/i.test(textAfter(el)) && !UNIT.test(textAfter(el)) ? 'maybe' : 'no';
+  if (!/^(?:b|strong|dt)$/.test(el.localName) || !/^\s*[a-z]/i.test(textAfter(el)) || UNIT.test(textAfter(el))) return 'no';
+  // "<b>W</b> pump · <b>space</b> crouch": where the others are keys, so is a single letter.
+  return [...el.parentElement?.children ?? []].some((o) => o !== el && o.localName === el.localName && SURELY.test((o.textContent ?? '').trim())) ? 'yes' : 'maybe';
 }
 
 function textAfter(el: Element): string {

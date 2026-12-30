@@ -8,6 +8,20 @@ test('a shader that reads pixels by their number', () => {
   expect(readsPixels('fn main( @location( 0 ) uv : vec2<f32> ) { textureLoad( a, vec2i( uv ), 0 ); }')).toBe(false);
 });
 
+test('a shader that divides the number of a pixel by the size that the page keeps of its picture', () => {
+  const main = (code: string): string => `fn main( @builtin( position ) fragCoord : vec4<f32> ) -> Out { ${code} }`;
+  const finish = (code: string): string => `fn other ( a : f32 ) -> f32 { return a; }\nfn finish ( p: vec2f, res: vec2f, src: texture_2d<f32> ) -> vec4f { ${code} }\n`;
+  const call = main('output.color = finish( fragCoord.xy, object.nodeUniform0, nodeUniform1 );'), uv = 'let raw = p / res; return textureSampleLevel( src, s, raw, 0.0 );';
+  expect(readsPixels(finish(uv) + call)).toBe(true);
+  expect(readsPixels(finish('let raw = (p + 0.5) / res;') + call)).toBe(true);
+  expect(readsPixels(main('nodeVar0 = ( fragCoord.xy / object.nodeUniform3 );'))).toBe(true);
+  // three.js's own size is that of what it draws into, and a grain is not about the size at all
+  expect(readsPixels(main('nodeVar0 = ( fragCoord.xy / render.nodeUniform3 );'))).toBe(false);
+  expect(readsPixels(finish(uv) + call.replace('object.nodeUniform0', 'render.nodeUniform0'))).toBe(false);
+  expect(readsPixels(finish('return vec4f( fract( sin( dot( p, vec2f( 12.9, 78.2 ) ) ) * 43758.5 ) );') + call)).toBe(false);
+  expect(readsPixels(finish(uv) + main('output.color = finish( nodeVarying0, object.nodeUniform0, nodeUniform1 );'))).toBe(false);
+});
+
 test("the canvas is of the headset's own format, also when that changes: three.js takes both for one kind of target", () => {
   class Dispatcher {}
   class Target extends Dispatcher {

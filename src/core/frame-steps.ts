@@ -7,9 +7,10 @@ import { Left, shared, unround, withAreaLimit, withoutLimits, type Detail } from
 import type { Eye } from './eye-pipeline';
 import type { Corners, FlatWorld } from './flat-world';
 import { holdMatrices, withSize } from './eye-pipeline';
-import { GpuCanvas, partOf, type Part } from './gpu-canvas';
+import { type Backend as Card, type Bent, GpuCanvas, partOf, type Part } from './gpu-canvas';
+import { GpuLens, growOf, reachOf, straightAhead } from './gpu-lens';
 import { quadsAtOnce, type Builder } from './quads-at-once';
-import { evenLens, boxesOf, withBox, withWindow, standsWith } from './eye-frames';
+import { boxesOf, withBox, withWindow, standsWith } from './eye-frames';
 import { EyeMemory, isSummary, type PageTexture } from './eye-memory';
 import { shiftOfLens, type LensMiddle, type Shift } from './lens-middle';
 import { eyeLens, EyeNumbers, shiftOf, type Made, type Target } from './eye-numbers';
@@ -105,7 +106,14 @@ export class FrameSteps {
   private steps: Step[] = [];
   private eyes: readonly Eye[] = [];
   /** The page only knows lenses that look straight ahead: it draws such a picture, a little larger, and each eye shows its part of it. Null: no need. */
-  private even: { parts: Part[]; grow: readonly [number, number] } | null = null;
+  private even: { parts: Part[]; grow: readonly [number, number]; /** the page bends its picture like the lens of a camera */ bent: Bent | null } | null = null;
+  private readonly lensOf: GpuLens;
+  /** What the page's last step was when its lens was last asked about. */
+  private lensFor: unknown = null;
+  /** The eyes with the lenses of the headset. */
+  private real: readonly Eye[] = [];
+  /** The page's picture of white spots. */
+  private spots: GPUTexture | null = null;
   /** The page has laid something over its finished picture. */
   private lies = false;
   private target: WebGLRenderTarget | null = null;
@@ -180,7 +188,15 @@ export class FrameSteps {
     private readonly middle: LensMiddle,
     /** The page draws its world with a flat camera: it is seen through a window. */
     readonly window: FlatWorld | null = null,
+    /** The page is known to bend its picture, `k` as in `reachOf`; 0: it does not any more. */
+    bent: (k: number) => void = () => {},
   ) {
+    this.lensOf = new GpuLens(gpu.backend as unknown as Card, (bend) => {
+      const { target, real } = this, k = bend ? reachOf(bend) : 1;
+      if (!target || this.lies) return;
+      this.even = bend ? { parts: [], grow: growOf(real, k, target.width * this.scale(), target.height * this.scale()), bent: { bend, k } } : null;
+      bent(bend ? k : 0);
+    });
     this.numbers = new EyeNumbers(camera);
     this.numbers.pictures = () => this.sizes();
     this.memory = new EyeMemory(gpu);
@@ -257,7 +273,7 @@ export class FrameSteps {
       withSize(this.renderer as never, this.width, this.height, () => {
         this.asOnScreen(target, ratio, () => { try { ran = page(); } finally { this.numbers.pause(); this.running = false; } });
         this.showAtOnce(last);
-        if (this.drew) { this.others(); if (!this.window) this.seeEven(); }
+        if (this.drew) { this.others(); if (!this.window) { this.seeEven(); this.seeLens(); } }
       });
     } finally {
       if (this.drew) { this.skipped = 0; this.dark = false; this.steady++; } else { this.steps = last; this.steady = 0; }
@@ -377,6 +393,7 @@ export class FrameSteps {
     this.memory.dispose();
     this.homes.dispose();
     this.canvas.dispose();
+    this.lensOf.dispose();
     this.steps = [];
   }
 
@@ -483,9 +500,10 @@ export class FrameSteps {
   private look(what?: 'world' | 'again'): readonly Eye[] {
     const eyes = this.place(what), { even } = this;
     if (this.window) { this.lensOfEye = eyes[0]!.projectionMatrix.clone(); return this.window.look(eyes); }
+    this.real = eyes;
     if (!even) return eyes;
     even.parts = eyes.map((e) => partOf(e.projectionMatrix));
-    return eyes.map((e) => ({ matrixWorld: e.matrixWorld, projectionMatrix: evenLens(e.projectionMatrix.clone(), e.projectionMatrix) }));
+    return eyes.map((e) => straightAhead(e, even.bent?.k ?? 1));
   }
 
   /** From the next frame on. What the page lays over its finished picture would not go through the part: such a page keeps its lenses. */
@@ -494,8 +512,30 @@ export class FrameSteps {
     if (shown > 1) { this.lies = true; this.even = null; }
     if (this.even || this.lies || !this.numbers.evenOnly || !this.eyes.length || shown !== 1) return;
     const off = [8, 9].map((k) => 1 + Math.max(...this.eyes.map((e) => Math.abs(e.projectionMatrix.elements[k]!)))) as [number, number];
-    if (off[0] > 1.001 || off[1] > 1.001) this.even = { parts: [], grow: off };
+    if (off[0] > 1.001 || off[1] > 1.001) this.even = { parts: [], grow: off, bent: null };
   }
+
+  /** After the picture of a frame: now and then the page's steps run once more for white spots in the place of its world, and nobody sees that. */
+  private seeLens(): void {
+    const { steps, lensOf: { news } } = this, last = steps.filter((s) => s.toScreen), world = this.world();
+    // What the page remembers of its last pictures, and what it measures in them, would be the spots.
+    if (last.length !== 1 || !last[0]!.object || this.lies || this.memory.remembers || steps.some((s) => !s.object && s.readings?.length)) return;
+    if (!steps.some((s) => s.camera && s.object === world && !s.toScreen)) return;
+    const made = last[0]!.state.look?.material ?? null;
+    if (made !== this.lensFor) { this.lensFor = made; news.changed(); }
+    if (!news.due()) return;
+    const i = this.eyes.length - 1, back = this.numbers.toEye(i, world), now = this.stateNow(null, this.renderer.getRenderTarget() as WebGLRenderTarget | null);
+    try {
+      this.lensOf.look(() => {
+        this.spots = null;
+        for (const step of steps) if (!step.writes.length || !step.writes.every(isSummary)) this.redraw(i, step);
+        return this.spots;
+      });
+    } finally { this.spots = null; this.setState(now); back(); }
+  }
+
+  /** The page may have been set otherwise in its menu. */
+  lensAgain(): void { this.lensOf.news.again(); }
 
   /** Draws it for the first eye, in the middle of the page's frame. */
   private live(step: Step): void {
@@ -539,8 +579,10 @@ export class FrameSteps {
 
   /** With the numbers it had when the page asked for it. */
   private redraw(i: number, step: Step): void {
-    this.readsOfWorld(step);
-    for (const { value } of step.readings ?? []) if (isTexture(value)) this.memory.reads(value);
+    if (!this.lensOf.looking) {
+      this.readsOfWorld(step);
+      for (const { value } of step.readings ?? []) if (isTexture(value)) this.memory.reads(value);
+    }
     this.setState(step.state);
     const undo = (step.readings ?? []).map(({ node, held, value, made }) => {
       const { value: now } = node;
@@ -564,6 +606,7 @@ export class FrameSteps {
   }
 
   private drawThrough(i: number, step: Step): void {
+    if (this.lensOf.looking && step.camera && !step.toScreen && step.object === this.world()) return this.lensOf.paint(step.state.target);
     const eye = this.eyes[i]!, { camera } = step;
     const back = camera ? this.through(camera, eye, this.window ? step.home : null) : null;
     const { quad: sheet, look } = step.state, quad = sheet?.material, own = quad?.vertexNode, worn = look?.object.material;
@@ -625,7 +668,8 @@ export class FrameSteps {
     try {
       const part = first ? this.even?.parts[i] : undefined, own = !!part || (first && (width !== target.width || height !== target.height) && canvas.wanted(object));
       this.painted = own ? { width, height } : target;
-      if (own) canvas.draw(target, i, width, height, paint, part); else paint();
+      if (this.lensOf.looking) this.spots = canvas.picture(target, i, width, height, paint);
+      else if (own) canvas.draw(target, i, width, height, paint, part, null, this.even?.bent ?? null); else paint();
     } finally {
       target.depthBuffer = depthBuffer;
       r.setRenderTarget(previous);
