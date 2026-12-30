@@ -622,6 +622,7 @@ describe('a page that names no keys, and whose scripts have all been read', () =
     expect(read(walks + ';if(e.key==="r")go()')).toEqual({});
     expect(read(walks + ';"Key"+letter')).toEqual({});
     expect(read('has("KeyW")')).toEqual({});
+    expect(read(walks + ';e.key==="Shift"&&run()').reads).toContain('ShiftLeft');
     expect(read(walks + ';this.weapon.ammo--').arms).toBe(true);
     expect(read(walks + ';"Paper Mammoth";handle("shoot")').arms).toBe(false);
   });

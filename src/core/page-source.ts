@@ -38,7 +38,7 @@ const WEAPON = /\bammo(?![a-z])|[wW]eapon|[bB]ullet|[mM]uzzle|[gG]renade|[pP]roj
 /** Takes in one more piece of a script. */
 export function keysNamed(piece: string, all: { codes: Set<string>; letters: boolean; arms: boolean }): void {
   for (const [, code] of piece.matchAll(NAMED_KEY)) all.codes.add(code!);
-  if (/\.shiftKey/.test(piece)) all.codes.add('ShiftLeft');
+  if (/\.shiftKey|["'`]Shift["'`]/.test(piece)) all.codes.add('ShiftLeft');
   all.letters ||= BY_LETTER.test(piece);
   all.arms ||= WEAPON.test(piece);
 }

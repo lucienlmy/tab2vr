@@ -135,6 +135,10 @@ export function layoutOf(channel: Channel | null, { menu, arrows, wheel, flies, 
   const lot = (words?.words.filter((w) => !/^(?:other|none)$/.test(w.act)).length ?? 0) >= SAYS_A_LOT;
   const timed = (c: Control, kind: 'tap' | 'hold') => `${c}-${kind}` as Control;
   const tapped = (c: Control) => TAPPED.test(acts.get(c)!) && !words?.words.some((w) => w.code === map[c] && w.held);
+  // A key that is only usual, and that no script of the page reads, gives its button to one that the page names, once nothing else is free.
+  const reads = (late ?? words)?.scripted.reads;
+  const idle = (c: Control) => !!reads && /^(?:Key[A-Z]|ShiftLeft)$/.test(map[c] ?? '') && !reads.includes(map[c]!) && !words!.actOf(map[c]!) && !late?.actOf(map[c]!);
+  const instead = (): Control | undefined => (['left-grip', 'right-grip', timed('x', 'hold')] as const).find(idle);
   for (const { code, act, held } of more) {
     // What puts the player somewhere else is not on a single press.
     const free = act !== 'respawn' && SPARE.find((c) => (!map[c] && !map[timed(c, 'tap')]) || (lot && SOFT.test(acts.get(c) ?? '') && !words!.actOf(map[c]!)));
@@ -143,6 +147,7 @@ export function layoutOf(channel: Channel | null, { menu, arrows, wheel, flies, 
     const second = SECOND.find((c) => open(c) && !(held && c === 'left-stick-press')) ?? SECOND.find(open);
     if (second === 'left-stick-press') put(timed(second, 'tap'), code, act); // held, it is ours
     else if (second) put(timed(second, 'hold'), code, act);
+    else { const last = instead(); if (last) put(last, code, act); }
   }
   // Two uses of one button: the short one must not come with the long one.
   for (const c of SECOND) if (map[c] && map[timed(c, 'hold')]) { map[timed(c, 'tap')] = map[c]!; delete map[c]; }
@@ -158,6 +163,7 @@ export function layoutOf(channel: Channel | null, { menu, arrows, wheel, flies, 
     const second = SECOND.find((c) => (c === 'left-stick-press' ? !map[c] && !map[timed(c, 'tap')] && !w.held && w.act !== 'respawn' : !map[c] && !map[timed(c, 'hold')]));
     if (empty) put(empty, w.code, w.act);
     else if (second) put(timed(second, second === 'left-stick-press' ? 'tap' : 'hold'), w.code, w.act);
+    else { const last = instead(); if (last) put(last, w.code, w.act); }
   }
   if (strolls) {
     // Its scripts may still not have said all: the page hears of the sticks and buttons as any other does, and only the clicks stay free of keys.

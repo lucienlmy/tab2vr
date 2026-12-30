@@ -23,6 +23,16 @@ describe('what a page is played with', () => {
     expect(c.channel).toBe('keys');
     expect(c.keys['right-trigger']).toContain('KeyW');
   });
+  it('a key that is only usual gives its button to one that the page names, if no script reads it and nothing else is free', () => {
+    const said = (more: Array<[string, string]>, reads?: string[]) => { const w = new KeyWords(); w.readList([['P', 'Duraklat'], ['C', 'Kamera'], ['M', 'Ses'], ['L', 'Liderlik'], ['F', 'Akış'], ...more].map(([keys, does]) => ({ keys: keys!, does: does! }))); if (reads) w.scripted = { reads }; return w; };
+    const all = [...'WASDPCMLFEBY'].map((k) => `Key${k}`).concat('Space'), later: Array<[string, string]> = [['B', 'Baş itici'], ['Y', 'Kıyı']];
+    const before = layoutOf('keys', { words: said([], all) }), after = layoutOf('keys', { words: said([], all), late: said(later, all) });
+    expect(before).toMatchObject({ 'left-grip': 'ShiftLeft', 'x-hold': 'KeyR' });
+    expect(after).toEqual({ ...before, 'left-grip': 'KeyB', 'x-hold': 'KeyY' });
+    expect(layoutOf('keys', { words: said(later, all) }), 'named from the start').toMatchObject({ 'left-grip': 'KeyB', 'x-hold': 'KeyY', 'right-grip': 'Space' });
+    expect(Object.values(layoutOf('keys', { words: said([], [...all, 'ShiftLeft']), late: said(later, [...all, 'ShiftLeft']) })), 'it runs with Shift').toContain('ShiftLeft');
+    expect(layoutOf('keys', { words: said([]), late: said(later) }), 'nobody knows what is read').toEqual(before);
+  });
   it('who steps straight to the side from a stand, both ways, drives no car: the trigger is only a click there', () => {
     // [how far to the side per frame, how far ahead, turn of the camera per frame]
     const play = (go: number, on: number, turn: number, rolls = 0) => {
