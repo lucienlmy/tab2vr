@@ -96,6 +96,18 @@ describe('steps that count from the middle of the picture', () => {
     const corners = step('gl_FragColor = texture2D(map, vUv) * length((vUv-.5)*span);', more); // never a place again
     expect(aboutMiddle(corners)).toContain(`(vUv-${MIDDLE}-.5)*span`);
   });
+  it('directions out of the lens itself, with how far its middle lies aside, are right already (Ruhrside)', () => {
+    const shade = (of: string): string => `varying vec2 vUv; uniform sampler2D depths; uniform mat4 inverse; uniform mat4 lens;
+vec3 at(float d, vec2 uv) { vec2 p = uv * 2.0 - 1.0; mat4 Q = inverse; float w = 1.0 / (Q[2][3] * d + Q[3][3]); return vec3(${of}, Q[3][2]) * w; }
+void main() { vec3 me = at(texture2D(depths, vUv).x, vUv); gl_FragColor = vec4(me, 1.0); }`;
+    for (const own of ['Q[0][0] * p.x + Q[3][0], Q[1][1] * p.y + Q[3][1]', 'vec2(Q[0].x, Q[1].y) * p + Q[3].xy']) expect(aboutMiddle(shade(own))).toBe(shade(own));
+    expect(aboutMiddle(shade('Q[0][0] * p.x, Q[1][1] * p.y'))).toContain(MIDDLE); // only its reach
+    // The way the camera looks to its right is no lens.
+    expect(aboutMiddle(shade('vec3(lens[0][0], lens[1][0], lens[2][0]) * p.x + p.y, 0.0'))).toContain(MIDDLE);
+    // Dark corners in the same picture, with nothing made of directions.
+    expect(aboutMiddle(step('vec2 r = vUv - 0.5; gl_FragColor = texture2D(map, vUv) * (1.0 - dot(r, r)) * (lens[0][0] + lens[2][0]);'))).toContain(MIDDLE);
+  });
+
   it('the slit of that helmet is a thing of its own, with its corners given as directions', () => {
     const s = '#define A 1\nuniform vec2 uTan;\nvoid main() { vec2 p = position.xy + turn; gl_Position = vec4(p / uTan, -1., 1.); }';
     expect(aboutAhead(s)).toBe(`#define A 1\n uniform highp vec2 ${MIDDLE};uniform vec2 uTan;\nvoid main() { vec2 p = position.xy + turn; gl_Position = vec4(p / uTan + 2.0*${MIDDLE}, -1., 1.); }`);

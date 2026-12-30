@@ -122,6 +122,20 @@ function aboutLens(source: string, code: string, main: Fn, varyings: string[]): 
   return null;
 }
 
+/**
+ * The shader takes how far the middle lies aside out of the page's own lens: with `(uv * 2 - 1) * Q[0][0] + Q[3][0]` its directions are right as they are, and
+ * the middle must not be taken off twice. A lens has nothing where a turned camera has its other numbers, so a matrix read there as well is no lens.
+ */
+function ownLens(code: string): boolean {
+  const read = new Map<string, Set<string>>();
+  for (const [, name, column, row, names] of code.matchAll(/(?<![\w.])(\w+)\s*\[\s*([0-3])\s*\]\s*(?:\[\s*([0-3])\s*\]|\.([xyzwrgba]+)(?!\w))/g)) {
+    const at = read.get(name!) ?? new Set<string>();
+    read.set(name!, at);
+    for (const r of row ?? names!) at.add(column! + (names ? 'xyzwrgba'.indexOf(r) % 4 : r));
+  }
+  return [...read.values()].some((at) => at.has('00') && (at.has('20') || at.has('30')) && !at.has('10') && !at.has('01'));
+}
+
 /** The shader `source` of a step over the whole picture, counting from `MIDDLE`. The same `source`: it does not count from there, or uses that in a way that has to stay. */
 export function aboutMiddle(source: string): string {
   if (source.includes(MIDDLE) || !/\btexture/.test(source)) return source;
@@ -198,6 +212,7 @@ export function aboutMiddle(source: string): string {
     if (reach.length) for (const m of body.matchAll(again)) here.push({ at: m.index + m[0].length, put: `+${MIDDLE}` });
     found.push(...here.map(({ at, put }) => ({ at: f.body + at, put })));
   }
+  if (rays && ownLens(running(code, fns, main))) return source;
   if (!found.length || (rays && new RegExp(String.raw`\*\s*0?\.50*\s*\+\s*${HALF}`).test(without(running(code, fns, main))))) return source; // it looks for places in the picture by itself
   // The page may have the first of its places only for some of its pictures, inside an `#ifdef`.
   if (!always(code, declare) || found.some((f) => f.at < declare!)) {
