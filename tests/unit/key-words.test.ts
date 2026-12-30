@@ -372,6 +372,7 @@ it('a letter together with Shift is a key of its own', () => {
 
 it('a bracket that does not end is no part of the name', () => {
   expect(labelFrom('drone (then')).toBe('Drone');
+  expect(labelFrom('with'), '"Change anytime with [C]"').toBe('');
   expect(labelFrom('drone (free) view')).toBe('Drone view');
 });
 

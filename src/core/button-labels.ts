@@ -48,7 +48,7 @@ function usualOf(words: KeyWords, code: string, flies: boolean): Act | undefined
 
 /** The name of a key, and whether that is only so for now. */
 function nameOf(words: KeyWords, code: string, act: Act | undefined, label = words.labelOf(code)): { icon: string; text: string; now?: boolean } {
-  const now = words.now.get(code), [icon, text] = now ? named(actIn(now), now) : named(act, label);
+  const now = words.now.get(code) ?? words.offered.get(code), [icon, text] = now ? named(actIn(now), now) : named(act, label);
   return { icon, text, ...(now && { now: true }) };
 }
 
@@ -96,7 +96,7 @@ export function rowsOf(s: State): Row[] {
   else if (words.swings && s.channel === 'keys') rows.push({ hand: 'left', part: 'stick', how: '←→', icon: '🎯', text: 'Aim' });
   else if (s.channel) rows.push({ hand: 'left', part: 'stick', how: '', ...steers });
   // What the bird flaps its wings with is worth a word of its own.
-  if (s.channel === 'keys' || s.channel === 'mouse') for (const [how, name] of [['↑', words.ahead.up], ['↓', words.ahead.up && words.ahead.down]] as const) if (name) { const [icon, text] = named(actIn(name), name); rows.push({ hand: 'left', part: 'stick', how, icon, text }); }
+  if (s.channel === 'keys' || s.channel === 'mouse') for (const [how, name] of [['↑', words.ahead.up], ['↓', (words.ahead.up || !/brake/i.test(words.ahead.down ?? '')) && words.ahead.down]] as const) if (name) { const [icon, text] = named(actIn(name), name); rows.push({ hand: 'left', part: 'stick', how, icon, text }); }
   if (s.channel === 'gamepad' || s.aims || s.looks) rows.push({ hand: 'right', part: 'stick', how: '←→', ...((s.channel === 'gamepad' && s.pad.of(RIGHT_TILT, false, words)) || turns) });
   if (s.leaves && !s.aloft) rows.push({ hand: 'right', part: 'stick', how: '↑', icon: '✈️', text: 'Take off', now: true });
   if (s.aloft) rows.push({ hand: 'right', part: 'stick', how: '↑', icon: '⬆️', text: 'Fly up', now: true }, { hand: 'right', part: 'stick', how: '↓', icon: '⬇️', text: 'Fly down', now: true });

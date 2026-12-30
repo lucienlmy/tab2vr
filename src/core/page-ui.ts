@@ -71,6 +71,8 @@ export interface Box extends Rect {
   paper?: true;
   /** checkbox: 0 / 1; slider and bar: 0…1 */
   value?: number;
+  /** button: a smaller one of another colour over it, so that only a ring of `color` or `gauge` is left; counted from the corner of the box */
+  face?: Rect & { round: number; color: string };
   /** plate: it lies over the pictures of a button, under its words, see `readOver` */
   over?: true;
   /** selected: it marks a thing of the game's world, see isMark */
@@ -173,10 +175,12 @@ export function* readingPageUi(win: Window & typeof globalThis, cover?: string, 
     const caught = !!doc.pointerLockElement, listed = hints!.lists(el), cap = listed ? 'yes' : keyCapOf(el, caught);
     const name = cap !== 'no' && (el.localName === 'kbd' || listed || isLikelyKey(raw, cap)) ? hints!.cap(raw, listed || caught) : null;
     if (name) return [{ start: raw.search(/\S/), end: raw.trimEnd().length, text: name }];
-    return !caught && el.closest('button,a,[role="button"]') ? [] : hints!.edits(raw);
+    const button = el.closest('button,a,[role="button"]');
+    if (button && !shaped && game && isKeyOn(button, el, raw)) { const pressed = hints!.presses(raw); if (pressed) return [{ start: raw.search(/\S/), end: raw.trimEnd().length, text: pressed }]; }
+    return !caught && button ? [] : hints!.edits(raw);
   };
   /** The last text gets another wording: how much wider is it now? */
-  const reword = (before: string, after: string, cs: CSSStyleDeclaration, listed = false) => {
+  const reword = (before: string, after: string, cs: CSSStyleDeclaration, listed = false, on: Element | null = null) => {
     const item = out.items.at(-1)!;
     if (item.whole) { item.x = item.whole.x; item.w = item.whole.w; delete item.whole; } // the room was for the words of the page
     item.text = cs.textTransform === 'uppercase' ? after.toUpperCase() : after;
@@ -185,6 +189,10 @@ export function* readingPageUi(win: Window & typeof globalThis, cover?: string, 
     if (w !== item.w) item.grown = w - item.w;
     item.w = w;
     if (before.length === 1) item.key = before;
+    if (on && item.grown) { // in the middle of a button it stays there, and inside of it
+      const b = on.getBoundingClientRect(), mid = item.x + (item.w - item.grown) / 2;
+      if (Math.abs(mid - b.left - b.width / 2) < 3) { item.w = Math.min(item.w, Math.round(b.width - 6)); item.x = Math.round(mid - item.w / 2); delete item.grown; }
+    }
     if (listed) item.listed = true;
   };
 
@@ -198,6 +206,7 @@ export function* readingPageUi(win: Window & typeof globalThis, cover?: string, 
     const el = node.parentElement ?? ((node.getRootNode() as ShadowRoot).host as Element | undefined);
     if (!raw.trim() || !el) return;
     range.selectNodeContents(node);
+    if (/^\s/.test(raw)) range.setStart(node, raw.search(/\S/)); // "<b>High</b><i> view</i>": the words begin after the space
     const rects = range.getClientRects();
     if (!rects.length) return;
     const cs = win.getComputedStyle(el);
@@ -211,7 +220,7 @@ export function* readingPageUi(win: Window & typeof globalThis, cover?: string, 
       if (!shown(dots ? part! : line!, clip)) return;
       const text = tidy(raw);
       addText(line!, text, cs, opacity, own, zoomOf(el), slant, clip, dots);
-      if (edits.length) reword(text, tidy(applyEdits(raw, edits)), cs, hints!.lists(el));
+      if (edits.length) reword(text, tidy(applyEdits(raw, edits)), cs, hints!.lists(el), el.closest('button,a,[role="button"]'));
       else if (!own && hasNumber(raw) && !out.items.at(-1)!.whole) { const n = liveNumber(node, out.items.at(-1)!, raw, cs.textTransform === 'uppercase'); if (n) numbers.push(n); }
       together();
       return;
@@ -425,10 +434,10 @@ export function* readingPageUi(win: Window & typeof globalThis, cover?: string, 
     // A focused game container is not a selected menu item.
     if (selected && r.width * r.height < width * height * 0.5 && tag !== 'canvas') box('selected', !own && isMark(el, win) ? { mark: true } : {});
     if (button && !plate) {
-      const plain = coloured ? colorOf(cs) : cs.backgroundColor, back = plain && !coloured ? null : backOf(el, win, !!plain), color = back ? backColor(back) : plain; // of a gradient, its average
+      const plain = coloured ? colorOf(cs) : cs.backgroundColor, top = plain && !coloured ? null : backOf(el, win, !!plain), face = plain && top && !own ? faceOf(el as HTMLElement, top, r) : null, back = face ? null : top, color = back ? backColor(back) : plain; // of a gradient, its average
       const filled = !!color && alphaOf(color) > 0.1, line = coloured && !own && parseFloat(cs.borderTopWidth) && parseFloat(cs.borderBottomWidth) && cs.borderTopStyle !== 'none' && alphaOf(cs.borderTopColor) > 0.1 && r.width * r.height <= width * height * 0.35;
       const paper = coloured && !own && !back && papered(cs);
-      if ((filled || line || paper) && cutOf(cs.clipPath, r.width, r.height) >= MOST && !(art && hasCut(cs))) box('button', { ...(filled && { color }), ...(line && { edge: cs.borderTopColor }), ...(paper && { paper }), round: roundOf(cs, el, r), ...(coloured && !own && el instanceof win.HTMLElement && shapeOf(el, cs, r, linear, plain ? null : back)), ...(filled && coloured && !own && (!plain || color === plain) && (gaugeOf(cs, r, r.left, r.top, 1) ?? fadeOf(cs, r, r.left, r.top, 1))) });
+      if ((filled || line || paper) && cutOf(cs.clipPath, r.width, r.height) >= MOST && !(art && hasCut(cs))) box('button', { ...(filled && { color }), ...(line && { edge: cs.borderTopColor }), ...(paper && { paper }), ...(face && { face }), round: roundOf(cs, el, r), ...(coloured && !own && el instanceof win.HTMLElement && shapeOf(el, cs, r, linear, plain ? null : back)), ...(filled && coloured && !own && (!plain || color === plain) && (gaugeOf(cs, r, r.left, r.top, 1) ?? fadeOf(cs, r, r.left, r.top, 1))) });
       if (shaped && coloured && !own && el.childElementCount && el instanceof win.HTMLElement && r.width * r.height <= width * height * 0.35) readOver(el, r, back, opacity);
     }
     if (input) {
@@ -670,6 +679,12 @@ export function isAbove(win: Window, a: Element, b: Element): boolean {
   return la !== lb ? la > lb : !!(b.compareDocumentPosition(a) & 4); // DOCUMENT_POSITION_FOLLOWING
 }
 
+/** "Dive" with a small "S" under it: a button of the HUD, and the key that does the same. The name of the button stands beside it, in an element of its own. */
+export function isKeyOn(button: Element, el: Element, text: string): boolean {
+  const key = text.trim();
+  return el !== button && !/^[a-z\d]$/.test(key) && (el.textContent ?? '').trim() === key && /\p{L}{2}/u.test((button.textContent ?? '').replace(key, ''));
+}
+
 /** The colour of what is behind the contents of an element. */
 function colorOf(cs: CSSStyleDeclaration): string | null { return inLetters(cs) ? null : fillOf(cs); }
 function fillOf(cs: CSSStyleDeclaration): string | null {
@@ -745,6 +760,12 @@ export function backOf(el: Element, win: Pick<Window, 'getComputedStyle'>, over 
   return all.reduce<Hung | null>((top, one) => (top && top.z > one.z ? top : one), null);
 }
 const backColor = ({ a, fill }: Hung): string => (a < 0.95 ? withAlpha(fill!, Math.round(a * 10) / 10) : fill!);
+/** It leaves a ring of what is under it all around: how long a skill still loads. px of the page, from the corner of the element. Null: it is as large as the button, or leans. */
+function faceOf(el: HTMLElement, { x, y, w, h, round, turn: [a, b, c, d, e, f], ...back }: Hung, r: { width: number; height: number }): Box['face'] | null {
+  const kx = r.width / (el.offsetWidth || r.width), ky = r.height / (el.offsetHeight || r.height), left = a! * x + e!, top = d! * y + f!, right = el.offsetWidth - left - a! * w, bottom = el.offsetHeight - top - d! * h;
+  if (Math.abs(b!) > 0.01 || Math.abs(c!) > 0.01 || Math.min(left, top, right, bottom) < 1.5) return null;
+  return { x: left * kx, y: top * ky, w: a! * w * kx, h: d! * h * ky, round: round * kx, color: backColor({ x, y, w, h, round, turn: [a!, b!, c!, d!, e!, f!], ...back }) };
+}
 /** Of a slanted one, px of the element it hangs on. */
 function cornersOf({ x, y, w, h, turn: [a, b, c, d, e, f] }: Hung): Array<[number, number]> | null {
   return Math.abs(c!) < 0.02 ? null : [[x, y], [x + w, y], [x + w, y + h], [x, y + h]].map(([px, py]) => [a! * px! + c! * py! + e!, b! * px! + d! * py! + f!]);
@@ -1532,6 +1553,7 @@ export function drawPageUi(
         ctx.fill();
       }
       edgeBox(b);
+      if (b.face) { const f = b.face; ctx.fillStyle = f.color; shape((b.x + f.x) * s, (b.y + f.y) * s, f.w * s, f.h * s, Math.min(f.round, f.h / 2) * s); ctx.fill(); }
     }
     else if (b.kind === 'bar') {
       const t = Math.max(h, 6 * s), top = y + (h - t) / 2;

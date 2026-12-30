@@ -115,6 +115,9 @@ export function layoutOf(channel: Channel | null, { menu, arrows, wheel, flies, 
     if (!map[TRIGGER]) map[TRIGGER] = boost;
     else if (map[TRIGGER] === 'Button0' && words.actOf('Button0') === 'map') map[TRIGGER] = `${boost}+Button0`;
   }
+  // "LMB / J strike": where no click is sent, the key that does the same is what the trigger would have done.
+  const twin = words?.either['Button0'];
+  if (slots === FLYING && !map[TRIGGER] && twin && !taken.has(twin) && !words!.ofMenu(twin)) put(TRIGGER, twin, words!.actOf('Button0') ?? 'other');
   // The trigger fires with a key there, and the mouse may still be dragged to aim: with the other trigger held, the right hand drags.
   if (!mouse && slots === ON_FOOT && !map['left-trigger'] && !taken.has('Button0')) put('left-trigger', 'Button0', 'aim');
   // Up and down are where everyone looks for them. Who goes down with a key of its own goes up with the one for a jump.
@@ -803,8 +806,8 @@ export class ControlChoice {
   /** … or turn its view while the mouse drags the picture. */
   readonly drag = new DragTurn();
   private readonly hang = new HangWatch();
-  /** In the air a drag may be the gun or the rudder. Where the page flies like a camera that hangs still, and rolls nowhere, it turns the view as on the ground. */
-  get mayDrag(): boolean { return !this.flies || (!this.rolls && (this.drag.works || this.hang.hangs)); }
+  /** In the air a drag may be the gun or the rudder. Where the page flies like a camera that hangs still, or says itself that a drag looks around, and rolls nowhere, it turns the view as on the ground. */
+  get mayDrag(): boolean { return !this.flies || (!this.rolls && (this.drag.works || this.hang.hangs || this.words.dragLooks)); }
   /** How fast the right stick turns the view evenly, radians a second. */
   readonly glide = GLIDE;
   /** The page has no way to move about, and tab2vr gives it one. */

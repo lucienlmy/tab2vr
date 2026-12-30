@@ -1554,7 +1554,7 @@ export class Tab2VR {
     if (controls.wheel && this.keys.smooth === 'none') this.log.note('controls: the left stick is a wheel');
     this.keys.smooth = controls.smooth;
     this.ui.hole = controls.channel === 'mouse' && !controls.flies ? AIM_HOLE : 0;
-    this.ui.setControls({ keys: controls.keys, ring: () => this.help?.ringed ?? [], mouse: controls.mouse ?? (controls.cursor.steers || controls.drag.works ? { turn: controls.turn } : undefined), ...(controls.channel === 'gamepad' && { padDoes: (act) => this.help?.names.doer(act, controls.words), padNames: { ...CAREFUL_NAMES, ...pedalNames(this.help?.names.pedals(controls.words) ?? {}) } }) });
+    this.ui.setControls({ keys: controls.keys, ring: () => this.help?.ringed ?? [], mouse: controls.mouse ?? (controls.cursor.steers || controls.drag.works ? { turn: controls.turn } : undefined), drags: controls.drag.works, ...(controls.channel === 'gamepad' && { padDoes: (act) => this.help?.names.doer(act, controls.words), padNames: { ...CAREFUL_NAMES, ...pedalNames(this.help?.names.pedals(controls.words) ?? {}) } }) });
     if (controls.rolls && !rolls) this.goAlong();
     if (channel === controls.channel && person === controls.person && flies === controls.flies && looks === !!controls.mouse) return;
     const { mouseAim: aim } = this;
@@ -1634,7 +1634,9 @@ export class Tab2VR {
     const { drag, cursor, words } = controls, known = drag.works, clicks = /^(?:fire|aim|melee|missile)$/;
     const may = !cursor.steers && !controls.wheel && controls.mayDrag && !controls.turnTaken && !gate.hides('right', 'stick') && !pad?.buttons[3]?.pressed && !keys.holds('Button0') && !keys.holds('Button2')
       && (known || words.dragLooks || (cursor.still && !clicks.test(words.actOf('Button0') ?? '') && !clicks.test(words.actOf('Button2') ?? '')));
-    const move = drag.poll(pad?.axes[2] ?? 0, anglesOfRay(dir).yaw, may, Math.hypot(left?.[2] ?? 0, left?.[3] ?? 0) < 0.3, controls.glide, this.win.performance.now());
+    // Who flies goes on all the while; to go straight on turns nothing.
+    const alone = Math.hypot(left?.[2] ?? 0, controls.flies && words.dragLooks ? 0 : left?.[3] ?? 0) < 0.3;
+    const move = drag.poll(pad?.axes[2] ?? 0, anglesOfRay(dir).yaw, may, alone, controls.glide, this.win.performance.now());
     if (move) dragger.send(move, () => this.dragged(v));
     if (drag.works && !known) { this.log.note('controls: the page turns when the picture is dragged: the right stick does that'); controls.tell(); }
     return drag.holds;

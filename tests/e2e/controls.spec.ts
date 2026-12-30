@@ -561,6 +561,19 @@ test('a plane goes on by itself: the right stick presses nothing there', async (
   expect(await page.evaluate(() => (window as unknown as { __presses?: number }).__presses ?? 0)).toBe(0);
 });
 
+test('one that goes on by itself, and the page says that a drag looks around: the right stick drags, also with the left one held ahead (Arrakeen)', async ({ page }) => {
+  await fliesByWords(page);
+  await page.addInitScript(() => addEventListener('DOMContentLoaded', () => document.body.insertAdjacentHTML('beforeend', '<p style="position:fixed;right:0;bottom:0"><span><kbd>Drag</kbd> / <kbd>Arrows</kbd> Look</span></p>')));
+  await open(page, 'mode=game&pad=off&drive=plane');
+  await expect.poll(() => channel(page)).toBe('keys');
+  await expect.poll(() => flying(page)).toBe(true);
+  await page.waitForTimeout(1500);
+  await page.evaluate(() => { (window as unknown as { __presses: number }).__presses = 0; window.__xrDevice.controllers.left!.updateAxes('thumbstick', 0, -1); });
+  await rightStick(page, 1);
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __presses: number }).__presses)).toBeGreaterThan(0);
+  await rightStick(page, 0);
+});
+
 test('a click strikes, and only a script of the page says that a drag looks around: the right stick drags', async ({ page }) => {
   await page.addInitScript(() => addEventListener('DOMContentLoaded', () => {
     document.body.insertAdjacentHTML('beforeend', '<dl style="position:fixed;left:0;bottom:0"><dt>WASD</dt><dd>Move</dd><dt>Click</dt><dd>Fire</dd></dl>');

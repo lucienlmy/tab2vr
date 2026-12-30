@@ -318,7 +318,7 @@ export class KeyWords {
       if (code && this.twice.has(code) && !listed.has(code) && !p.pressed && (!p.el || seen(p.el))) this.shown.set(code, label);
       if (code && !WHEN.test(p.does) && !COUNTS.test(label) && !p.pressed && !p.unsure && !p.many && label.length > 2 && this.labels.has(code) && this.labels.get(code) !== label && (!p.el || seen(p.el))) this.now.set(code, label);
     }
-    for (const [code, label] of this.shown) if (!this.now.has(code) && this.labels.get(code) !== label) this.now.set(code, label);
+    for (const [code, label] of this.shown) if (label && !this.now.has(code) && this.labels.get(code) !== label) this.now.set(code, label);
     return [...this.now].join() !== before;
   }
   /** The same from a list that the page keeps in its scripts. What it shows itself counts for more. */
@@ -711,6 +711,9 @@ function hungOn(el: Element): Pair | null {
   return known.code && actOf(does) !== 'none' ? { keys: [known.code], does, el, told: true, named: true } : null;
 }
 
+/** The text of an element without that of one inside it: "Cinematic view C" has the letter of its key twice. */
+const besides = (el: Element, one: Element): string => [...el.childNodes].map((n) => (n === one ? ' ' : n.nodeType === 1 && n.contains(one) ? besides(n as Element, one) : n.textContent ?? '')).join('');
+
 /** Buttons with a key on them that the game shows at this moment: "[1] Pockets  [2] Jacket". By key, what stands beside it. */
 export function offeredIn(root: ParentNode): Map<string, string> {
   const out = new Map<string, string>();
@@ -718,7 +721,7 @@ export function offeredIn(root: ParentNode): Map<string, string> {
     const caps = el.querySelectorAll('kbd'), cap = caps[0]?.textContent?.trim() ?? '';
     if (caps.length !== 1 || el.disabled || !seen(el) || !el.getClientRects().length) continue;
     const code = /^\d$/.test(cap) ? 'Digit' + cap : onlyKeys(cap) ? codesOf(cap)[0] : undefined;
-    const label = labelFrom((el.textContent ?? '').replace(cap, ' ').replace(/[^\p{L}\p{N})%]+$/u, ''));
+    const label = labelFrom(besides(el, caps[0]!).replace(/[^\p{L}\p{N})%]+$/u, ''));
     if (code && label && !out.has(code) && !/^(?:none|pause)$/.test(actOf(label)) && !/^(?:Mouse|Button|Wheel|Escape)/.test(code)) out.set(code, label);
   }
   return out;
@@ -759,6 +762,7 @@ export function labelFrom(does: string): string {
   }
   // "Get in", "Zoom in", "Log on" are whole; "Talk to" and "Look at" wait for a word.
   if (/^(?:get|hop|step|climb|log|sign|zoom|lean|turn|switch|strap|go|come) (?:in|on)$/i.test(out)) return out[0]!.toUpperCase() + out.slice(1);
+  if (/^(?:with|using|via|by|and|or)$/i.test(out)) return ''; // "Change anytime with [C]"
   if (/^(?:drs|abs|ers|tcs|esp|hud|gps)$/.test(out)) return out.toUpperCase(); // as every driver knows them
   return out && out[0]!.toUpperCase() + out.slice(1).replace(/(?:\s(?:the|an?|to|on|in|of|and|or|your|this|from|with|for|at|by))+$/i, '');
 }

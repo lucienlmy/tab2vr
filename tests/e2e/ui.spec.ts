@@ -689,6 +689,40 @@ test('a key that hangs on a button is seen, and has the name of what presses it 
   expect(await errors(page)).toEqual([]);
 });
 
+test('buttons of a HUD: the key under the name becomes the button of the controller, and the ring around it still shows what loads (Arrakeen)', async ({ page }, info) => {
+  await page.addInitScript(() => {
+    addEventListener('DOMContentLoaded', () => { document.body.insertAdjacentHTML('beforeend', `<style>
+      #hud button { position:absolute; bottom:20px; width:92px; height:92px; border:0; border-radius:50%; color:#fff; font:16px sans-serif }
+      #hud button::before { content:""; position:absolute; inset:5px; border-radius:50%; background:rgba(26,18,12,.82) }
+      #hud button span { position:relative } #hud small { display:block; font-size:12px }</style>
+      <div id="hud" style="position:fixed;inset:0;pointer-events:none">
+      <button style="right:120px;background:conic-gradient(rgb(255,154,69) 360deg, rgba(13,10,8,.6) 0deg)"><span>Dive<small>S</small></span></button>
+      <button style="right:20px;background:conic-gradient(rgb(255,154,69) 180deg, rgba(13,10,8,.6) 0deg)"><span>Surge<small>Space</small></span></button>
+      <p style="position:absolute;left:20px;bottom:20px;color:#fff;font:20px sans-serif"><b>High</b><i> view</i></p></div>`); });
+  });
+  await open(page, 'ui=none');
+  await page.evaluate(() => {
+    const { ui } = window.__tab2vr as unknown as { ui: { hints: { constructor: new (p: object) => unknown }; setControls: () => void } };
+    ui.setControls = () => {};
+    ui.hints = new ui.hints.constructor({ keys: { 'left-stick-down': 'KeyS', 'right-grip': 'Space' } }) as typeof ui.hints;
+  });
+  const before = await page.locator('#hud').innerHTML();
+  await enterVr(page);
+  type Drawn = [0, 0, 0, 0, { items: Array<{ text: string; x: number; w: number; own: boolean }>; boxes: Array<{ kind: string; own: boolean; x: number; w: number; gauge?: { stops: unknown[] }; face?: { x: number; w: number } }> }];
+  const drawn = () => page.evaluate(() => { const { ui } = window.__tab2vr as unknown as { ui: { drawn: string } }; return ui.drawn ? (JSON.parse(ui.drawn) as unknown[])[4] : { items: [], boxes: [] }; }) as Promise<Drawn[4]>;
+  await expect.poll(async () => (await drawn()).items.filter((i) => !i.own).map((i) => i.text).join(' ')).toBe('Dive Left stick ↓ Surge Right grip High view');
+  const { items, boxes } = await drawn(), rings = boxes.filter((b) => !b.own && b.kind === 'button');
+  expect(rings.map((b) => [Math.round(b.face!.x), Math.round(b.face!.w), !!b.gauge])).toEqual([[5, 82, true], [5, 82, true]]);
+  const key = items.find((i) => i.text === 'Left stick ↓')!;
+  expect(Math.abs(key.x + key.w / 2 - rings[0]!.x - rings[0]!.w / 2), 'in the middle of its button').toBeLessThan(2);
+  expect(key.w).toBeLessThanOrEqual(rings[0]!.w);
+  const [high, view] = ['High', 'view'].map((t) => items.find((i) => i.text === t)!);
+  expect(view!.x, 'the space between two words').toBeGreaterThan(high!.x + high!.w + 2);
+  await info.attach('hud', { body: await page.screenshot(), contentType: 'image/png' });
+  expect(await page.locator('#hud').innerHTML()).toBe(before);
+  expect(await errors(page)).toEqual([]);
+});
+
 test('hints of the page name the buttons of the controllers, on the screen in VR only', async ({ page }, info) => {
   await page.addInitScript(() => {
     addEventListener('DOMContentLoaded', () => { document.body.insertAdjacentHTML('beforeend', `<div id="hints" style="position:fixed;left:0;right:0;top:300px;text-align:center;color:#fff;font:24px sans-serif">

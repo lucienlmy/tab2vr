@@ -375,3 +375,10 @@ it('what a page calls out over its game names the controllers just as loudly', (
   expect(says(arrows, 'ARROWS TO STEER')).toBe('LEFT STICK TO STEER');
   for (const s of ['HIT THE RAMP', 'A TO B', 'BACK TO SPACE']) expect(says(h, s)).toBe(s);
 });
+
+it('the key on a button of the HUD: what presses it, and nothing for a letter that no control has (Arrakeen)', () => {
+  const hints = new Hints({ keys: { 'left-stick-down': 'KeyS', b: 'ShiftLeft', 'right-grip': 'Space', 'right-trigger': 'Mouse0' } } as never);
+  expect(['S', 'Shift', 'Space'].map((k) => hints.presses(k))).toEqual(['Left stick ↓', 'B', 'Right grip']);
+  expect([hints.cap('Drag'), new Hints({ drags: true }).cap('Click + drag'), new Hints({ drags: true }).cap('Drag')]).toEqual([null, 'Right stick', 'Right stick']);
+  expect(['A', 'B', 'Click', '5', 'New'].map((k) => hints.presses(k))).toEqual([null, null, null, null, null]);
+});

@@ -30,9 +30,9 @@ const partsOf = (color: string): number[] => color.split(/[\s,/]+/).filter(Boole
  */
 export function solidOf({ backgroundImage, backgroundSize, backgroundRepeat }: Pick<CSSStyleDeclaration, 'backgroundImage' | 'backgroundSize' | 'backgroundRepeat'>): string | null {
   if (!backgroundImage.includes('gradient(')) return null;
-  const sizes = (backgroundSize || 'auto').split(','), repeats = (backgroundRepeat || 'repeat').split(',');
+  const sizes = layersOf(backgroundSize || 'auto'), repeats = (backgroundRepeat || 'repeat').split(',');
   const layers = layersOf(plainColors(backgroundImage)).filter((_, i) => {
-    const repeat = waysOf(repeats[i % repeats.length]!), size = sizes[i % sizes.length]!.trim().split(' ');
+    const repeat = waysOf(repeats[i % repeats.length]!), size = lengthsOf(sizes[i % sizes.length]!);
     return [0, 1].every((way) => (repeat[way] ?? repeat[0]) !== 'no-repeat' || /^(auto|cover|100%)$/.test(size[way] ?? (size[0] === 'cover' ? 'cover' : 'auto')));
   });
   const solid = layers.findIndex((layer) => {
@@ -80,15 +80,18 @@ const LINE = 6; // px: thinner than that, a gradient is a line under the words o
 /** The pictures of a background without those that are only a line, or not there until the mouse comes: they are not what the words stand on. */
 export function fillsOf({ backgroundImage, backgroundSize, backgroundRepeat }: Pick<CSSStyleDeclaration, 'backgroundImage' | 'backgroundSize' | 'backgroundRepeat'>): string {
   if (!backgroundImage.includes('gradient(')) return backgroundImage;
-  const sizes = (backgroundSize || 'auto').split(','), repeats = (backgroundRepeat || 'repeat').split(',');
+  const sizes = layersOf(backgroundSize || 'auto'), repeats = (backgroundRepeat || 'repeat').split(',');
   return layersOf(backgroundImage).filter((_, i) => {
-    const repeat = waysOf(repeats[i % repeats.length]!), size = sizes[i % sizes.length]!.trim().split(' ');
+    const repeat = waysOf(repeats[i % repeats.length]!), size = lengthsOf(sizes[i % sizes.length]!);
     return ![0, 1].some((way) => {
       const m = /^([\d.]+)(px|%)$/.exec(size[way] ?? '');
       return !!m && (repeat[way] ?? repeat[0]) === 'no-repeat' && +m[1]! <= (m[2] === '%' ? SLIVER : LINE);
     });
   }).join() || 'none';
 }
+
+/** "min(64px, 70%) 1.5px": the two of them, brackets hold together. */
+const lengthsOf = (size: string): string[] => size.trim().match(/(?:[^\s(]|\((?:[^()]|\([^()]*\))*\))+/g) ?? [];
 
 /** `value` of a CSS length or percentage; `whole`: what 100 % are. Null: neither of them. */
 export const lengthOf = (value: string | undefined, whole: number): number | null => {

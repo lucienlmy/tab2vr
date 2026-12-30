@@ -48,6 +48,9 @@ it('a line under the words is not what they stand on', () => {
   expect(fills(gold, '100% 4px', 'repeat')).toBe(gold); // stripes all over it
   expect(fills(gold, 'auto', 'repeat')).toBe(gold);
   expect(fills(`${gold}, ${dark}`, '100% 2px, auto', 'no-repeat, repeat')).toBe(dark);
+  expect(fills(gold, 'min(64px, 70%) 1.5px', 'no-repeat'), 'brackets hold together (Arrakeen)').toBe('none');
+  expect(fills(`${dark}, ${gold}`, 'auto, min(64px, calc(70% - 2px)) 1.5px', 'repeat, no-repeat')).toBe(dark);
+  expect(solidOf({ backgroundImage: gold, backgroundSize: 'min(64px, 70%) 1.5px', backgroundRepeat: 'no-repeat' })).toBeNull();
 });
 
 it('one picture out of a sheet of many', () => { // six in a row, three rows

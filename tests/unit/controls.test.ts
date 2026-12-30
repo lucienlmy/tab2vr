@@ -487,6 +487,13 @@ describe('keys that the page names', () => {
     expect(layoutOf('keys', { flies: true, words })).toMatchObject({ 'left-stick-up': 'KeyW', 'right-stick-up': 'ArrowUp', 'right-stick-down': 'ArrowDown' });
     expect(Object.values(layoutOf('mouse', { flies: true, words })), 'or on a button').toContain('ArrowUp');
   });
+
+  it('a click and a key strike alike, and no click is sent there: the trigger is that key, not a press of the stick (Arrakeen)', () => {
+    const words = Object.assign(named([['ShiftLeft', 'handbrake'], ['Space', 'up'], ['Button0', 'melee'], ['KeyF', 'use'], ['KeyJ', 'melee']], { way: 'fly' }), { either: { Button0: 'KeyJ' } });
+    const map = layoutOf('keys', { flies: true, cursor: true, words });
+    expect(map['right-trigger']).toBe('KeyJ');
+    expect(Object.values(map).filter((c) => c === 'KeyJ')).toHaveLength(1);
+  });
   it('what is only usual gives way, what has to be held stays whole', () => {
     const words = named([['Button0', 'fire'], ['KeyR', 'reload'], ['ShiftLeft', 'sprint'], ['KeyE', 'use', true], ['KeyF', 'melee'], ['KeyG', 'throw'], ['KeyV', 'camera'], ['KeyB', 'items']]);
     const map = layoutOf('mouse', { words });

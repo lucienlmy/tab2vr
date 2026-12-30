@@ -51,7 +51,7 @@ export class Hints {
   private readonly controls = new Map<string, Control>();
   private readonly keyboard: boolean;
 
-  constructor(private readonly page: Pick<Profile, 'keys' | 'buttons' | 'mouse' | 'sameKeys' | 'keyCaps'> & { /** a gamepad's button → what presses it */ padNames?: Record<string, string>; /** the button of the gamepad that does this, where the page is played with one */ padDoes?: (act: Act) => number | undefined; /** the keys on the ring, in its order: it changes as he plays */ ring?: () => readonly (string | undefined)[] } = {}) {
+  constructor(private readonly page: Pick<Profile, 'keys' | 'buttons' | 'mouse' | 'sameKeys' | 'keyCaps'> & { /** a gamepad's button → what presses it */ padNames?: Record<string, string>; /** the button of the gamepad that does this, where the page is played with one */ padDoes?: (act: Act) => number | undefined; /** the right stick is a drag of the picture */ drags?: boolean; /** the keys on the ring, in its order: it changes as he plays */ ring?: () => readonly (string | undefined)[] } = {}) {
     // A key may have several controls: the plainest one is named.
     const rank = (c: string) => (c.endsWith('-hold') ? 2 : c.endsWith('-tap') ? 1 : 0);
     const map = Object.entries(page.keys ?? {}).sort(([a], [b]) => rank(a) - rank(b)) as Array<[Control, string]>;
@@ -75,6 +75,12 @@ export class Hints {
     const label = this.label(text, true);
     if (!mouse && /^(?:rmb|right.(?:click|mouse)|.*wheel$)/i.test(text.trim())) return null;
     return label && capital(spoken(label));
+  }
+
+  /** What presses the key of this name, a letter as well. Null: it is no key, or nothing does. */
+  presses(text: string): string | null {
+    const name = text.trim().toLowerCase(), code = NAMES[name] ?? (/^[a-z]$/.test(name) ? 'Key' + name.toUpperCase() : null);
+    return code && !code.startsWith('Mouse') && (this.controls.has(code) || this.onRing(code)) ? this.cap(text) : null;
   }
 
   /** Keys side by side that are one stick together. */
@@ -140,6 +146,7 @@ export class Hints {
   /** `sure`: it is a key for certain. A letter that no control presses then must not pass for a button of the controller. */
   private label(text: string, sure: boolean): Label | null {
     const name = text.trim().toLowerCase().replace(/[-\s]+/g, ' ');
+    if (sure && this.page.drags && /^(?:(?:left )?(?:click|mouse) ?(?:\+|&|and)? ?)?drag$/.test(name)) return { text: 'right stick' };
     if (name === 'mouse') return this.page.mouse ? { text: this.page.mouse.look ? 'right stick' : 'right controller' } : null;
     const letters = name.replace(/[ /]/g, '');
     if (/^[a-z]{2,4}$/.test(letters) && !(name in NAMES)) {
