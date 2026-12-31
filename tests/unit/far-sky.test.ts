@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { endsBelow, lookedAt, skyOf, type Rgb } from '../../src/core/far-sky';
+import { endsBelow, lookedAt, skyOf, WorldsEnd, type Look, type Rgb } from '../../src/core/far-sky';
 
 const WIDE = 64, NONE = [0, 0, 0, 0];
 /** 14 rows: 0.1, 3, 8 and 18° over the horizon, then from 0.1 to 2° under it. */
@@ -62,4 +62,27 @@ it('the picture of a page ends below the horizon, or it does not', () => {
   expect(endsBelow(Math.sin(26 * rad), 25 * rad), 'nearly in sight').toBe(false);
   expect(endsBelow(Math.sin(10 * rad), 25 * rad)).toBe(false);
   expect(endsBelow(0, 25 * rad)).toBe(false);
+});
+
+describe('the end of the world, out of several looks', () => {
+  const HOUSES: Rgb[] = [[155, 125, 113], [125, 109, 112], [62, 65, 84], [175, 161, 151], [131, 103, 96]], SEA_: Rgb = [110, 149, 159];
+  const look = (edge: Rgb[], around = 0.2): Look => ({ empty: true, color: null, edge, around: [around, around, around] });
+  const many = (c: Rgb, n: number) => Array.from({ length: n }, (_, i) => c.map((v) => v + (i % 5)) as Rgb);
+  const isSea = (c: Rgb | null) => c!.forEach((v, i) => { expect(Math.abs(v - light(SEA_[i]!))).toBeLessThan(0.06); });
+  it('is what comes back in every direction, and not the houses of one street', () => {
+    const end = new WorldsEnd();
+    end.take(look(many(SEA_, 30)));
+    for (const h of HOUSES) isSea(end.take(look([...many(h, 14), ...many(SEA_, 8)])));
+  });
+  it('gets dark with the world while houses hide it, and stays as it is in a street that is a little darker', () => {
+    const end = new WorldsEnd(), day = end.take(look(many(SEA_, 30)))!;
+    expect(end.take(look([], 0.15))).toEqual(day);
+    expect(end.take(look([], 0.02))![2]).toBeLessThan(day[2]! * 0.2);
+    expect(end.take(look(many([20, 30, 60], 10), 0.02))![2], 'seen again: the night itself').toBeCloseTo(light(62), 2);
+  });
+  it('is the ground all around when nobody has ever seen it, but not at once', () => {
+    const end = new WorldsEnd();
+    for (let i = 0; i < 7; i++) expect(end.take(look([]))).toBeNull();
+    expect(end.take(look([]))).toEqual([0.2, 0.2, 0.2]);
+  });
 });

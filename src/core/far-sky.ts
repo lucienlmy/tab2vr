@@ -48,7 +48,7 @@ export type Rgb = [number, number, number];
 /** What the bytes of a look say. `empty`: the ground goes up to the horizon, and nothing is above it. Null: too little of either is in the picture.
  *  `color`: where nothing is right above the horizon, what is right under it. A house that stands before it says nothing about the sky: null when there are only such.
  *  `sky`: what we have painted above the horizon ourselves, which is as good as nothing. */
-export function lookedAt(bytes: ArrayLike<number>, sky: Rgb | null = null): { empty: boolean; color: Rgb | null } | null {
+export function lookedAt(bytes: ArrayLike<number>, sky: Rgb | null = null): Look | null {
   const halves: [number[], number[]] = [[], []], times = new Map<number, number>(), parts = (n: number): Rgb => [n >> 16, (n >> 8) & 255, n & 255];
   const cell = (row: number, column: number): number | null => { const i = (row * WIDE + column) * 4; return bytes[i + 3] ? (bytes[i]! << 16) | (bytes[i + 1]! << 8) | bytes[i + 2]! : null; };
   for (let i = 0; i < WIDE * HIGH; i++) {
@@ -69,14 +69,60 @@ export function lookedAt(bytes: ArrayLike<number>, sky: Rgb | null = null): { em
     const row = BELOW.findIndex((_, i) => !open(cell(ABOVE.length + i, x))), what = row < 0 ? null : cell(ABOVE.length + row, x);
     if (what !== null) firsts[row]!.push(parts(what));
   }
-  const edge = firsts.reverse().find((all) => all.length >= FEW), color = edge ? middleOf(edge) : null;
-  return { empty, color };
+  const edge = firsts.reverse().find((all) => all.length >= FEW) ?? [], color = edge.length ? middleOf([...edge]) : null;
+  const sum = ground.reduce((all, n) => parts(n).map((v, i) => all[i]! + lightOf(v)) as Rgb, [0, 0, 0] as Rgb);
+  return { empty, color, edge, around: ground.length ? sum.map((v) => v / ground.length) as Rgb : null };
 }
+
+/** `edge`: the bytes of what the world ends with, column by column. `around`: the light of all that is under the horizon. */
+export interface Look { empty: boolean; color: Rgb | null; edge: Rgb[]; around: Rgb | null }
+const KEEPS = 10; // looks: about three seconds
+const LIKE = 10; // of 255: the same thing, a little nearer
+const OTHER = 1.6; // times as light or as dark all around: no other street, another hour
+const BLIND = 8; // looks without an edge, until the ground itself has to do
+
+/**
+ * The colour at the end of the world, out of several looks. A house at the edge is another one a moment later; the sea or the haze behind them
+ * all is the same in every direction, so what comes most often is it. While houses hide it, the light all around tells that evening has come.
+ */
+export class WorldsEnd {
+  private readonly kept: Rgb[][] = [];
+  private known: { color: Rgb; around: Rgb | null } | null = null;
+  private blind = 0;
+
+  take(look: Look): Rgb | null {
+    const { edge, around } = look;
+    if (edge.length) {
+      const change = this.changed(around);
+      if (change) this.kept.length = 0; // what was there by day says nothing of the night
+      this.blind = 0;
+      this.kept.push(edge);
+      if (this.kept.length > KEEPS) this.kept.shift();
+      const all = this.kept.flat(), near = (a: Rgb) => all.filter((b) => a.every((v, i) => Math.abs(v - b[i]!) <= LIKE));
+      const most = all.reduce((best, a) => { const n = near(a); return n.length > best.length ? n : best; }, [] as Rgb[]), color = middleOf(most);
+      if (color) this.known = { color, around };
+      return color;
+    }
+    this.blind++;
+    if (this.known) { const by = this.changed(around); return by ? this.known.color.map((v, i) => v * by[i]!) as Rgb : this.known.color; }
+    return this.blind >= BLIND ? around : null;
+  }
+
+  /** How much lighter it is than when the edge was last seen. Null: about the same. */
+  private changed(around: Rgb | null): Rgb | null {
+    const was = this.known?.around;
+    if (!was || !around) return null;
+    const by = around.map((v, i) => (v + 0.005) / (was[i]! + 0.005)) as Rgb;
+    return by.some((v) => v > OTHER || v < 1 / OTHER) ? by : null;
+  }
+}
+
+const lightOf = (byte: number): number => { const v = Math.min(0.99, (byte / 255) ** 2); return v / (1 - v); };
 
 /** The one in the middle by its light: a lamp or a roof in front of the horizon counts for nothing. */
 function middleOf(all: Rgb[]): Rgb | null {
   const light = ([r, g, b]: Rgb) => 0.3 * r + 0.6 * g + 0.1 * b, one = all.sort((a, b) => light(a) - light(b))[all.length >> 1];
-  return one ? one.map((n) => { const v = Math.min(0.99, (n / 255) ** 2); return v / (1 - v); }) as Rgb : null;
+  return one ? one.map(lightOf) as Rgb : null;
 }
 
 /** A sky is lighter where it meets the ground, but no lamp. */
@@ -95,6 +141,7 @@ export class FarSky {
   /** What the world has at the horizon. Null: there is no sky of ours. */
   private ground: Rgb | null = null;
   private seen: Rgb | null = null;
+  private readonly end = new WorldsEnd();
   private kit: Kit | null = null;
   private readonly gl: WebGL2RenderingContext;
   private waits: WebGLSync | null = null;
@@ -138,7 +185,8 @@ export class FarSky {
     const said = lookedAt(bytes, this.had);
     if (!said) return;
     this.looks++;
-    if (said.color) this.seen = said.color;
+    const color = this.end.take(said);
+    if (color) this.seen = color;
     if (this.ground) return;
     this.yes = said.empty ? this.yes + 1 : 0;
     if (this.yes < LOOKS || !this.seen) return;
