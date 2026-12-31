@@ -709,7 +709,8 @@ for (const elsewhere of [false, true]) for (const closed of ['', '&faded']) test
   await page.waitForTimeout(3500); // the mouse has just been used
   expect(await mode(page)).toBe('off');
   await page.evaluate(() => { document.getElementById('map')!.hidden = false; });
-  await expect.poll(() => mode(page)).toBe('menu');
+  // Without a graphics card the browser hands over the first picture of a canvas only when all the frames before it are drawn: up to 5 s on a busy computer, no wait on a card.
+  await expect.poll(() => mode(page), { timeout: 15_000 }).toBe('menu');
   await aim(page, 555, 320);
   await pull(page);
   expect(await events(page)).toContain('map 11 6');
