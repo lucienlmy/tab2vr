@@ -33,6 +33,28 @@ describe('the right stick as a drag of the picture', () => {
     });
   }
 
+  it('a page that holds its view still at first is tried again once its camera is elsewhere, and not for ever (Istanbul Ferry Captain)', () => {
+    const d = new DragTurn(), downs: number[] = [];
+    let now = 0, yaw = 0;
+    const run = (ms: number, x: number, stick = 1) => {
+      for (const end = now + ms; now < end;) {
+        now += 1000 / HZ;
+        const m = d.poll(stick, yaw, true, true, SPEED, now, [x, 0, 0]);
+        if (m?.do === 'down') downs.push(m.button);
+      }
+    };
+    run(5000, 0); run(5000, 3);
+    expect([d.deaf, downs]).toEqual([true, [0, 2]]);
+    run(5000, 40); run(5000, 80); run(5000, 120); run(5000, 160);
+    expect([d.deaf, downs]).toEqual([true, [0, 2, 0, 2, 0, 2]]);
+    const late = new DragTurn(); // the same, but at the second place it turns
+    const poll = (ms: number, x: number, rate: number) => { for (const end = now + ms; now < end;) { now += 1000 / HZ; const m = late.poll(1, yaw, true, true, SPEED, now, [x, 0, 0]); if (m?.do === 'move') yaw -= m.dx * rate; } };
+    poll(5000, 0, 0);
+    expect(late.works).toBe(false);
+    poll(2000, 40, 0.0035);
+    expect(late.works).toBe(true);
+  });
+
   it('tries each button once on a page that does not turn, lets go of it, and never presses again', () => {
     const p = page(0);
     p.run(5000, 1);

@@ -1630,7 +1630,7 @@ export class Tab2VR {
     return way ? round.outward(way) : up ?? dir;
   }
   /** Pages that go where the cursor is: the right controller moves it, and the right stick adds to that, while the game has the controllers. */
-  private pollCursor(v: View, dir: Vec, pads: ReturnType<typeof readHands>): void {
+  private pollCursor(v: View, { pos, dir }: { pos: Vec; dir: Vec }, pads: ReturnType<typeof readHands>): void {
     const { controls, cursor: sender, gamepad: { gate } } = this, pad = pads.right;
     if (!controls || !sender) return;
     if (!controls.hasCursor || gate.all) { this.endDrag(); return this.leaveCursor(); }
@@ -1662,7 +1662,7 @@ export class Tab2VR {
       if (at) sender.move(at, +this.keys.holds('Button0') + 2 * +this.keys.holds('Button2'), now, cursor.asks ? () => cursor.read() : null);
       return;
     }
-    if (this.pollDrag(v, dir, pads)) return;
+    if (this.pollDrag(v, dir, pads, pos)) return;
     const now = this.win.performance.now(), { cursor } = controls, known = cursor.steers;
     if (!this.cursorArea || now > this.cursorArea.until) this.cursorArea = { area: this.areaOf(v), until: now + 1000 };
     const free = !controls.stickTaken && !gate.hides('right', 'stick') && !pad?.buttons[3]?.pressed, left = pads.left?.axes;
@@ -1680,7 +1680,7 @@ export class Tab2VR {
   }
 
   /** Pages that turn while the mouse drags the picture: the right stick does. True: it does so now, and the cursor stays out of it. */
-  private pollDrag(v: View, dir: Vec, pads: ReturnType<typeof readHands>): boolean {
+  private pollDrag(v: View, dir: Vec, pads: ReturnType<typeof readHands>, pos: Vec): boolean {
     const { controls, dragger, gamepad: { gate }, keys } = this, pad = pads.right, left = pads.left?.axes;
     if (!controls || !dragger) return false;
     const { drag, cursor, words } = controls, known = drag.works, clicks = /^(?:fire|aim|melee|missile)$/;
@@ -1688,7 +1688,7 @@ export class Tab2VR {
       && (known || words.dragLooks || (cursor.still && !clicks.test(words.actOf('Button0') ?? '') && !clicks.test(words.actOf('Button2') ?? '')));
     // Who flies goes on all the while; to go straight on turns nothing.
     const alone = Math.hypot(left?.[2] ?? 0, controls.flies && words.dragLooks ? 0 : left?.[3] ?? 0) < 0.3;
-    const move = drag.poll(pad?.axes[2] ?? 0, anglesOfRay(dir).yaw, may, alone, controls.glide, this.win.performance.now());
+    const move = drag.poll(pad?.axes[2] ?? 0, anglesOfRay(dir).yaw, may, alone, controls.glide, this.win.performance.now(), pos.map((x) => x / (this.rig?.meter ?? 1)) as [number, number, number]);
     if (move) dragger.send(move, () => this.dragged(v));
     if (drag.works && !known) { this.log.note('controls: the page turns when the picture is dragged: the right stick does that'); controls.tell(); }
     return drag.holds;
@@ -2629,7 +2629,7 @@ export class Tab2VR {
       if (place && !ship && level && !this.ui.menu && this.controls?.channel && !this.controls.mouse && !this.help?.climbs && [this.rise.poll(place.pos, place.dir, now(), this.rig?.meter) && !this.swing.guesses, !this.rig?.round.on && !this.planet.guesses && this.globe.poll(place.pos, place.dir, place.up, now())].some(Boolean)) this.goAlong(false);
       if (this.controls && place) {
         this.watchControls(place, hands);
-        this.pollCursor(v, place.dir, hands);
+        this.pollCursor(v, place, hands);
         this.pollStroll(v.camera!, hands);
       }
       this.keys.poll(hands, this.gamepad.gate, now());

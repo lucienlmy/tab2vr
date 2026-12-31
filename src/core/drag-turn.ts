@@ -1,7 +1,9 @@
 // Pages that turn their view while the mouse drags the picture, and never catch the mouse: the right stick is that drag. Which button they want,
-// which way they turn and how far for a pixel is learnt while the player tries it. A page that does not turn gets no further presses.
+// which way they turn and how far for a pixel is learnt while the player tries it. A page that does not turn gets no further presses, unless its
+// camera has gone somewhere else since: some hold the view still at a pier or before the start.
 import { curve, wrap } from './mouse-look';
 import { PointerHold } from './pointer-hold';
+import type { Vec } from './controls';
 
 const DEADZONE = 0.25;
 const TRY = 0.45; // px a ms, while nothing is known yet
@@ -11,6 +13,8 @@ const TURNED = 0.05; // radians
 const GAIN = 0.005; // radians a pixel, until it has been measured
 const GAINS = [0.0008, 0.03] as const;
 const WINDOW = 350; // ms: a view that follows slowly keeps up with the mouse by then
+const ELSEWHERE = 15; // m
+const AGAIN = 2; // times
 const FAR = 3000; // px: a mouse has to be lifted some time
 
 export type DragMove = { do: 'down' | 'move' | 'up'; button: 0 | 2; dx: number };
@@ -20,6 +24,9 @@ export class DragTurn {
   works = false;
   /** It does not, with neither button. */
   deaf = false;
+  private again = 0;
+  /** Where the camera was when nothing turned. */
+  private deafAt: Vec | null = null;
   private button: 0 | 2 = 0;
   /** which way the view goes when the mouse goes right: 1 is left, as angles go */
   private way = -1;
@@ -35,11 +42,15 @@ export class DragTurn {
 
   /**
    * Once per headset frame. `may`: the stick has nothing else to do here, nor is the button held by the player. `alone`: nothing else turns the
-   * view. `speed`: radians a second at most.
+   * view. `speed`: radians a second at most. `spot`: where the page's camera is, in metres.
    */
-  poll(stick: number, yaw: number, may: boolean, alone: boolean, speed: number, now: number): DragMove | null {
+  poll(stick: number, yaw: number, may: boolean, alone: boolean, speed: number, now: number, spot?: Vec): DragMove | null {
     const dt = Math.min(50, Math.max(0, now - this.time)), { held } = this;
     this.time = now;
+    if (this.deaf && spot) {
+      this.deafAt ??= [...spot];
+      if (this.again < AGAIN && Math.hypot(spot[0] - this.deafAt[0], spot[1] - this.deafAt[1], spot[2] - this.deafAt[2]) > ELSEWHERE) { this.again++; this.deaf = false; this.deafAt = null; this.button = 0; }
+    }
     if (!may || Math.abs(stick) < DEADZONE || !(this.works || (alone && !this.deaf)) || (held && Math.abs(held.x) > FAR)) return this.leave();
     if (!held) {
       this.held = { button: this.button, x: 0, path: 0, since: now, yaw, turned: 0 };
