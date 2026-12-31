@@ -2979,7 +2979,7 @@ export class Tab2VR {
     let watch = this.glasses.get(camera);
     if (!watch) this.glasses.set(camera, watch = new GlassWatch());
     const e = camera.matrixWorld.elements;
-    return watch.see(halfOf(camera), [e[12]!, e[13]!, e[14]!], this.rig?.meter ?? 1);
+    return watch.see(halfOf(camera), [e[12]!, e[13]!, e[14]!], this.rig?.meter ?? 1, this.win.performance.now());
   }
 
   /**
