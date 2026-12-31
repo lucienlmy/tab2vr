@@ -97,6 +97,7 @@ const BIT_MS = 150, PAUSE_MS = 1500;
 const TURNS = 0.002; // radians in a bit
 const STEEP = [Math.asin(0.5), Math.asin(0.97)] as const; // how far below the horizon it looks: less is a hero seen from behind, more is a camera right over what it goes round
 const LEANS = 0.05; // sine: its right side is not level with the world
+const LEVEL = 0.93; // cosine: its up is that of the world. Over a planet it looks down, and is so only for a moment, on one side of it
 const OFF = 0.015; // of its way: so far from upright over the middle
 const HILLS = 0.1; // of the way to the middle: so much higher and lower it goes
 // Where it could be more than one place, it rather goes round the middle itself, and as high as before: how little that counts.
@@ -130,6 +131,8 @@ export class PlanetWatch {
     seen.push({ pos, dir, up, at: now });
     if (seen.length > SURER + 1) seen.shift();
     const leans = seen.slice(-BITS - 1).some((p) => Math.abs(cross(p.dir, p.up)[1]) > LEANS), bits = leans ? BITS : SURER;
+    // On the deck of a ship that rolls: it looks at the horizon, and turns over a little round a point far below.
+    if (seen.every((p) => p.up[1] > LEVEL)) { this.guesses = false; return null; }
     const middle = seen.length > FEWEST ? middleOf(seen, least) ?? (seen.length > bits + 1 ? middleOf(seen.slice(-bits - 1), least) : null) : null;
     this.guesses = !!middle;
     return seen.length > bits ? middle : null;

@@ -129,3 +129,16 @@ it('on the side of a planet the player sees what the page shows from above as he
   expect(ways(rig).ahead.dot(to.projectOnPlane(ways(rig).up).normalize())).toBeCloseTo(1, 2);
   expect(ways(rig).pos.length()).toBeGreaterThan(602); // and he is not in it
 });
+
+it('not the deck of a ship that rolls and pitches in the swell while the player looks round', () => {
+  for (const [roll, pitch, turns] of [[0.03, 0.015, 0], [0.06, 0.03, 0.05], [0.01, 0.04, 0], [0.02, 0.05, -0.1]] as const) for (const slow of [0.6, 1.1]) {
+    const deck = (s: number) => {
+      const cam = new PerspectiveCamera(), at = about(Y, 0.4 + turns * s).multiply(about(X, pitch * Math.sin(s * slow))).multiply(about(Z, roll * Math.sin(s * slow * 0.7 + 1)));
+      cam.position.set(0, 7, -20).applyQuaternion(at).add(new Vector3(s * 3, 0.4 * Math.sin(s * slow), -s * 4));
+      cam.quaternion.copy(at).multiply(about(X, 0.02));
+      cam.updateMatrixWorld(true);
+      return cam;
+    };
+    expect(tells(deck, 25), `${roll} ${pitch} ${turns} ${slow}`).toBeNull();
+  }
+});
