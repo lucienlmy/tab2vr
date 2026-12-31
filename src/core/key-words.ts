@@ -820,9 +820,11 @@ function oneWord(el: Element): boolean {
   return false;
 }
 
+/** "Tap: strike", "click to board": which button it is says the picture beside it. */
+const PRESSED_FOR = /^(?:tap|press|click)\s*(?::\s*|\s(?:to\s+)?)(?!(?:to|on|any|again|it|this|that|the|here|and|or|twice)(?!\p{L}))(?=\p{L}{2})/iu;
 /** Short enough for a small sign: "Jump / double jump / drop" → "Jump". */
 export function labelFrom(does: string): string {
-  const s = does.replace(/\([^)]*(?:\)|$)/g, '').trim().replace(PRESSED_SO, '').replace(/^(?:to|for)\s+(?=\p{L}{2})/iu, '').split(/\s*(?:[·•|;:,.]|\s\/\s|\s[—–-]\s)\s*/).find((p) => /\p{L}{2}/u.test(p))?.replace(/\s+/g, ' ') ?? '';
+  const s = does.replace(/\([^)]*(?:\)|$)/g, '').trim().replace(PRESSED_SO, '').replace(PRESSED_FOR, '').replace(/^(?:to|for)\s+(?=\p{L}{2})/iu, '').split(/\s*(?:[·•|;:,.]|\s\/\s|\s[—–-]\s)\s*/).find((p) => /\p{L}{2}/u.test(p))?.replace(/\s+/g, ' ') ?? '';
   const plain = s.replace(/(?<=^|\s)(?:the|an?|your)\s+(?=\S)/giu, ''), whole = [s, plain].find((t) => t.length <= (t.includes(' ') ? WHOLE : 18));
   let out = whole ?? '';
   if (!whole) {
