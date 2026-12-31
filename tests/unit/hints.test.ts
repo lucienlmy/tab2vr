@@ -195,6 +195,12 @@ describe('keys on a canvas', () => {
     draw(row);
     expect(draw(row)).toEqual(['LEFT STICK ↑', 'LEFT STICK ←', 'LEFT STICK ↓', 'LEFT STICK →']);
   });
+  it('a wider key is light where its letters are dark: the page shows it held down', () => {
+    const { ctx, cap, pending } = setup(), plates: string[] = [];
+    Object.assign(ctx, { fill() { plates.push(String((ctx as { fillStyle: unknown }).fillStyle)); } });
+    for (const style of ['#ffffff', '#0a0f18']) { (ctx as { fillStyle: string }).fillStyle = style; cap(100, 30, 'LMB'); pending.splice(0).forEach((f) => f()); }
+    expect(plates).toEqual(['rgba(10,10,10,0.5)', 'rgba(245,245,245,0.85)']);
+  });
   it('a row right above keeps its shape', () => {
     const { log, cap } = setup();
     cap(100, 30, 'LMB', 24);

@@ -28,6 +28,11 @@ function isCross(ways: ReadonlyMap<string, Box> | undefined): boolean {
   const h = down.b - down.t, mid = (b: Box) => (b.l + b.r) / 2, level = (b: Box) => Math.abs(b.t - down.t) < h * 0.3;
   return level(left) && level(right) && up.b < down.t + h * 0.3 && down.t - up.b < h && mid(left) < mid(down) && mid(down) < mid(right) && mid(right) - mid(left) < h * 5;
 }
+/** Dark letters stand on a light key: that is how a page shows one that is held down. */
+function isDark(style: unknown): boolean {
+  const hex = /^#([\da-f]{2})([\da-f]{2})([\da-f]{2})/i.exec(`${style}`)?.slice(1).map((n) => parseInt(n, 16)) ?? /^rgba?\((\d+)[, ]+(\d+)[, ]+(\d+)/.exec(`${style}`)?.slice(1).map(Number);
+  return !!hex && hex[0]! * 0.3 + hex[1]! * 0.59 + hex[2]! * 0.11 < 90;
+}
 
 /** Returns what undoes it. */
 export function renameKeyCaps(canvas: HTMLCanvasElement, hintsNow: () => Pick<Hints, 'cap' | 'edits'>, later: (f: () => void) => void = queueMicrotask): () => void {
@@ -178,7 +183,7 @@ export function renameKeyCaps(canvas: HTMLCanvasElement, hintsNow: () => Pick<Hi
       page.clearRect.call(ctx, box.l + off - 2, box.t - 2, w + 4, h + 4);
       page.beginPath.call(ctx);
       page.roundRect.call(ctx, box.l + off - left, box.t, wide, h, h * 0.12);
-      ctx.fillStyle = 'rgba(10,10,10,0.5)';
+      ctx.fillStyle = isDark(last.style.fillStyle) ? 'rgba(245,245,245,0.85)' : 'rgba(10,10,10,0.5)';
       ctx.fill();
       Object.assign(ctx, { strokeStyle: last.style.fillStyle, lineWidth: Math.max(1, h * 0.05) });
       ctx.stroke();
