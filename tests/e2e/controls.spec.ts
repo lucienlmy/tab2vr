@@ -530,6 +530,19 @@ test('a click strikes and a drag looks around, as the page says itself: the righ
   await expect.poll(async () => (await dragged(page)).held).toBe(false);
 });
 
+for (const [what, space, turns] of [['a rocket, whose engine has a key of its own', 'Burn', true], ['a car', 'Handbrake', false]] as const) test(`the right stick drags the picture of ${what}: ${turns}`, async ({ page }) => {
+  await page.addInitScript((space) => addEventListener('DOMContentLoaded', () => document.body.insertAdjacentHTML('beforeend', `<div style="position:fixed;left:0;bottom:0"><p><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd><span>Steer</span></p><p><kbd>Space</kbd><span>${space}</span></p><p><kbd>C</kbd><span>Camera</span></p></div>`)), space);
+  await open(page, 'mode=game&pad=off&drive=drag&drag=0.005');
+  await expect.poll(() => channel(page)).toBe('keys');
+  await expect.poll(() => page.evaluate(() => (window.__tab2vr.report() as unknown as { controls: { wheel: boolean } }).controls.wheel)).toBe(true);
+  await page.waitForTimeout(1500);
+  await rightStick(page, 1);
+  if (turns) await expect.poll(async () => (await dragged(page)).yaw, { timeout: 15000 }).toBeLessThan(-1);
+  else { await page.waitForTimeout(3000); expect(await dragged(page)).toMatchObject({ presses: 0, yaw: 0 }); }
+  await rightStick(page, 0);
+  await expect.poll(async () => (await dragged(page)).held).toBe(false);
+});
+
 const fliesByWords = (page: Page) => page.addInitScript(() => addEventListener('DOMContentLoaded', () => {
   document.body.insertAdjacentHTML('beforeend', '<dl style="position:fixed;left:0;bottom:0"><dt>WASD</dt><dd>Fly</dd><dt>C</dt><dd>Camera</dd><dt>M</dt><dd>Mute</dd></dl>');
   addEventListener('pointerdown', () => { (window as unknown as { __presses: number }).__presses = ((window as unknown as { __presses?: number }).__presses ?? 0) + 1; }, true);
