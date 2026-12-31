@@ -229,6 +229,8 @@ function deedIn(after: string, key: string): Act | null {
   if (/^[s↓]$/i.test(key.trim()) && BACKWARD.test(does)) return 'brake';
   return /^(?:other|none|move)$/.test(act) ? null : act;
 }
+/** For a place too narrow for the whole name: "press right stick ↙" → "stick ↙", as only the right one has a ring; "left trigger" → "L trigger". */
+export const brief = (name: string): string => name.replace(/^press right (stick [↖↗↘↙↑↓←→])$/i, '$1').replace(/(?<!\p{L})(l)eft (?=stick|trigger|grip)|(?<!\p{L})(r)ight (?=stick|trigger|grip)/giu, (_, l?: string, r?: string) => (l ?? r)!.toUpperCase() + ' ');
 const spoken = (l: Label) => (l.how ? l.how + ' ' : '') + l.text;
 const isCapital = (c: string) => c !== c.toLowerCase();
 const capital = (s: string) => s[0]!.toUpperCase() + s.slice(1);

@@ -13,7 +13,7 @@ import { linearOf, outlineOf, polygonOf, slantOf, STRAIGHT, traceOutline, type L
 import { movedLabel } from './far-marks';
 import { overlap } from './hud-pieces';
 import { hasNumber, liveNumber, tidy, type LiveNumber } from './live-numbers';
-import { isLikelyKey, keyCapOf, makeRoom, type Aside, type Edit, type Hints } from './hints';
+import { brief, isLikelyKey, keyCapOf, makeRoom, type Aside, type Edit, type Hints } from './hints';
 import { findStartAsk } from './start-ask';
 
 export const PANEL_TAG = 'tab2vr-panel';
@@ -91,6 +91,7 @@ export interface Layout { width: number; height: number; items: TextItem[]; boxe
   aside?: Aside[] }
 
 /** Elements that are fading in or out are left out: they flickered. */
+const TIGHT = 1.25; // times too wide for its button: a name gets a shorter form
 const MIN_OPACITY = 0.5;
 const SELECTED = '.selected,[aria-selected="true"],[aria-current]:not([aria-current="false"])';
 const SKIP = new Set(['script', 'style', 'noscript', 'template', 'option', 'iframe', 'canvas', 'video']);
@@ -191,7 +192,11 @@ export function* readingPageUi(win: Window & typeof globalThis, cover?: string, 
     if (before.length === 1) item.key = before;
     if (on && item.grown) { // in the middle of a button it stays there, and inside of it
       const b = on.getBoundingClientRect(), mid = item.x + (item.w - item.grown) / 2;
-      if (Math.abs(mid - b.left - b.width / 2) < 3) { item.w = Math.min(item.w, Math.round(b.width - 6)); item.x = Math.round(mid - item.w / 2); delete item.grown; }
+      if (Math.abs(mid - b.left - b.width / 2) < 3) {
+        const room = Math.round(b.width - 6), short = item.w > room * TIGHT ? brief(after) : after; // letters pressed together to a third are none
+        if (short !== after) { const said = cs.textTransform === 'uppercase' ? short.toUpperCase() : short; item.w = Math.round((item.w * widthOf(doc, said, cs)) / (widthOf(doc, item.text, cs) || 1)); item.text = said; }
+        item.w = Math.min(item.w, room); item.x = Math.round(mid - item.w / 2); delete item.grown;
+      }
     }
     if (listed) item.listed = true;
   };

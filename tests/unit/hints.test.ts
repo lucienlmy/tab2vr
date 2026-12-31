@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CAREFUL_NAMES } from '../../src/core/input';
-import { Hints, isLikelyKey, keyCapOf, makeRoom, withAside } from '../../src/core/hints';
+import { brief, Hints, isLikelyKey, keyCapOf, makeRoom, withAside } from '../../src/core/hints';
 import { renameKeyCaps } from '../../src/core/key-caps';
 import { applyEdits, joinSticks, type TextItem } from '../../src/core/page-ui';
 import { matchesUrl } from '../../src/core/profile';
@@ -435,4 +435,8 @@ it('the key on a button of the HUD: what presses it, and nothing for a letter th
 it('a key that the page has on a button of its gamepad, too, is named by what presses that', () => {
   const pad = new Hints({ padNames: CAREFUL_NAMES, padDoes: () => undefined, padFor: (code) => ({ Space: 0, Button0: 2, KeyM: 13 } as Record<string, number>)[code] ?? null, ring: () => ['KeyG', 'Pad13'] });
   expect([pad.cap('SPACE'), pad.cap('LMB'), pad.cap('M'), pad.cap('Tab')]).toEqual(['A', 'X', 'Press right stick ↓', null]);
+});
+
+it('has a shorter name for a place that is too narrow', () => {
+  expect(['press right stick ↙', 'Press right stick ←', 'right stick ↑', 'left trigger', 'hold right grip', 'A'].map(brief)).toEqual(['stick ↙', 'stick ←', 'R stick ↑', 'L trigger', 'hold R grip', 'A']);
 });
