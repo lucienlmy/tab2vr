@@ -178,6 +178,23 @@ describe('keys on a canvas', () => {
     ctx.fillText('L', 200, 14);
     expect(log.at(-1)).toBe('fillText L 200 14');
   });
+  it('the four ways of a stick, drawn as they lie on a keyboard, get only their arrows from the second picture on; in a row they keep the name', () => {
+    const { log, ctx, pending } = setup(), hints = new Hints({ keys: { 'left-stick-up': 'KeyW', 'left-stick-down': 'KeyS', 'left-stick-left': 'KeyA', 'left-stick-right': 'KeyD' } });
+    const own = Object.assign(Object.create(ctx) as CanvasRenderingContext2D, { textAlign: 'center' });
+    renameKeyCaps({ width: 1000, getContext: () => own } as unknown as HTMLCanvasElement, () => hints, (f) => pending.push(f));
+    const draw = (at: Array<[string, number, number]>) => {
+      log.length = 0; own.clearRect(0, 0, 999, 999);
+      for (const [name, x, y] of at) { own.beginPath(); own.roundRect(x, y, 20, 20, 4); own.fillText(name, x + 10, y + 14); }
+      own.beginPath();
+      return log.filter((l) => /^fillText/.test(l)).map((l) => l.split(' ').slice(1, -2).join(' '));
+    };
+    const cross: Array<[string, number, number]> = [['W', 124, 0], ['A', 100, 24], ['S', 124, 24], ['D', 148, 24]], row: Array<[string, number, number]> = [['W', 100, 0], ['A', 124, 0], ['S', 148, 0], ['D', 172, 0]];
+    expect(draw(cross)).toEqual(['LEFT STICK ↑', 'LEFT STICK ←', 'LEFT STICK ↓', 'LEFT STICK →']);
+    expect(draw(cross)).toEqual(['↑', '←', '↓', '→']);
+    expect(log.filter((l) => /^roundRect/.test(l)), 'no key is drawn anew').toHaveLength(4);
+    draw(row);
+    expect(draw(row)).toEqual(['LEFT STICK ↑', 'LEFT STICK ←', 'LEFT STICK ↓', 'LEFT STICK →']);
+  });
   it('a row right above keeps its shape', () => {
     const { log, cap } = setup();
     cap(100, 30, 'LMB', 24);

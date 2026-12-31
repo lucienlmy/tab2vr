@@ -18,6 +18,16 @@ const GAP = /(\s{3,})/;
 const BETWEEN = /(\s{2,}[·•|/]\s{2,})/;
 const SQUEEZE = 0.72; // of the usual width
 const LINES = 200; // of text, kept with the names in them
+/** "LEFT STICK ↑" */
+const WAY = /^(.*\S) ([↑↓←→])$/;
+
+/** The four ways of one stick, drawn as they lie on a keyboard: one above, and right below it the other three in a row. */
+function isCross(ways: ReadonlyMap<string, Box> | undefined): boolean {
+  const [up, down, left, right] = ['↑', '↓', '←', '→'].map((w) => ways?.get(w));
+  if (!up || !down || !left || !right) return false;
+  const h = down.b - down.t, mid = (b: Box) => (b.l + b.r) / 2, level = (b: Box) => Math.abs(b.t - down.t) < h * 0.3;
+  return level(left) && level(right) && up.b < down.t + h * 0.3 && down.t - up.b < h && mid(left) < mid(down) && mid(down) < mid(right) && mid(right) - mid(left) < h * 5;
+}
 
 /** Returns what undoes it. */
 export function renameKeyCaps(canvas: HTMLCanvasElement, hintsNow: () => Pick<Hints, 'cap' | 'edits'>, later: (f: () => void) => void = queueMicrotask): () => void {
@@ -33,6 +43,8 @@ export function renameKeyCaps(canvas: HTMLCanvasElement, hintsNow: () => Pick<Hi
   let now: Box[] = [], before: Box[] = [];
   // What gives way is drawn first, so the picture before says where everything will stand.
   let plans: Plan[] = [], next: Plan[] = [];
+  // The ways of each stick, by its name, in the same two pictures.
+  let ways = new Map<string, Map<string, Box>>(), waysBefore = new Map<string, Map<string, Box>>();
 
   const add = (x: number, y: number) => {
     path = path ? { l: Math.min(path.l, x), t: Math.min(path.t, y), r: Math.max(path.r, x), b: Math.max(path.b, y) } : { l: x, t: y, r: x, b: y };
@@ -149,9 +161,12 @@ export function renameKeyCaps(canvas: HTMLCanvasElement, hintsNow: () => Pick<Hi
       ctx.restore();
       return 0;
     }
-    const text = label.toUpperCase();
+    const [, stick, way] = WAY.exec(label) ?? [];
+    if (stick) (ways.get(stick) ?? ways.set(stick, new Map()).get(stick)!).set(way!, box);
+    // Four times the name of the stick has no room there and hides what is beside it: how the four stand says it already.
+    const crossed = !!stick && isCross(waysBefore.get(stick)), text = crossed ? way! : label.toUpperCase();
     Object.assign(ctx, last.style, { textAlign: 'center' });
-    const h = box.b - box.t, w = box.r - box.l, wide = Math.max(w, page.measureText.call(ctx, text).width + h * 0.6), by = wide - w;
+    const h = box.b - box.t, w = box.r - box.l, wide = crossed ? w : Math.max(w, page.measureText.call(ctx, text).width + h * 0.6), by = wide - w;
     let left = by > 0 && !!box.sharp && growsLeft(box, by) ? by : 0;
     const plan = by > 0 && box.sharp && !left ? pushesLeft(box, by) : null;
     if (plan) {
@@ -236,6 +251,7 @@ export function renameKeyCaps(canvas: HTMLCanvasElement, hintsNow: () => Pick<Hi
       flush();
       shifts = [];
       if (now.length) { before = now; now = []; plans = next; next = []; }
+      if (ways.size) { waysBefore = ways; ways = new Map(); }
       page.clearRect.call(ctx, x, y, w, h);
     },
     fillRect(x: number, y: number, w: number, h: number) { flush(); page.fillRect.call(ctx, movedBox(x, y, w, h), y, w, h); },
