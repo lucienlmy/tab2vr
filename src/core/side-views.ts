@@ -2,6 +2,7 @@
 // sits near its zero point, what the player holds. The eyes stand around each of these cameras as they stand around the first one.
 import type { Matrix4 } from 'three';
 import type { Mesh, Object3D, PerspectiveCamera, Scene } from './three';
+import { boxOf } from './shape-size';
 
 /** Two numbers of a projection: where something is in the picture is `scale` times its tangent, minus `middle`. */
 interface Axis { scale: number; middle: number }
@@ -72,8 +73,9 @@ export function surrounds(scene: Scene, camera: PerspectiveCamera, place: Matrix
       }
       return;
     }
-    if (!geometry.boundingBox) geometry.computeBoundingBox();
-    const box = geometry.boundingBox!.clone().applyMatrix4(o.matrixWorld).applyMatrix4(back);
+    const own = boxOf(geometry);
+    if (!own) return;
+    const box = own.clone().applyMatrix4(o.matrixWorld).applyMatrix4(back);
     if (!Number.isFinite(box.min.x + box.max.x + box.max.z)) return;
     left = Math.min(left, box.min.x);
     right = Math.max(right, box.max.x);

@@ -1,8 +1,9 @@
 // Flat things that a page draws over its finished picture: gauges, a map, a sight. Their places are those of one flat screen. The lenses of
 // the two eyes look apart, so in the headset the same place on both would be two places, and nobody could look at them. Effects that go over
 // the whole picture (drops, darkened edges, a fade) are no such thing.
-import type { Box3, OrthographicCamera } from 'three';
+import type { OrthographicCamera } from 'three';
 import type { Material, Mesh, Object3D, PerspectiveCamera } from './three';
+import { boxOf } from './shape-size';
 
 const ENOUGH = 0.95; // of the way from the middle to each edge
 const MANY = 4; // meshes: a step of a picture is one, rarely two or three
@@ -28,8 +29,9 @@ function projects(shader: string): boolean {
 export function covers(mesh: Mesh, camera: FlatCamera): boolean {
   const { geometry } = mesh, material = [mesh.material].flat()[0] as Shaded | undefined;
   if (!geometry?.attributes['position']) return true; // corners made by the shader itself
-  if (!geometry.boundingBox) geometry.computeBoundingBox();
-  const box = (geometry.boundingBox as Box3).clone();
+  const own = boxOf(geometry);
+  if (!own) return false;
+  const box = own.clone();
   // Shaders of full-screen steps often take the corners as places on the screen.
   if (!material?.isShaderMaterial || projects(material.vertexShader ?? '')) {
     mesh.updateWorldMatrix(true, false);

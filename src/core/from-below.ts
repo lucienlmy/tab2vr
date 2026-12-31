@@ -4,6 +4,7 @@
 // Nobody stands anywhere there: all there is of the world is in front of that camera, and there is no ground. So up and down mean nothing in it, and the
 // player looks along with the page's camera, from where the thing is as large and in the same place as on the page's own window before him.
 import { meets } from './from-above';
+import { roomOf } from './shape-size';
 import { movesElsewhere } from './unseen';
 import type { Mesh, Object3D, PerspectiveCamera, Vector3 } from './three';
 
@@ -47,8 +48,9 @@ function* boxes(scene: Object3D, layers: number): Generator<V3[] | null> {
     const looks = ([] as unknown[]).concat(mesh.material) as Look[];
     // What nobody sees, and pictures laid right onto the screen, are nowhere in the world.
     if (!looks.some((m) => m?.visible && !m.isShadowMaterial && !(m.transparent && m.opacity === 0) && !(m.vertexShader && movesElsewhere(m.vertexShader)))) continue;
-    if (!shape.boundingBox) shape.computeBoundingBox();
-    const { min, max } = shape.boundingBox!, n = mesh.isInstancedMesh ? mesh.count ?? 0 : 1, copies = mesh.isInstancedMesh ? mesh.instanceMatrix!.array : null;
+    const room = roomOf(shape);
+    if (!room) continue;
+    const { min, max } = room, n = mesh.isInstancedMesh ? mesh.count ?? 0 : 1, copies = mesh.isInstancedMesh ? mesh.instanceMatrix!.array : null;
     if (!(min.x <= max.x)) continue;
     if ((left -= n - 1) < 0) { yield null; return; }
     for (let i = 0; i < n; i++) {

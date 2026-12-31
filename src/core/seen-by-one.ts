@@ -2,8 +2,9 @@
 // first one, so that has to have in it what the second eye alone sees. A wider lens for the first eye is not the same: a big ball behind the
 // camera can touch all sides of a narrow picture, and still be next to a wider one that has the narrow one in it. Mostly nothing is lost by
 // that, but the ball may be an old one: a page has put more houses into its row since. So each thing is asked for by the second eye's own lens.
-import type { Matrix4 } from 'three';
+import type { BufferGeometry, Matrix4 } from 'three';
 import type { Object3D } from './three';
+import { cornersGone } from './shape-size';
 
 type Ball = { center: { x: number; y: number; z: number }; radius: number };
 type Thing = Object3D & { frustumCulled: boolean; isSprite?: boolean; center?: { x: number; y: number }; boundingSphere?: Ball | null; computeBoundingSphere?(): void; geometry?: Round };
@@ -28,7 +29,7 @@ const touches = (s: Sides, x: number, y: number, z: number, r: number): boolean 
 /** As three.js takes it: that of the thing if it has one, like a row of houses, else that of its shape. One that is new has none until three.js looks. */
 const ballOf = (o: Thing): Ball | null => {
   const of: Round | undefined = o.boundingSphere !== undefined ? o : o.geometry;
-  if (of?.boundingSphere === null) of.computeBoundingSphere?.();
+  if (of?.boundingSphere === null) { if (of === o || !cornersGone(of as BufferGeometry)) of.computeBoundingSphere?.(); }
   return of?.boundingSphere ?? null;
 };
 const flat: Ball = { center: { x: 0, y: 0, z: 0 }, radius: 0 };

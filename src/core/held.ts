@@ -2,6 +2,7 @@
 // place before both: flat, as if it were endlessly far away, and turned with the head instead of the hand that aims.
 import type { Matrix4 } from 'three';
 import type { Mesh, Object3D, PerspectiveCamera } from './three';
+import { boxOf } from './shape-size';
 import { BEHIND, SIDE, WIDE } from './side-views';
 
 const REACH = 2.5; // meters: what is further away than this is not in anybody's hands
@@ -24,8 +25,9 @@ function sizeOf(object: Object3D, back: Matrix4, wide: number, high: number): Si
       any = true;
       return;
     }
-    if (!geometry.boundingBox) geometry.computeBoundingBox();
-    const { min, max } = geometry.boundingBox!.clone().applyMatrix4(back.clone().multiply(o.matrixWorld)), far = -min.z;
+    const box = boxOf(geometry);
+    if (!box) return;
+    const { min, max } = box.clone().applyMatrix4(back.clone().multiply(o.matrixWorld)), far = -min.z;
     if (!Number.isFinite(min.x + max.x + min.y + max.y + min.z + max.z)) return;
     any = true;
     reach = Math.max(reach, -min.x, max.x, -min.y, max.y, far, max.z);

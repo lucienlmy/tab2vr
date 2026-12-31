@@ -22,7 +22,7 @@ const WHOLE = 0.01; // the weights of a point make one, or it is moved further t
 export function boxesOf(geometry: Mesh['geometry']): Map<number, number[]> | null {
   const { position, skinIndex, skinWeight } = geometry.attributes as Record<string, BufferAttribute | undefined>;
   if (!position || !skinIndex || !skinWeight || skinIndex.itemSize !== 4 || skinWeight.itemSize !== 4) return null;
-  if (geometry.morphAttributes?.position?.length) return null;
+  if (geometry.morphAttributes?.position?.length || [position, skinIndex, skinWeight].some((a) => !a.array?.length)) return null;
   const boxes = new Map<number, number[]>();
   for (let i = 0; i < position.count; i++) {
     const p = [position.getX(i), position.getY(i), position.getZ(i)];

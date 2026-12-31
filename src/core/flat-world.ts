@@ -3,6 +3,7 @@
 // just as much is in the window; the rest stands out of it or lies behind it, and each eye looks through the same window from its own place.
 import type { Matrix4, Mesh, Object3D, OrthographicCamera, PerspectiveCamera, Scene } from 'three';
 import type { Eye } from './eye-pipeline';
+import { boxOf } from './shape-size';
 
 type Numbers = { elements: ArrayLike<number> };
 /** In units of the page. `distance`: from its camera with perspective. */
@@ -180,8 +181,9 @@ export class FlatWorld {
     scene.traverseVisible((o) => {
       const { isMesh, isInstancedMesh, geometry } = o as Mesh & { isInstancedMesh?: boolean };
       if (!isMesh || isInstancedMesh || !geometry?.attributes['position']) return;
-      if (!geometry.boundingBox) geometry.computeBoundingBox();
-      const { min, max } = geometry.boundingBox!;
+      const box = boxOf(geometry);
+      if (!box) return;
+      const { min, max } = box;
       if (max.z - min.z > 1e-6) return;
       const m = camera.projectionMatrix.clone().multiply(camera.matrixWorldInverse).multiply(o.matrixWorld).elements;
       const xs: number[] = [], ys: number[] = [];

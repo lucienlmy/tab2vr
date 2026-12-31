@@ -3,6 +3,7 @@
 // just as far from what the page looks at, where he sees it a little below straight ahead.
 import type { Matrix4 } from 'three';
 import { RoundWorld } from './round-world';
+import { ballOf, cornersGone } from './shape-size';
 import { movesElsewhere } from './unseen';
 import type { Mesh, Object3D, Vector3, WebGLRenderer } from './three';
 
@@ -75,8 +76,8 @@ function* bites(mesh: Shape, count: number, near: (ball: Ball) => boolean, caste
   const asked = (m: Shape) => { const hits: Hit[] = []; m.raycast(caster as never, hits as never); return hits; };
   // Where the page has a search of its own for it, that is quick, and knows nothing of bites.
   if (count * all <= SLOW_BITE || mesh.isBatchedMesh || (shape as { boundsTree?: unknown }).boundsTree || Object.hasOwn(mesh, 'raycast')) { yield asked(mesh); return; }
-  if (!shape.boundingSphere) shape.computeBoundingSphere();
-  const ball = shape.boundingSphere as Ball, at = mesh.matrixWorld.clone(), quick = plain(mesh), { origin, direction } = caster.ray, bite = quick ? BITE : SLOW_BITE;
+  if (cornersGone(shape)) return;
+  const ball = ballOf(shape) as Ball, at = mesh.matrixWorld.clone(), quick = plain(mesh), { origin, direction } = caster.ray, bite = quick ? BITE : SLOW_BITE;
   let passed = 0, gone = 0;
   for (let i = 0; i < count; i++) {
     if (mesh.isInstancedMesh) { mesh.getMatrixAt!(i, at); at.premultiply(mesh.matrixWorld); }
