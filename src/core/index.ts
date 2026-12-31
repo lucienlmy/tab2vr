@@ -3,9 +3,10 @@ import { texturesOf } from './slanted';
 import { CameraCopies } from './camera-copies';
 import { installCapture } from './capture';
 import { cardName, FrameStats, gpuName, hints, takeGlError } from './diag';
-import { AIM_AT, cutsAway, EyeFrames, standsWith } from './eye-frames';
+import { AIM_AT, cutsAway, EyeFrames, halfOf, standsWith, type Glass } from './eye-frames';
 import { FrameErrors } from './frame-errors';
-import { LensCheck } from './lens-check';
+import { asScreen, LensCheck } from './lens-check';
+import { glassSize, GlassWatch, hangGlass } from './looking-glass';
 import { drawAim } from './marks';
 import { onScreen, ViewChain } from './view-chain';
 import { OPENS_AGAIN, WithoutGpu } from './without-gpu';
@@ -873,6 +874,7 @@ export class Tab2VR {
       v.render.apply(r, pageArgs);
       if (v.depth === 1) v.chain?.note(scene, camera, target, r.info.render.triangles - before, this.win.performance.now(), [r.domElement.width / r.domElement.height, this.win.innerWidth / this.win.innerHeight], onScreen(r));
       if (candidate && this.noteCandidate(v, scene, camera, width, r.info.render.triangles - before, !!v.gpu && v.toScreen)) { v.buffered = target !== null; v.inside = v.depth > 1; }
+      if (candidate && v.depth === 1 && camera === v.camera) this.lookThrough(camera);
       if (target === null && v.depth === 1 && this.picksPicture) v.finish?.drew();
       return;
     }
@@ -2531,6 +2533,8 @@ export class Tab2VR {
     this.attempt('places', () => { this.readPlaces?.dispose(); this.readPlaces = null; });
     this.attempt('drawn HUD', () => this.hud?.dispose());
     this.hud = null;
+    this.looking?.target.dispose();
+    this.looking = this.glassAt = null;
     this.hudNow = { frame: -1, flat: -Infinity, shape: { w: 1, h: 1 } };
     this.wholeEye = null;
     this.hudFailed = false;
@@ -2652,6 +2656,7 @@ export class Tab2VR {
       this.evenSteps.tell(this.ownLimit.active ? STEP : null, told ?? this.lastTold);
       if (told !== null) this.lastTold = told;
       this.pageRuns = true;
+      if (this.eyeFrames && v.camera) this.eyeFrames.glass = this.glassFor(v, v.camera);
       let ran: number;
       try { ran = this.eyeFrames && this.xrTarget ? this.eyeFrames.run(this.xrTarget, told === null ? () => 0 : this.eyeRuns(v, told)) : told === null ? 0 : this.runSteps(v, told); } finally { this.pageRuns = false; }
       this.ui.pageEnds();
@@ -2683,7 +2688,7 @@ export class Tab2VR {
       }
       this.tune(v, this.frameStats.began);
       const drawn = now();
-      if (this.mainDrawn) { this.drawBehind(v); this.drawSight(v); this.drawScreen(v); }
+      if (this.mainDrawn) { if (this.eyeFrames?.glass) this.showGlass(v, this.eyeFrames.glass); else { this.drawBehind(v); this.drawSight(v); } this.drawScreen(v); }
       this.frameStats.part('screen', now() - drawn);
       if (this.mainDrawn) this.failing = Infinity;
       if (this.frameStats.frames === 1) this.log.info('first frame drawn' + (v.gpu ? '' : ', GL error: ' + v.renderer.getContext().getError()));
@@ -2964,6 +2969,52 @@ export class Tab2VR {
     }
   }
 
+  private readonly glasses = new WeakMap<PerspectiveCamera, GlassWatch>();
+  private looking: Glass | null = null;
+  /** Where the glass hangs in this frame. */
+  private glassAt: ReturnType<typeof hangGlass> | null = null;
+
+  /** Does the page look through a glass with its camera, as it is between two frames? Also before VR: who comes in may be looking through one already. */
+  private lookThrough(camera: PerspectiveCamera): boolean {
+    let watch = this.glasses.get(camera);
+    if (!watch) this.glasses.set(camera, watch = new GlassWatch());
+    const e = camera.matrixWorld.elements;
+    return watch.see(halfOf(camera), [e[12]!, e[13]!, e[14]!], this.rig?.meter ?? 1);
+  }
+
+  /**
+   * Only where the page is seen with the eyes of its player, and he turns the view with a stick: a lens that comes closer to a hero or a board is
+   * no glass, and a hand that aims points into the world around him.
+   */
+  private glassFor(v: View, camera: PerspectiveCamera): Glass | null {
+    const { controls, rig } = this, before = !!this.looking, on = this.lookThrough(camera);
+    const eye = v.renderer.xr.getCamera().cameras[0] as (PerspectiveCamera & HudEye) | undefined;
+    const hung = on && rig && this.picksPicture && !v.gpu && controls?.person === 'first' && !controls.flies && !this.aimsByHand && !this.hudFailed && eye?.viewport ? this.ui.hung(rig) : null;
+    if (before !== !!hung) this.log.note(hung ? 'picture: the page looks through a glass, its picture hangs far away as on a monitor' : 'picture: no glass before the eyes any more');
+    this.glassAt = null;
+    if (!hung) { this.looking?.target.dispose(); return this.looking = null; }
+    const { w, h } = glassSize(hung, { height: eye!.viewport!.w, lens: eye!.projectionMatrix.elements });
+    const screen = this.xrTarget!;
+    if (!this.looking) {
+      const own = (camera.clone as (deep: boolean) => PerspectiveCamera).call(camera, false) as Glass['eye'];
+      (own as { viewport?: object }).viewport = { x: 0, y: 0, z: w, w: h };
+      this.looking = { eye: own, target: new (screen.constructor as new (w: number, h: number, o: object) => WebGLRenderTarget)(w, h, { depthBuffer: true, generateMipmaps: false }) };
+      this.looking.target.texture.type = 1009; // UnsignedByteType
+    }
+    asScreen(this.looking.target, screen);
+    if (this.looking.target.width !== w || this.looking.target.height !== h) this.looking.target.setSize(w, h);
+    Object.assign(this.looking.eye.viewport!, { x: 0, y: 0, z: w, w: h });
+    return this.looking;
+  }
+
+  /** Around it there is nothing: neither eye sees the world past the glass. */
+  private showGlass(v: View, { target }: Glass): void {
+    const { rig, xrTarget } = this, hung = rig && this.ui.hung(rig), eyes = v.renderer.xr.getCamera().cameras as unknown as HudEye[];
+    if (!hung || !xrTarget) return;
+    this.glassAt = hangGlass(hung, rig.meter, rig.eye);
+    (this.hud ??= new DrawnHud(v.renderer)).hangAlone(target, xrTarget, eyes, this.glassAt.at);
+  }
+
   /** The page's sky or table, where its canvas lets that through. */
   private drawBehind(v: View): void {
     const { rig, settings } = this, { main } = v.selector, { camera } = v;
@@ -3073,6 +3124,9 @@ export class Tab2VR {
   /** What the page sees its world through, now that its frame is over, and what it saw it through while it drew. */
   private worldOf(camera: PerspectiveCamera, marks: readonly FarMark[]): World {
     camera.updateWorldMatrix(true, false);
+    const { glassAt } = this;
+    // Seen through a glass, a mark is where its place in the picture is.
+    if (glassAt) return { marks, places: marks.map((m) => markPlace(m, this.win)), far: marks.map(() => glassAt.far), sight: glassAt.sight, page: glassAt.sight, point: null };
     const own = camera.projectionMatrix.elements, home = { world: camera.matrixWorld.elements, lens: own, own }, page = { ...home, world: (this.pick.world ?? camera.matrixWorld).elements }, seen = this.eyeFrames?.sight;
     const { innerWidth: w, innerHeight: h } = this.win, places = marks.map((m) => markPlace(m, this.win)), size = this.eyeFrames?.pictureSize ?? { w, h };
     const sight: Sight = seen ? { world: seen.world.elements, lens: seen.lens.elements, own } : home, known = this.markPlaces ??= new MarkPlaces();

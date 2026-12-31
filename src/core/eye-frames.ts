@@ -28,6 +28,7 @@ import { heldBy, moveHeld, type Held } from './held';
 import { lensFor, openedFrom, put, SideView, surrounds } from './side-views';
 import { LateSize } from './late-size';
 import { SizeReads } from './size-reads';
+import { sizesPicture } from './own-look';
 import { apartBy, SeveralPlaces } from './several-places';
 import { withCameraAt, type Moved } from './skipped-frame';
 import { asScreen, type LensCheck } from './lens-check';
@@ -257,6 +258,11 @@ type Sheet = Object3D & { material?: Uniforms | Uniforms[] };
 /** 1: there, -1: at the other place, 0: right between them. */
 export const closer = (there: number, other: number): number => (there + other ? (other - there) / (other + there) : 0);
 
+/** Where the page draws what it sees through a glass. `eye`: a camera of our own, which is put where the page's stands. */
+export interface Glass { eye: EyeCamera; target: WebGLRenderTarget }
+/** Half of the height that a camera of the page sees, at a distance of 1. */
+export const halfOf = ({ fov, zoom }: PerspectiveCamera): number => Math.tan((fov * Math.PI) / 360) / (zoom || 1);
+
 export class EyeFrames {
   /** Size of one eye's picture that the page works with, pixels. */
   width = 0;
@@ -445,19 +451,25 @@ export class EyeFrames {
 
   /** `page` runs the page's frame, for the n-th time in this frame of the headset. Returns what its first run returned. */
   run(target: WebGLRenderTarget, page: (n: number) => number): number {
-    const real = this.renderer.xr.getCamera().cameras as EyeCamera[];
+    const { glass } = this, real = glass ? [glass.eye] : this.renderer.xr.getCamera().cameras as EyeCamera[];
     if (!real.length || !real[0]!.viewport) return page(0);
-    const { strength = 0 } = this.bend ?? {}, eyes = strength ? real.map((e) => roundEye(e, strength)) : real;
+    if (glass) target = glass.target;
+    if (!!glass !== this.through) { // its picture has the shape of the page's window
+      this.through = !!glass;
+      this.sized = false;
+      this.detail?.begin();
+    }
+    const { strength = 0 } = (glass ? null : this.bend) ?? {}, eyes = strength ? real.map((e) => roundEye(e, strength)) : real;
     const { viewport, scissor, scissorTest } = target;
     const full = viewport.clone(), cut = scissor.clone();
     const { shadowMap, xr } = this.renderer;
     const { enabled } = xr, { autoUpdate } = shadowMap;
     const [headset, lens] = [real, eyes].map(([e]) => [e!.viewport!.z, e!.viewport!.w] as const) as [Size, Size];
-    if (this.sizes.take(headset, lens)) {
+    if (!glass && this.sizes.take(headset, lens)) {
       this.sized = false;
       this.detail?.begin(); // what the page draws until it has made its buffers anew is not its answer
     }
-    [this.width, this.height] = this.sizes.size;
+    [this.width, this.height] = glass ? headset : this.sizes.size;
     this.firstLens = eyes[0]!.projectionMatrix;
     this.wideLens = this.once || this.last?.ready ? aroundBoth(eyes.map((e) => e.projectionMatrix)) : null;
     this.world = [0, 0];
@@ -476,7 +488,7 @@ export class EyeFrames {
     try {
       withSize(this.renderer as never, ...this.told, () => {
         if (!this.sized || this.lateSize?.astray) this.resize();
-        if (this.later.length) this.asEyeSized(() => { for (const f of this.later.splice(0)) f(); });
+        if (this.later.length) this.sayLater();
         let runs = 0, skipped = false;
         eyes.forEach((eye, i) => {
           if (i && this.once && this.last?.ready) skipped = true;
@@ -517,14 +529,14 @@ export class EyeFrames {
               this.drawAgain(this.last);
             }
             if (this.drawn || skipped) this.finish?.draw(target, real[i]!.viewport!, this.pageShare());
-            if (i === eyes.length - 1 && this.last?.ready && this.applied) this.bend?.poll(this.last, target, (to, draw) => {
+            if (!glass && i === eyes.length - 1 && this.last?.ready && this.applied) this.bend?.poll(this.last, target, (to, draw) => {
               const { target: own } = this;
               asScreen(to, target);
               this.target = to;
               try { draw(); } finally { this.target = own; }
             });
             if (this.applied) drawMarks(this.win.document, this.renderer, target, real[i]!.viewport!, real[i]!.projectionMatrix, this.marks);
-            if (this.applied && this.aiming) drawAim(this.renderer, target, real[i]!.viewport!, real[i]!.projectionMatrix, this.aiming === 'head' ? this.gaze(eyes) : this.aim(eye));
+            if (!glass && this.applied && this.aiming) drawAim(this.renderer, target, real[i]!.viewport!, real[i]!.projectionMatrix, this.aiming === 'head' ? this.gaze(eyes) : this.aim(eye));
           } finally {
             this.drawBegins();
             this.restore();
@@ -1010,6 +1022,7 @@ export class EyeFrames {
       this.placed = true;
       this.follow();
     }
+    if (this.glass) this.throughGlass(this.glass.eye);
     this.applied = true;
     this.pageWorld.compose(this.pos, this.quat, c.scale);
     if (c.parent) this.pageWorld.premultiply(c.parent.matrixWorld);
@@ -1026,6 +1039,19 @@ export class EyeFrames {
       Object.assign(c, this.lenses.eye);
     }
     this.lent = this.lensNow();
+  }
+
+  /** The page looks through a glass: it draws once, with its own camera and lens, into this picture instead of the eyes. */
+  glass: Glass | null = null;
+  private through = false;
+  private throughGlass({ matrixWorld, projectionMatrix: { elements: e } }: EyeCamera): void {
+    const { camera: c } = this, half = halfOf(c), [width, height] = this.told;
+    put(matrixWorld, this.at);
+    e.fill(0);
+    e[0] = height / width / half;
+    e[5] = 1 / half;
+    e[10] = e[11] = -1; // the depth is put in as for an eye
+    e[14] = -2 * c.near;
   }
 
   /** From the middle of the page's own picture to its upper edge, radians. */
@@ -1289,12 +1315,21 @@ export class EyeFrames {
     if (this.puts && this.frames) this.frames.ahead(run, (cb) => { if (this.gone) cb(); else this.asEyeSized(cb); }); else run();
   }
 
+  /** The page has taken its new size as it heard of it: what it has put off may be about something else. */
+  private took = false;
+  /** What it has put off. */
+  private sayLater(): void {
+    const looks: Array<() => void> = [], { took } = this;
+    this.asEyeSized(() => { for (const f of this.later.splice(0)) if (!sizesPicture(this.renderer, this.target, this.camera, f) && took) looks.push(f); });
+    for (const f of looks) f();
+  }
+
   private dispatch(waits = false): void {
     this.resizing = true;
     const { win } = this, { setTimeout } = win;
     // Many pages wait until the window has come to rest, and ask for its size only then.
     if (waits && this.puts) win.setTimeout = ((f: unknown, ms?: number, ...args: unknown[]) => setTimeout.call(win, typeof f === 'function' ? () => { if (this.gone) f(...args); else this.later.push(() => { this.putOff(() => { f(...args); }); }); } : f as () => void, ms, ...args)) as typeof win.setTimeout;
     const tell = () => { this.win.dispatchEvent(new this.win.Event('resize')); };
-    try { if (waits) this.putOff(tell); else tell(); } finally { this.resizing = false; win.setTimeout = setTimeout; }
+    try { if (waits) this.putOff(() => { this.took = sizesPicture(this.renderer, this.target, this.camera, tell); }); else tell(); } finally { this.resizing = false; win.setTimeout = setTimeout; }
   }
 }

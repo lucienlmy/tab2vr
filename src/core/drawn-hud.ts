@@ -189,9 +189,13 @@ export class DrawnHud {
   }
 
   /** Over the finished picture of each eye. `at`: where the middle of it is in the world, one unit wide and tall. */
-  show(screen: WebGLRenderTarget, eyes: readonly HudEye[], at: Matrix4): void {
-    const { renderer: r, gl, target } = this;
-    if (!target) return;
+  show(screen: WebGLRenderTarget, eyes: readonly HudEye[], at: Matrix4): void { if (this.target) this.hang(this.target, screen, eyes, at); }
+
+  /** Another picture, and nothing else is to be seen. */
+  hangAlone(target: WebGLRenderTarget, screen: WebGLRenderTarget, eyes: readonly HudEye[], at: Matrix4): void { this.hang(target, screen, eyes, at, true); }
+
+  private hang(target: WebGLRenderTarget, screen: WebGLRenderTarget, eyes: readonly HudEye[], at: Matrix4, alone = false): void {
+    const { renderer: r, gl } = this;
     const before = r.getRenderTarget(), m = at.clone();
     r.setRenderTarget(target);
     const picture = gl.getFramebufferAttachmentParameter(gl.DRAW_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.FRAMEBUFFER_ATTACHMENT_OBJECT_NAME) as WebGLTexture;
@@ -199,6 +203,11 @@ export class DrawnHud {
     try {
       this.program ?? this.prepare();
       this.over(picture);
+      if (alone) {
+        gl.disable(gl.BLEND);
+        gl.clearColor(0, 0, 0, 1);
+        gl.clear(gl.COLOR_BUFFER_BIT);
+      }
       for (const { viewport: v, projectionMatrix, matrixWorldInverse } of eyes) {
         if (!v) continue;
         gl.viewport(v.x, v.y, v.z, v.w);
