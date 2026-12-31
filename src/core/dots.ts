@@ -6,6 +6,7 @@ import type { PerspectiveCamera } from 'three';
 export const DOT = 'tab2vrDot';
 const FRAMES = 20; // until the page has heard of its new size
 const SURE = 3; // looks at a number that still is of the size before
+const HEARS = 5000; // ms: so long it may take a page to hear of its new size. A fast one draws dozens of frames until then
 const LARGE = 40; // a number that may be about the size of the picture
 
 /** What the size of a shader's points is made of. */
@@ -98,8 +99,10 @@ export class Dots {
   private shape = 1;
   private opened = 1;
   private heard = 0;
+  /** When the first frame for an eye came. */
+  private since = 0;
 
-  constructor(private readonly gl: Gl) {
+  constructor(private readonly gl: Gl, private readonly clock: () => number = () => performance.now()) {
     const { shaderSource, attachShader, useProgram, uniform1f, deleteProgram } = gl;
     this.use = useProgram;
     this.set = uniform1f;
@@ -156,13 +159,16 @@ export class Dots {
     if (!page || !this.programs.size || !(own > 0) || !(lens > 0) || !(height > 0) || !(width > 0)) return;
     this.across = width;
     if (!this.wide || own < this.wide) { this.wide = own; this.narrow = 0; } else if (own > this.wide * 1.01 && ++this.narrow > 700) { this.wide = own; this.narrow = 0; } else if (own <= this.wide * 1.01) this.narrow = 0;
-    if (this.heard < FRAMES - 1 && ++this.heard > FRAMES / 2) this.opened = opened(this.flat, own, { page: this.shape, eye: width / height });
+    // Its lens opens when it hears of the size: that may be long after the first frames. The widest one counts, as it may aim meanwhile.
+    if (!this.heard++) this.since = this.clock();
+    const news = this.heard < FRAMES || this.clock() - this.since < HEARS;
+    if (news && this.heard > FRAMES / 2) this.opened = opened(this.flat, this.wide, { page: this.shape, eye: width / height });
     page.lens = this.wide * this.opened;
     const eye = this.eye = { height, density, lens }, all = (height * lens) / (page.height * page.lens);
     let other = false;
     for (const [program, p] of this.programs) {
       if (!p.used || p.leave) continue;
-      if (!p.follows) { if (++p.frames % FRAMES) continue; this.look(program, p, page, eye); }
+      if ((!p.follows || news) && ++p.frames % FRAMES === 0) this.look(program, p, page, eye);
       const f = p.follows as Program['follows'];
       if (!f) continue;
       const has = f.fixed * (height / page.height) ** f.height * (lens / page.lens) ** f.lens * (density / page.density) ** f.density, by = Math.round((all / has) * 200) / 200;

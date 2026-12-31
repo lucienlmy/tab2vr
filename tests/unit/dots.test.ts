@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { aboutDots, isEyes, opened, partOf, type Sight } from '../../src/core/dots';
+import { aboutDots, Dots, isEyes, opened, partOf, type Sight } from '../../src/core/dots';
 
 const shader = (size: string, head = '') => `uniform mat4 projectionMatrix;\n${head}\nvoid main() {\n  vec4 mvPosition = vec4(1.0);\n  ${size}\n  gl_Position = projectionMatrix * mvPosition;\n}\n`;
 const page: Sight = { height: 1080, density: 1, lens: 1.28 }, eye: Sight = { height: 2304, density: 2, lens: 1 };
@@ -52,5 +52,31 @@ describe('a number that may follow the picture', () => {
     expect(partOf(3.2, 3.2, page, eye)).toBe(1);
     expect(partOf(3.5, 3.2, page, eye)).toBe(1);
     expect(partOf(777, 500, page, eye)).toBeNull();
+  });
+});
+
+describe('a page that hears of its new size only after many frames', () => {
+  /** As much of WebGL as it takes: one program of three.js with points, whose shader has `scale`. */
+  function run(hearsAt: number, frames: number, late = (_: number): number => 1): number[] {
+    let now = 0;
+    const set: number[] = [], none = () => {}, gl = {
+      drawingBufferWidth: 1280, drawingBufferHeight: 720, shaderSource: none, attachShader: none, useProgram: none, deleteProgram: none, viewport: none, drawArrays: none, drawElements: none, drawArraysInstanced: none, drawElementsInstanced: none,
+      uniform1f: (_: unknown, v: number) => { set.push(v); }, getUniformLocation: (_: unknown, name: string) => ({ name }), getUniform: () => 360,
+    } as unknown as WebGL2RenderingContext;
+    const dots = new Dots(gl, () => now), program = {} as WebGLProgram, sh = {} as WebGLShader;
+    gl.shaderSource(sh, shader('gl_PointSize = size * scale / -mvPosition.z;', '#define USE_SIZEATTENUATION\nuniform float size;\nuniform float scale;'));
+    gl.attachShader(program, sh);
+    gl.useProgram(program);
+    dots.before(1, 1.7);
+    for (let i = 0; i < frames; i++, now += 1000 / 72) dots.sees(640, 720, 1, 1.2, i < hearsAt ? 1.7 : 1.3 * late(i));
+    return set;
+  }
+  const right = Math.round((1.2 / 1.7) * 200) / 200;
+  it('has the right size in the end, early or late', () => {
+    expect(run(3, 400).at(-1)).toBeCloseTo(right);
+    expect(run(100, 400).at(-1), 'after 1.4 seconds').toBeCloseTo(right);
+  });
+  it('is not misled when it aims in the meantime', () => {
+    expect(run(100, 400, (i) => (i > 200 && i < 240 ? 2 : 1)).at(-1)).toBeCloseTo(right);
   });
 });
