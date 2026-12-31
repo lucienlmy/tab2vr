@@ -245,6 +245,30 @@ test('a menu that the page scales to its window stays as it is, while the pictur
   expect(errors).toEqual([]);
 });
 
+test('a canvas that the page gives a size in px stays as large as the window, while its picture gets the size of an eye', async ({ page }) => {
+  const errors = await open(page);
+  await page.evaluate(() => {
+    const seen = document.querySelector('canvas')!;
+    const fit = () => { seen.style.width = `${innerWidth}px`; seen.style.setProperty('height', `${innerHeight}px`, 'important'); seen.style.opacity = innerWidth > 2 * innerHeight ? '0.9' : '1'; };
+    addEventListener('resize', fit);
+    fit();
+  });
+  const box = () => page.evaluate(() => { const c = document.querySelector('canvas')!, { width, height } = c.getBoundingClientRect(); return [width, height, innerWidth, innerHeight].map(Math.round); });
+  const before = await box(), size = await canvas(page);
+  expect(before.slice(0, 2)).toEqual(before.slice(2));
+  await enterVr(page);
+  await expect.poll(async () => (await canvas(page))[0], 'the picture').not.toBe(size[0]);
+  expect(await box(), 'the canvas').toEqual(before);
+  await page.setViewportSize({ width: 1000, height: 600 });
+  await expect.poll(box, 'when the window really changes').toEqual([1000, 600, 1000, 600]);
+  await page.waitForTimeout(1500);
+  expect(await box(), 'and later').toEqual([1000, 600, 1000, 600]);
+  await page.getByRole('button', { name: 'Exit VR' }).click();
+  await expect(enter(page)).toBeVisible();
+  expect(await box(), 'after VR').toEqual([1000, 600, 1000, 600]);
+  expect(errors).toEqual([]);
+});
+
 test('in and out ten times', async ({ page }) => {
   test.setTimeout(180_000);
   const errors = await open(page);

@@ -169,8 +169,12 @@ function keepsHtml(canvas: HTMLElement, run: () => void): void {
 
 /** The page has given its canvas a width and a height in px: those it had before, and the rest of its style stays as it is now. */
 function sizeBack(canvas: HTMLElement, before: string | null): void {
-  const was = (name: string) => new RegExp(`(?:^|;)\\s*${name}\\s*:\\s*([^;]+)`, 'i').exec(before ?? '')?.[1]?.trim() ?? '';
-  for (const name of ['width', 'height'] as const) if (/px$/.test(canvas.style?.[name] ?? '') && canvas.style[name] !== was(name)) canvas.style[name] = was(name);
+  const { style } = canvas, was = (name: string) => new RegExp(`(?:^|;)\\s*${name}\\s*:\\s*([^;!]+?)\\s*(!\\s*important)?\\s*(?:;|$)`, 'i').exec(before ?? '');
+  for (const name of ['width', 'height']) {
+    if (!/px$/.test(style?.getPropertyValue(name) ?? '')) continue;
+    const [, size = '', strong] = was(name) ?? [];
+    if (style.getPropertyValue(name) !== size) style.setProperty(name, size, strong ? 'important' : '');
+  }
 }
 
 /** Words or buttons of the page are in it, not only a canvas. */
