@@ -6,7 +6,7 @@
 
 ## Supported sites
 
-117 games and sites, by genre. Click a genre to open its list.
+118 games and sites, by genre. Click a genre to open its list.
 
 <details>
 <summary><b>Racing and rally (25)</b></summary>
@@ -154,13 +154,14 @@
 </details>
 
 <details>
-<summary><b>The sea (5)</b></summary>
+<summary><b>The sea (6)</b></summary>
 
 - [Abyssal Infinite](https://abyssal-infinite.wasd.fly/): an endless living sea. Swim as an eye in the water, or pick a creature from a crab to a whale and eat or be eaten. Left stick: swim, right stick: look around, A: up, B: down, left grip: faster (twice: a burst), right trigger: bite, right grip: gurgle or block, X: sonar range, Y: menu, press a stick: see your creature from nearer (left) or further away (right). It draws with WebGPU and needs [a browser flag](#sites-that-draw-with-webgpu). Until you choose them in the game, tab2vr sets the resolution to 100% and turns the frame limit off; they stay so when you play without a headset<br><br><a href="https://abyssal-infinite.wasd.fly/"><img src="pictures/abyssal-infinite.jpg" width="600" alt="Abyssal Infinite"></a>
 - [Pelagos](https://pelagos.wasd.fly/): an endless sea with islands. Sail a yacht, walk its deck, go ashore, ride a motorcycle, fly a seaplane. Left stick: throttle and helm, or walk, right stick: look around, A: take or leave the helm, sit down, get on, hold A: lie down, B: brake, or nose up in the seaplane, left grip: run, more speed, or nose down, right grip: horn, hold it: binoculars, left trigger: sails, hold it: autopilot of the motorcycle, right trigger: parachute, hold it: deck lights, X: lights, hold X: the next harbour or sight, Y: menu, press a stick: see your vessel from nearer (left) or further away (right), hold the right stick: range of the chart. It draws with WebGPU and needs [a browser flag](#sites-that-draw-with-webgpu). Until you choose them in the game, tab2vr sets the resolution to 100% and turns the frame limit off; they stay so when you play without a headset<br><br><a href="https://pelagos.wasd.fly/"><img src="pictures/pelagos.jpg" width="600" alt="Pelagos"></a>
 - [Istanbul Ferry Captain](https://kaptan.im/) \*: take an old steam ferry with its passengers across the Bosphorus, from pier to pier, past sailing boats, gulls and the bridge. The game is in Turkish. Point at **Göreve başla**, then at **YOLCU ALIMINI BAŞLAT**: people come aboard. **A**: cast off, once more if not everyone is aboard yet. Left stick: up and down for the engine, one step for each push, left and right for the rudder. Right stick: look around, once you have left the pier. B: next camera, the bridge is one of them. Left grip: bow thruster, right grip: horn, X or Y: pause. To dock, come in slowly beside the ring of light on the water, with the thruster on<br><br><a href="https://kaptan.im/"><img src="pictures/istanbul-ferry-captain.jpg" width="600" alt="Istanbul Ferry Captain"></a>
 - [Slopwater](https://games.tslop.org/slopwater/) \*: a small submarine among glowing corals, giant rays and old gates in a dark sea. Left stick: move, right stick: turn, press the left stick: boost, B: look back, X: map, Y: menu, left grip with Y: lights<br><br><a href="https://games.tslop.org/slopwater/"><img src="pictures/slopwater.jpg" width="600" alt="Slopwater"></a>
 - [The Sea That Swims](https://the-sea-that-swims.openai.chatgpt.site/) \*: you are a small red flying fish among corals and shoals, and above the water you glide through the clouds with a whale, a turtle and a manta. Wait until the fish swims on the PC, then press **Enter VR**. Left stick: swim and turn, tilt your right hand or push the right stick up or down: rise and dive, left trigger: speed up, B: spread the fins and stop, A: sing to your companions, X: look back, Y: pause, and Y again to go on<br><br><a href="https://the-sea-that-swims.openai.chatgpt.site/"><img src="pictures/the-sea-that-swims.jpg" width="600" alt="The Sea That Swims"></a>
+- [Silent Killer](https://games.melihkarakelle.com/silentkiller/) \*: you command a submarine of the Second World War on five patrols, on the bridge above a rolling sea, at the gun on deck or at the periscope below it. Choose a patrol, point at **Start patrol** and pull the trigger. Left stick up and down: one step more or less speed with each push, left stick sideways: rudder, right stick: look around, A: deeper, hold A: shallower, B: crash dive, left trigger: periscope up and down (at 12 m or less), right grip: binoculars, left grip: deck gun, X: lock the target in the middle, right trigger: fire, press the left stick: map, Y: pause. The periscope and the binoculars hang before you as a round picture with the gauges beside it, as on the flat screen: turn them with the right stick. To make time run faster open the map and point at **x2**, **x4** or **x8** at the top right. It was played only with an emulated headset so far<br><br><a href="https://games.melihkarakelle.com/silentkiller/"><img src="pictures/silent-killer.jpg" width="600" alt="Silent Killer"></a>
 
 </details>
 
@@ -197,7 +198,7 @@
 
 </details>
 
-24 of them have their own settings built in. The other 93 are marked with \*: tab2vr works out by itself how to show and control these. They were played through their first minutes with controllers only, with an emulated headset. Their buttons are in [Games that are not on the list](#games-that-are-not-on-the-list).
+24 of them have their own settings built in. The other 94 are marked with \*: tab2vr works out by itself how to show and control these. They were played through their first minutes with controllers only, with an emulated headset. Their buttons are in [Games that are not on the list](#games-that-are-not-on-the-list).
 
 The pictures were not taken in VR. They belong to the authors of the sites: some are their own promotional pictures, the others are screenshots. The pictures of [Tailfin](https://github.com/felixpy/tailfin) (© Felix Yang) and [The Golden Line](https://github.com/StarKnightt/golden-line) (© Prasenjit (StarKnightt)) come from their repositories, under the MIT license. If you are an author and want a picture changed or removed, open an [issue](https://github.com/neokrasav4ik/tab2vr/issues).
 
