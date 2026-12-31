@@ -129,7 +129,7 @@ import { fewerWrites } from './fewer-writes';
 import { holdTexture } from './headset-texture';
 import { WaitingRoom } from './waiting-room';
 import { WorldMaps, type MapCamera } from './world-maps';
-import { asGpu, deviceDescription, finishColors, gpuDescription, GpuDevices, gpuProblem, hasGpuBinding, isOld, keepPicture, ScenePasses, withOnePicture, withoutHeadset, type GpuRenderer } from './webgpu';
+import { asGpu, deviceDescription, finishColors, gpuDescription, GpuDevices, gpuProblem, hasGpuBinding, isOld, keepPicture, ScenePasses, takesGpu, withOnePicture, withoutHeadset, type GpuRenderer } from './webgpu';
 
 // By now the page and the browser are known to be fine: whatever is missing is on the headset's side.
 const QUICK = 9; // measured frames
@@ -635,7 +635,7 @@ export class Tab2VR {
     return gpuProblem(device ? {
       revision: null, webgpu: true, binding: hasGpuBinding(this.win), deviceReady: this.devices.has(device), lost: this.lostDevice === device,
     } : {
-      revision: threeRevision(this.win), learns: canLearn(v!.gpu!), webgpu: !!v!.gpu!.backend.isWebGPUBackend, binding: hasGpuBinding(this.win), deviceReady: early || this.devices.ready(v!.gpu!), lost: v!.lost,
+      revision: threeRevision(this.win), learns: canLearn(v!.gpu!), webgpu: !!v!.gpu!.backend.isWebGPUBackend, gl: !!v!.gpu!.backend.isWebGLBackend, binding: hasGpuBinding(this.win), deviceReady: early || this.devices.ready(v!.gpu!), lost: v!.lost,
     });
   }
 
@@ -713,7 +713,8 @@ export class Tab2VR {
     this.views.push(v);
     this.log.info('renderer #' + ++this.found + ' found (' + how + '), ' + (gpu ? 'WebGPU, ' : '') + 'three r' + threeRevision(this.win));
     // A WebGPURenderer has no device yet; its context must not be touched before the page does.
-    if (gpu) this.log.info('WebGPU in VR (XRGPUBinding): ' + (hasGpuBinding(this.win) ? 'available' : 'off in this browser'));
+    if (gpu?.backend.isWebGLBackend) this.log.info('it draws with WebGL in place of WebGPU');
+    else if (gpu) this.log.info('WebGPU in VR (XRGPUBinding): ' + (hasGpuBinding(this.win) ? 'available' : 'off in this browser'));
     else try {
       const gl = renderer.getContext();
       this.log.info('GPU: ' + gpuName(gl) + ', xrCompatible=' + gl.getContextAttributes()?.xrCompatible);
@@ -1283,7 +1284,7 @@ export class Tab2VR {
     if (this.trouble === OUT_OF_MEMORY || this.trouble === GRAPHICS_BACK || this.trouble === CANT_DRAW) this.trouble = null; // the player tries again, perhaps with fewer programs open
     try {
       this.log.info('step 1/4: asking for a VR session');
-      const asked = this.lent ? Promise.resolve(this.lent.session) : this.win.navigator.xr.requestSession('immersive-vr', sessionOptions(!v || !!v.gpu));
+      const asked = this.lent ? Promise.resolve(this.lent.session) : this.win.navigator.xr.requestSession('immersive-vr', sessionOptions(!v || takesGpu(v.gpu)));
       const request = asked.then((s) => { this.lensMask.listen(s); return s; });
       session = await entry.wait(request, limits.session, `no answer in ${limits.session / 1000} s`, (late) => {
         this.log.info('the headset has answered too late: closing that session');
@@ -1418,7 +1419,7 @@ export class Tab2VR {
     };
     const stats = this.frameStats = new FrameStats();
     const card = (ms: number, menu: boolean, after = 0, handing = 0) => { stats.card(ms, menu); if ((!menu || this.played) && this.detail) { this.detail.script = stats.js; this.detail.card(ms, after, handing); } if (!v.gpu) this.sharpen(v, ms); };
-    this.timer = v.gpu ? new GpuClock(this.win, v.gpu.backend.device as unknown as GPUDevice, card) : new GpuTimer(v.renderer.getContext() as WebGL2RenderingContext, card);
+    this.timer = v.gpu && takesGpu(v.gpu) ? new GpuClock(this.win, v.gpu.backend.device as unknown as GPUDevice, card) : new GpuTimer(v.renderer.getContext() as WebGL2RenderingContext, card);
     this.idleFrames = 0;
     this.shadersDue = null;
     this.failing = null;
@@ -1461,14 +1462,14 @@ export class Tab2VR {
     let over = false;
     const release = stopLateStart(session, () => over || ended());
     this.frames.connecting = true;
-    if (v.gpu && isOld(threeRevision(this.win))) new OldGpu(this.win, v.renderer, v.selector.main!, v.camera!, v.render);
+    if (v.gpu && (isOld(threeRevision(this.win)) || !takesGpu(v.gpu))) new OldGpu(this.win, v.renderer, v.selector.main!, v.camera!, v.render);
     try {
       this.threeEnd = new EndListeners(session);
       this.xrInfo = await entry.wait(bindSession(this.win, v.renderer, session, this.settings, this.log, this.headsetLayer), limits.connect, `three.js could not connect in ${limits.connect / 1000} s`);
     } catch (e) { over = true; throw e; } finally { this.threeEnd?.stop(); this.frames.connecting = false; }
     release();
     const { layer, width, height } = this.xrInfo;
-    this.log.info('step 3/4: connected, ' + (v.gpu ? 'WebGPU ' : '') + layer + ' ' + width + 'x' + height);
+    this.log.info('step 3/4: connected, ' + (takesGpu(v.gpu) ? 'WebGPU ' : '') + layer + ' ' + width + 'x' + height);
   }
 
   /** in a row that the graphics card was quick enough for */
@@ -1865,7 +1866,7 @@ export class Tab2VR {
   }
   /** On a planet that only the card knows the hills of, it is asked how far away they are. */
   private watchGround(v: View, now: number): void {
-    const { above, frameSteps } = this, wanted = !!v.gpu && !!frameSteps && !!above?.blind && this.rig!.round.on;
+    const { above, frameSteps } = this, wanted = !!v.gpu && takesGpu(v.gpu) && !!frameSteps && !!above?.blind && this.rig!.round.on;
     if (!wanted) { if (this.ground) this.ground.wanted = false; return; }
     const ground = this.ground ??= new GpuGround(v.gpu!.backend.device as unknown as GPUDevice), backend = v.gpu!.backend as unknown as { get(texture: object): { texture?: GPUTexture } };
     ground.wanted = true;
@@ -2220,7 +2221,7 @@ export class Tab2VR {
         if (this.changing !== entry) return;
         const v = this.pickView(false, left && left.usedAt <= used ? left : null);
         const now = this.win.performance.now();
-        if (v && this.lent && !!v.gpu !== !!this.lent.session.enabledFeatures?.includes('webgpu')) return reject(new Error('one of the two pages draws with WebGPU, the other does not'));
+        if (v && this.lent && takesGpu(v.gpu) !== !!this.lent.session.enabledFeatures?.includes('webgpu')) return reject(new Error('one of the two pages draws with WebGPU, the other does not'));
         const shows = !!v && (now - v.drawnAt < RECENT || v.drawnAt > since && now - v.drawnAt > QUIET);
         if (shows && v?.gpu && this.lent && now - v.foundAt > WARM_AFTER) return resolve(v); // its shaders are compiled while it draws
         if (shows && v && !v.gpu) {

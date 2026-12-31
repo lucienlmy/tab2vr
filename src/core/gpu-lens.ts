@@ -109,6 +109,7 @@ export class GpuLens {
   look(run: () => GPUTexture | null): void {
     const { news, backend: { device } } = this;
     news.sent();
+    if (!device) { news.take(null); return; } // it draws with WebGL: not looked at yet
     const small: GPUTexture[] = [];
     this.painted = false;
     try {

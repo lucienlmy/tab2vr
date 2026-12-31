@@ -1669,12 +1669,6 @@ test('the headset refuses WebGPU: an explanation, the page keeps running', async
   await expect.poll(() => frames(page)).toBeGreaterThan(n + 5);
 });
 
-test('WebGPURenderer without WebGPU is not supported yet', async ({ page }) => {
-  await open(page, 'mode=raf&webgl');
-  await enter(page).click();
-  await expect.poll(() => status(page)).toContain('without WebGPU');
-});
-
 test('the first menu in VR needs no new shader', async ({ page }) => {
   await noteShaders(page);
   await open(page, '');

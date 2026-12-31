@@ -1,5 +1,6 @@
 // Pages smooth their picture with the one of the frame before. When each eye gets a picture of its own, each needs a memory
 // of its own: what is left in the page's buffers is the picture of the eye drawn last.
+import { copyGl, type GlPicture, isGl, pictureOf } from './gl-card';
 import type { GpuRenderer } from './webgpu';
 
 /** A texture of the page, as three.js knows it. */
@@ -14,6 +15,7 @@ export const isSummary = (t: PageTexture): boolean => { const { width = 0, heigh
 
 /** three.js hands its work in at the end of each pass: this goes before the one that is being recorded. No `to`: into a new one. */
 export function copyPicture(device: GPUDevice, from: GPUTexture, to?: GPUTexture): GPUTexture {
+  if (isGl(from)) return copyGl(from, to as unknown as GlPicture | undefined) as unknown as GPUTexture; // there is no device then
   to ??= device.createTexture({
     label: 'tab2vr memory', size: [from.width, from.height, from.depthOrArrayLayers], format: from.format, sampleCount: from.sampleCount,
     mipLevelCount: from.mipLevelCount, usage: from.sampleCount > 1 ? 19 : 3, // COPY_SRC | COPY_DST, and what has several samples to a pixel has to be one that can be drawn to
@@ -121,8 +123,6 @@ export class EyeMemory {
   private get device(): GPUDevice | undefined { return this.gpu.backend.device as unknown as GPUDevice | undefined; }
 
   private textureOf(t: PageTexture): GPUTexture | undefined {
-    const backend = this.gpu.backend as unknown as { get(o: object): { texture?: GPUTexture } };
-    const { texture } = backend.get(t);
-    return texture && texture.usage & 1 && texture.usage & 2 ? texture : undefined;
+    return pictureOf(this.gpu.backend, t);
   }
 }

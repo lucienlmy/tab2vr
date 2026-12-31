@@ -1,6 +1,7 @@
 // WebGPU pages whose last step takes the pixels one by one (it sharpens, or adds grain) believe that the canvas is as large as their picture.
 // In the headset the picture may be smaller or larger than the eye: such a step would then fill a corner of the eye, or show a part of the picture.
 // So would one that divides the number of a pixel by the size of the picture. It gets a canvas of the size the page has been told, and that is put into the eye as a whole. The same for WebGL: own-size.ts.
+import { type GlPicture, glOf, pictureOf, putGl } from './gl-card';
 import type { GpuRenderer } from './webgpu';
 import type { Material, Mesh, Object3D, WebGLRenderer, WebGLRenderTarget } from './three';
 import { baseCtor } from './three';
@@ -118,7 +119,8 @@ export class GpuCanvas {
     backend.draw = function (this: Backend, object, ...rest) {
       if (object.object === quad) {
         const wgsl = object.getNodeBuilderState?.().fragmentShader;
-        if (wgsl) known.set(m, { version: m.version, reads: readsPixels(wgsl) });
+        // GLSL says less about where a size comes from: whatever asks for the number of a pixel gets the canvas it believes in.
+        if (wgsl) known.set(m, { version: m.version, reads: glOf(backend) ? /\bgl_FragCoord\b/.test(wgsl) : readsPixels(wgsl) });
       }
       draw.call(this, object, ...rest);
     };
@@ -135,7 +137,14 @@ export class GpuCanvas {
 
   /** `paint` draws the whole picture, `width` x `height`; it, or a part of it, then fills layer `i` of `screen`. With `corners` it hangs there, and all around it is dark. */
   draw(screen: WebGLRenderTarget, i: number, width: number, height: number, paint: (canvas: WebGLRenderTarget) => void, part: Part = WHOLE, corners: readonly number[] | null = null, bent: Bent | null = null): void {
-    const { renderer: r, backend } = this, from = this.picture(screen, i, width, height, paint), alone = eyeBehind(screen, i);
+    const { renderer: r, backend } = this, from = this.picture(screen, i, width, height, paint), alone = eyeBehind(screen, i), canvasOf = (t: WebGLRenderTarget) => pictureOf(backend, t.texture) as unknown as GlPicture | undefined;
+    if (glOf(backend)) {
+      if (!alone) return;
+      r.clear();
+      const [source, eye] = [canvasOf(this.canvas!), canvasOf(alone)] as Array<GlPicture | undefined>;
+      if (source && eye) putGl(source, eye, numbersOf(part, bent), corners);
+      return;
+    }
     if (alone) r.clear(); // three.js makes its texture only when it draws there itself, and here only the card does
     const to = backend.get((alone ?? screen).texture).texture;
     if (!from || !to) return;

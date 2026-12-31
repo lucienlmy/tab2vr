@@ -3,6 +3,7 @@
 // camera stands. For both eyes it would be the same: a sticker on the glass, not something that is as far away as what it shows.
 // So the page's draw runs for each eye, and what the page makes of that picture (blurred, with streaks) as well. The page has one buffer for
 // each of them: those of the eye that is drawn are put there.
+import { pictureOf } from './gl-card';
 import { copyPicture, type PageTexture } from './eye-memory';
 import { Mirrors, type Mirror, type Seen } from './mirror';
 import type { Matrix4 } from 'three';
@@ -152,7 +153,6 @@ export class WetStreet {
   }
 
   private textureOf(t: PageTexture): GPUTexture | undefined {
-    const { texture } = this.backend.get(t);
-    return texture && texture.usage & 1 && texture.usage & 2 ? texture : undefined;
+    return pictureOf(this.backend, t);
   }
 }

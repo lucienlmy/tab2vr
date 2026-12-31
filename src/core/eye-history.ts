@@ -1,6 +1,7 @@
 // WebGPU pages whose whole pipeline runs once for each eye: what its effects remember of the last picture (smoother edges, blur of what
 // moves) must be the last picture of the same eye. Mixed up, all that is near seems to have moved sideways by the distance of the eyes,
 // and is smeared by it.
+import { pictureOf } from './gl-card';
 import { copyPicture, isSummary, type PageTexture } from './eye-memory';
 import type { GpuRenderer } from './webgpu';
 
@@ -255,7 +256,6 @@ export class EyeHistory {
   private free(k: Kept): void { for (const c of k.copies.splice(0)) c?.destroy(); }
 
   private textureOf(t: PageTexture): GPUTexture | undefined {
-    const { texture } = this.backend.get(t);
-    return texture && texture.usage & 1 && texture.usage & 2 ? texture : undefined;
+    return pictureOf(this.backend, t);
   }
 }

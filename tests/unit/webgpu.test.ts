@@ -13,6 +13,8 @@ describe('why a WebGPU page cannot go into VR', () => {
     expect(gpuProblem({ ...fine, revision: '180', learns: true })).toBeNull();
     expect(gpuProblem({ ...fine, revision: '180', learns: true, binding: false })).toContain('chrome://flags/#webxr-webgpu-binding');
     expect(gpuProblem({ ...fine, webgpu: false })).toContain('without WebGPU');
+    expect(gpuProblem({ ...fine, webgpu: false, gl: true, learns: true, binding: false, deviceReady: false }), 'it draws with WebGL: no flag is needed').toBeNull();
+    expect(gpuProblem({ ...fine, webgpu: false, gl: true })).toContain('only the author');
     expect(gpuProblem({ ...fine, binding: false, deviceReady: false })).toContain('chrome://flags/#webxr-webgpu-binding');
     expect(gpuProblem({ ...fine, deviceReady: false })).toContain('reload');
     expect(gpuProblem({ ...fine, lost: true })).toContain('reload the page');

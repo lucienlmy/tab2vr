@@ -2,6 +2,8 @@
 // Here such a renderer gets what is missing: its session, and a picture for each eye. The world is drawn for one eye after the other, with
 // that eye's camera, as the page draws it for its own canvas: with the shaders it has already, its smooth edges and its colours. three.js
 // and all of ours see one target, the headset's; the textures of the eyes behind it go to the headset at the end of a frame.
+// The same for a newer one that draws with WebGL in place of WebGPU: it has a way of its own then, but not one that gives each eye its picture.
+import { GlEyes, glOf } from './gl-card';
 import { GpuEyes } from './gpu-eyes';
 import { baseCtor, type PerspectiveCamera, type Scene, type WebGLRenderer, type WebGLRenderTarget } from './three';
 import type { GpuRenderer } from './webgpu';
@@ -54,7 +56,8 @@ export function eyeByEye(render: Render): Render {
 export class OldGpu {
   private readonly r: OldRenderer & GpuRenderer;
   private readonly undo: Array<() => void> = [];
-  private eyes: GpuEyes | null = null;
+  private eyes: (Pick<GpuEyes, 'width' | 'height' | 'layerName'> & { dispose(): void }) | null = null;
+  private show: (i: number, view: XRView) => void = () => {};
   /** what everybody else knows as the headset's */
   private front: Target | null = null;
   private targets: Target[] = [];
@@ -127,12 +130,20 @@ export class OldGpu {
     session.addEventListener('end', over);
     try { xr._referenceSpace = await session.requestReferenceSpace(xr.getReferenceSpaceType?.() ?? 'local'); } catch (e) { session.removeEventListener('end', over); xr._session = null; throw e; }
 
-    const eyes = this.eyes = new GpuEyes(win, session, r.backend.device), { width, height } = eyes;
+    const gl = glOf(r.backend);
+    if (gl) {
+      const eyes = this.eyes = new GlEyes(win, session, r.backend, gl, 1);
+      this.show = (i, view) => { eyes.show(this.targets[i]!, view); };
+    } else {
+      const eyes = this.eyes = new GpuEyes(win, session, r.backend.device);
+      this.show = (i, view) => { if (!i) eyes.begin(1); eyes.show(r.backend.get(this.targets[i]!.texture).texture ?? null, view, []); };
+    }
+    const { width, height, layerName } = this.eyes!;
     const make = () => { const t = new TargetC(width, height, { depthBuffer: true, samples: 0, generateMipmaps: false }); t.texture.name = 'headset'; return t; };
     this.front = make();
     this.targets = [make(), make()];
     behind.set(this.front, this.targets);
-    this.put(xr, 'getBaseLayer', () => ({ textureWidth: width, textureHeight: height, constructor: { name: eyes.layerName } }));
+    this.put(xr, 'getBaseLayer', () => ({ textureWidth: width, textureHeight: height, constructor: { name: layerName } }));
     this.stand();
     loop.stop();
     r.setPixelRatio(1);
@@ -187,8 +198,7 @@ export class OldGpu {
     }
     page();
     if (!pose || !this.eyes) return; // the page's frame may end the session
-    this.eyes.begin(1);
-    pose.views.slice(0, 2).forEach((view, i) => { this.eyes!.show(r.backend.get(this.targets[i]!.texture).texture ?? null, view, []); });
+    pose.views.slice(0, 2).forEach((view, i) => { this.show(i, view); });
   }
 
   /** Something is drawn: to the headset, or to a picture of the page. */
