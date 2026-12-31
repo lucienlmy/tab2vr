@@ -1034,9 +1034,10 @@ const GO = /^\s*(?:start|play|resume|continue|new game|begin|enter|deploy|ста
 const WORD = /\p{L}{2}/u;
 /** It is no button to the browser, but the word on it starts the game. */
 export function saysGo(el: Element): boolean { const says = saysOf(el); return says.length < 40 && GO.test(says); }
-/** What a button says, without the key of a pad or a keyboard that the page has drawn in front of it in a piece of its own: "A" and "Start from here". */
+/** What a button says, without the key of a pad or a keyboard that the page has drawn beside it in a piece of its own: "A" and "Start from here", "Start" and "Space". */
 function saysOf(b: Element): string {
-  const all = b.textContent ?? '';
+  const all = b.textContent ?? '', bare = withoutKeys(b);
+  if (bare !== null) return bare;
   let first: Node = b;
   while (first.nodeType === 1) {
     const next = [...first.childNodes].find((n) => (n.nodeType === 1 || n.nodeType === 3) && n.textContent?.trim());
@@ -1045,6 +1046,13 @@ function saysOf(b: Element): string {
   }
   const key = first.parentNode === b ? '' : first.textContent!.trim();
   return key && key.length < 3 && WORD.test(all.trim().slice(key.length)) ? all.trim().slice(key.length) : all;
+}
+/** Without what stands in a `<kbd>`, or "Start" and "Space" would be one word. Null: there is none, or the button is nothing but a key. */
+function withoutKeys(b: Element): string | null {
+  if (!b.querySelector('kbd')) return null;
+  const bare = b.cloneNode(true) as Element;
+  for (const key of bare.querySelectorAll('kbd')) key.replaceWith(' ');
+  return WORD.test(bare.textContent ?? '') ? bare.textContent!.trim() : null;
 }
 const AGAIN = /(?<!\p{L})(?:again|re-?start|retry|rematch|next (?:level|race|round|stage|track|mission|lap)|new (?:game|run|race)|ещ[её] раз|заново|nochmal|rejouer|otra vez|de novo)(?!\p{L})/iu;
 /** The result, somewhere at the side: a panel with something to read, and a button to go on with. */

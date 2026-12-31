@@ -515,6 +515,27 @@ test('a screen with the page\'s keys and a way back under them is a menu that th
   expect(await errors(page)).toEqual([]);
 });
 
+test('a button that starts the game says so also with its key in it, and without it the same buttons are no menu', async ({ page }) => {
+  await open(page, 'ui=none');
+  await enterVrByKey(page);
+  const show = (go: string) => page.evaluate((go) => {
+    document.getElementById('dock')?.remove();
+    const button = (says: string) => `<button style="pointer-events:auto;height:34px;padding:0 16px;border:0;border-radius:99px">${says}</button>`;
+    document.body.insertAdjacentHTML('beforeend', `<div id="dock" style="position:fixed;inset:0;z-index:1000;pointer-events:none"><div style="position:absolute;left:60px;bottom:90px;display:flex;gap:8px">${['Island', 'Ocean', 'Easy', 'Hard', go].map(button).join('')}</div></div>`);
+    [...document.querySelectorAll('#dock button')].at(-1)!.addEventListener('click', () => { document.getElementById('dock')!.remove(); });
+  }, go);
+  await show('Horn<kbd>Space</kbd>');
+  await page.waitForTimeout(700);
+  expect(await screen(page)).toMatchObject({ state: 'hud' });
+  await show('Start<kbd>Space</kbd>');
+  await expect.poll(() => screen(page)).toMatchObject({ state: 'menu' });
+  await aimAt(page, page.locator('#dock button').last());
+  await pull(page);
+  await expect.poll(() => page.evaluate(() => !document.getElementById('dock')), 'the game has begun').toBe(true);
+  await expect.poll(async () => (await screen(page))!.state, 'no menu is left').not.toBe('menu');
+  expect(await errors(page)).toEqual([]);
+});
+
 test('the menu goes as soon as the game has caught the mouse, not after a reading of the page, and the HUD comes after it without the menu', async ({ page }) => {
   await open(page, 'ui=none');
   await enterVrByKey(page);
