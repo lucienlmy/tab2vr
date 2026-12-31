@@ -1208,6 +1208,7 @@ export function guessMenu(win: Window & typeof globalThis, l: Layout): boolean |
   if (covered[0] || n >= 4) return true;
   if (findStartAsk(win)) return true;
   if (hasPanel(win, width, height)) return true;
+  if (hasNewTry(win, l)) return true;
   if (hasChoice(win) || hasList(win, width, height) || hasTitledButton(win, width, height) || isKeyScreen(win, height)) return true;
   if (SIDES.some(([x, points]) => points.every((i) => covered[i]) && hasRows(win, x * width, height, width))) return true;
   // The mouse may go through the game's picture too: then it is not among what lies under a point.
@@ -1296,6 +1297,15 @@ function hasList(win: Window & typeof globalThis, width: number, height: number)
     const rows = lined.filter((r) => inLine(r, one) || inLine(r, first) && r.y === first.y).map((r) => r.y + r.height / 2).sort((a, b) => a - b);
     return rows.filter((y, i) => !i || y - rows[i - 1]! >= height * LIST.tall).length >= LIST.rows;
   });
+}
+
+const LAST = 0.8; // of the window's height: what is lower belongs to the HUD
+/** "22 m", large, and "Run again" right under it: the run is over, also where no panel lies behind the words and the keys' focus is elsewhere. */
+function hasNewTry(win: Window & typeof globalThis, l: Layout): boolean {
+  const { width, height } = l, b = askingButton(win, width, height);
+  if (!b || !AGAIN.test(saysOf(b))) return false;
+  const r = b.getBoundingClientRect(), x = r.x + r.width / 2;
+  return r.bottom < height * LAST && l.items.some((i) => !i.own && !b.contains(l.from?.get(i) ?? null) && i.size >= height * TITLED.title && i.y + i.h <= r.top + 1 && r.top - i.y < height * TITLED.apart && Math.abs(i.x + i.w / 2 - x) < width * ASKS.aside);
 }
 
 const TITLED = { title: 0.04, button: 0.04, apart: 0.5, aligned: 0.02 }; // of the window's height, the last one of its width

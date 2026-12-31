@@ -491,6 +491,23 @@ test('a large heading over the button that has the keys is a menu, small words o
   expect(await errors(page)).toEqual([]);
 });
 
+test('how far he came, large, and "Run again" under it is a menu for the ray, a "Restart" at the edge during play is not', async ({ page }) => {
+  await open(page, 'ui=none');
+  await enterVrByKey(page);
+  const show = (top: number, says: string, size: number, button: string) => page.evaluate(([top, says, size, button]) => {
+    document.getElementById('end')?.remove();
+    document.body.insertAdjacentHTML('beforeend', `<div id="end" style="position:fixed;left:0;right:0;top:${top}px;z-index:1000;color:#fff;text-align:center;pointer-events:none"><p style="margin:0 0 20px;font-size:${size}px;line-height:1">${says}</p><button style="width:160px;height:36px;pointer-events:auto">${button}</button></div>`);
+  }, [top, says, size, button] as const);
+  for (const [top, says, size, button] of [[600, '212', 50, 'Restart'], [250, 'Lap 2', 14, 'Restart'], [250, '22 m', 50, 'Horn']] as const) {
+    await show(top, says, size, button);
+    await page.waitForTimeout(600);
+    expect(await screen(page), `${says} ${button}`).toMatchObject({ state: 'hud' });
+  }
+  await show(250, '22 m', 50, 'Run again');
+  await expect.poll(() => screen(page)).toMatchObject({ state: 'menu' });
+  expect(await errors(page)).toEqual([]);
+});
+
 test('a screen with the page\'s keys and a way back under them is a menu that the ray can leave, the same keys during play are not', async ({ page }) => {
   await open(page, 'ui=none');
   await enterVrByKey(page);
