@@ -84,6 +84,44 @@ export function aboutAhead(source: string): string {
   return `${source.slice(0, first)} uniform highp vec2 ${MIDDLE};${source.slice(first, at)} + 2.0*${MIDDLE}${source.slice(at)}`;
 }
 
+const CAMERA = /\b(?:modelViewMatrix|viewMatrix|modelMatrix|normalMatrix|projectionMatrix|instanceMatrix|cameraPosition|project_vertex)\b/;
+
+/**
+ * Many small things on the glass before the player, such as drops of rain: the page keeps their places in the picture, and no camera has a say in them.
+ * At the same place of both pictures they would be seen double. The same `source`: it is something else.
+ */
+export function aboutGlass(source: string): string {
+  if (source.includes(MIDDLE)) return source;
+  const code = source.replace(/\/\*[^]*?\*\/|\/\/[^\n]*/g, (c) => c.replace(/[^\n]/g, ' ')), fns = functions(code), main = fns.find((f) => f.name === 'main'), first = firstLine(code);
+  const put = [...code.matchAll(/\bgl_Position\s*=\s*vec4\s*\([^;]*\)\s*;/g)], [only] = put;
+  if (!only || !main || first === null || first > main.from || [...code.matchAll(/\bgl_Position\b/g)].length !== 1 || only.index < main.body || only.index > main.to) return source;
+  const run = running(code, fns, main), used = (names: string): boolean => names.split(',').some((n) => new RegExp(String.raw`(?<![\w.])${/\w+/.exec(n)?.[0]}\b`).test(run));
+  const declared = (kind: string) => [...code.matchAll(new RegExp(String.raw`\b${kind}\s+(?:(?:highp|mediump|lowp)\s+)?(\w+)\s+([^;{}()]+);`, 'g'))].map(([, type, names]) => ({ type: type!, names: names! }));
+  // More than plain numbers from the page: that may be the place of something in the world.
+  if (CAMERA.test(run) || declared('uniform').some(({ type, names }) => !/^(?:float|int|bool)$/.test(type) && used(names))) return source;
+  if (!declared('(?:attribute|in)').some(({ type, names }) => /^vec[234]$/.test(type) && !/^\s*(?:position|normal|uv\d?|color)\s*$/.test(names) && used(names))) return source;
+  const to = only.index + only[0].length;
+  return `${source.slice(0, first)} uniform highp vec2 ${MIDDLE};${source.slice(first, only.index)}{ ${source.slice(only.index, to)} gl_Position.xy += 2.0*${MIDDLE}*gl_Position.w; }${source.slice(to)}`;
+}
+
+const glassy = new Map<string, boolean>();
+/** Is there nothing else in it than such things, each with a place of its own? */
+export function isOnGlass(scene: Object3D): boolean {
+  let some = false, all = true;
+  scene.traverseVisible?.((o) => {
+    const { geometry, material, isPoints } = o as Partial<Mesh> & { isPoints?: boolean };
+    if (!material || !all) return;
+    some = true;
+    const own = [material].flat()[0] as { isShaderMaterial?: boolean; vertexShader?: string };
+    all = !!own?.isShaderMaterial && !!own.vertexShader && !!(isPoints || (geometry as { isInstancedBufferGeometry?: boolean } | undefined)?.isInstancedBufferGeometry);
+    if (!all) return;
+    let is = glassy.get(own.vertexShader!);
+    if (is === undefined) glassy.set(own.vertexShader!, is = aboutGlass(own.vertexShader!) !== own.vertexShader);
+    all = is;
+  });
+  return some && all;
+}
+
 /** The numbers of a lens that hardly bends the picture, as a visor does: `lens-check` can't tell it from the pixels, but the eyes see it half a degree apart. */
 const WEAK = { size: 0.04, bend: 0.1 };
 
@@ -233,12 +271,15 @@ class Middles {
   private readonly shaders = new WeakSet<WebGLShader>();
   /** Those of them that are no steps over the whole picture, but things on the player's head. */
   private readonly worn = new WeakSet<WebGLShader | WebGLProgram>();
+  /** … or many small things on the glass. */
+  private readonly glass = new WeakSet<WebGLShader | WebGLProgram>();
   private readonly programs = new WeakMap<WebGLProgram, Counted | null>();
   private readonly use: Gl['useProgram'];
   private now: WebGLProgram | null = null;
   private x = 0;
   private y = 0;
   private steps = false;
+  private drops = false;
   /** The page has a shader for something on the player's head. */
   wears = false;
 
@@ -246,13 +287,15 @@ class Middles {
     const { shaderSource, attachShader, useProgram } = gl;
     this.use = useProgram;
     gl.shaderSource = (shader, source) => {
-      const worn = typeof source === 'string' && source.includes('gl_Position'), text = worn ? aboutAhead(source) : typeof source === 'string' ? aboutMiddle(source) : source;
-      if (text !== source) { this.shaders.add(shader); if (worn) { this.worn.add(shader); this.wears = true; } }
+      const worn = typeof source === 'string' && source.includes('gl_Position'), ahead = worn ? aboutAhead(source) : source;
+      const text = typeof source !== 'string' ? source : !worn ? aboutMiddle(source) : ahead !== source ? ahead : aboutGlass(source);
+      if (text !== source) { this.shaders.add(shader); if (ahead !== source) { this.worn.add(shader); this.wears = true; } else if (worn) this.glass.add(shader); }
       shaderSource.call(gl, shader, text);
     };
     gl.attachShader = (program, shader) => {
       if (this.shaders.has(shader)) this.programs.set(program, null);
       if (this.worn.has(shader)) this.worn.add(program);
+      if (this.glass.has(shader)) this.glass.add(program);
       attachShader.call(gl, program, shader);
     };
     gl.useProgram = (program) => {
@@ -262,23 +305,23 @@ class Middles {
     };
   }
 
-  /** While `draw` runs, the eye looks straight ahead this far from the middle of the picture, in shares of it. `steps`: it draws steps over the whole picture. */
-  during(x: number, y: number, steps: boolean, draw: () => void): void {
-    const { x: a, y: b, steps: c } = this;
-    [this.x, this.y, this.steps] = [x, y, steps];
+  /** While `draw` runs, the eye looks straight ahead this far from the middle of the picture, in shares of it. `steps`: it draws steps over the whole picture. `drops`: things on the glass. */
+  during(x: number, y: number, steps: boolean, drops: boolean, draw: () => void): void {
+    const { x: a, y: b, steps: c, drops: d } = this;
+    [this.x, this.y, this.steps, this.drops] = [x, y, steps, drops];
     this.tell();
     try { draw(); } finally {
-      [this.x, this.y, this.steps] = [a, b, c];
+      [this.x, this.y, this.steps, this.drops] = [a, b, c, d];
       this.tell();
     }
   }
 
   private tell(): void {
-    const { gl, now, steps } = this;
+    const { gl, now, steps, drops } = this;
     if (!now) return;
     let its = this.programs.get(now);
     if (its === undefined) return;
-    const on = steps || this.worn.has(now), x = on ? this.x : 0, y = on ? this.y : 0;
+    const on = this.glass.has(now) ? drops : steps || this.worn.has(now), x = on ? this.x : 0, y = on ? this.y : 0;
     if (!its && !x && !y) return;
     if (!its) this.programs.set(now, its = { place: gl.getUniformLocation(now, MIDDLE), x: 0, y: 0 });
     if (its.x === x && its.y === y) return;
@@ -338,9 +381,11 @@ export function aheadOf(gl: object, lens: Matrix4, size: readonly [number, numbe
   const m = watched.get(gl), { scene, camera, target, toScreen } = step, e = lens.elements;
   const whole = toScreen || (!!target && ofPicture(target, size));
   if (!m || (!whole && !m.wears) || (!e[8] && !e[9])) return draw();
+  // A buffer without depth has no world in it. The shape of one drop may well be a sheet as large as the picture, which the shader makes small.
+  const drops = !toScreen && whole && !target!.depthBuffer && isOnGlass(scene);
   // What is worn may be drawn with the camera of the world: its corners do not ask that. A step over the whole picture is so only where its shader leaves that camera alone. What is worn sits
   // where it does in a picture of any size, too: for a moment the page may draw at the size of its canvas.
-  const steps = whole && (!(camera as { isPerspectiveCamera?: boolean }).isPerspectiveCamera || needsNoCamera(scene)) && (onlyCovers(scene, camera) || ownCorners(scene));
-  if (!steps && !(m.wears && knowsReach(scene, e))) return draw();
-  m.during(-e[8]! / 2, -e[9]! / 2, steps, draw);
+  const steps = !drops && whole && (!(camera as { isPerspectiveCamera?: boolean }).isPerspectiveCamera || needsNoCamera(scene)) && (onlyCovers(scene, camera) || ownCorners(scene));
+  if (!steps && !drops && !(m.wears && knowsReach(scene, e))) return draw();
+  m.during(-e[8]! / 2, -e[9]! / 2, steps, drops, draw);
 }

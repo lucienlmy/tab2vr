@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Matrix4, Object3D } from 'three';
-import { aboutAhead, aboutMiddle, aheadOf, MIDDLE, ownCorners, watchMiddles } from '../../src/core/eye-middle';
+import { aboutAhead, aboutGlass, aboutMiddle, aheadOf, isOnGlass, MIDDLE, ownCorners, watchMiddles } from '../../src/core/eye-middle';
 
 const step = (body: string, more = '') => `uniform sampler2D map; varying vec2 vUv;\n${more}\nvoid main() { ${body} }`;
 const declared = (s: string) => s.replace('varying vec2 vUv;', `varying vec2 vUv; uniform highp vec2 ${MIDDLE};`);
@@ -158,5 +158,40 @@ void main() { vec3 me = at(texture2D(depths, vUv).x, vUv); gl_FragColor = vec4(m
     expect(drawn('void main() { gl_Position = vec4(position, 1.); }')).toEqual([-0.125, 0.1]);
     expect(drawn('void main() { gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }')).toBeUndefined();
     expect(drawn('', false)).toBeUndefined();
+  });
+
+  describe('drops on the glass', () => {
+    const drops = 'attribute vec4 aAt; uniform float wide; varying vec2 vP; void main() { vP = position.xy; vec2 p = position.xy * aAt.z + aAt.xy; gl_Position = vec4(p.x / wide, p.y, 0., 1.); }';
+    it('stand where the eye looks', () => {
+      expect(aboutGlass(drops)).toBe(` uniform highp vec2 ${MIDDLE};${drops.replace('gl_Position = vec4(p.x / wide, p.y, 0., 1.);', `{ gl_Position = vec4(p.x / wide, p.y, 0., 1.); gl_Position.xy += 2.0*${MIDDLE}*gl_Position.w; }`)}`);
+      // three.js puts the matrices of the camera before every shader, used or not
+      expect(aboutGlass(`uniform mat4 projectionMatrix;\nattribute vec3 position;\n${drops}`)).toContain(MIDDLE);
+    });
+    it('what a camera, or a place from the page, has a say in stays', () => {
+      for (const s of [
+        'attribute vec4 aAt; void main() { gl_Position = projectionMatrix * vec4(position + aAt.xyz, 1.); }',
+        'attribute vec4 aAt; void main() { vec4 p = projectionMatrix * viewMatrix * vec4(aAt.xyz, 1.); gl_Position = vec4(p.xy / p.w + position.xy, 0., 1.); }',
+        'attribute vec4 aAt; uniform vec2 sun; void main() { gl_Position = vec4(sun * aAt.w + position.xy, 0., 1.); }',
+        'void main() { gl_Position = vec4(position.xy, 0., 1.); }',
+      ]) expect(aboutGlass(s)).toBe(s);
+    });
+    it('only in a buffer of their own, and never a sheet over the whole picture', () => {
+      const told: number[][] = [], own = (..._: unknown[]): void => {}, gl = { texStorage2D: own, shaderSource: own, attachShader: own, useProgram: own, getUniformLocation: () => 1, uniform2f: (_: unknown, x: number, y: number) => told.push([x, y]) };
+      watchMiddles(gl as unknown as RenderingContext);
+      const shader = {}, program = {}, call = gl as unknown as { shaderSource(a: object, b: string): void; attachShader(a: object, b: object): void; useProgram(a: object): void };
+      call.shaderSource(shader, drops);
+      call.attachShader(program, shader);
+      const lens = { elements: [0.5, 0, 0, 0, 0, 0.8, 0, 0, 0.25, -0.2] } as unknown as Matrix4;
+      const scene = (isInstancedBufferGeometry = true) => ({ traverseVisible: (f: (o: unknown) => void) => { f({}); f({ isMesh: true, geometry: { isInstancedBufferGeometry, drawRange: { count: Infinity }, attributes: {} }, material: { isShaderMaterial: true, vertexShader: drops } }); } }) as unknown as Object3D;
+      const drawn = (depthBuffer: boolean, of = scene()): number[] | undefined => {
+        told.length = 0;
+        aheadOf(gl, lens, [1000, 1100], { scene: of, camera: {} as never, target: { width: 500, height: 550, depthBuffer } as never, toScreen: false }, () => call.useProgram(program));
+        return told[0];
+      };
+      expect(isOnGlass(scene())).toBe(true);
+      expect(isOnGlass(scene(false))).toBe(false);
+      expect(drawn(false)).toEqual([-0.125, 0.1]);
+      expect(drawn(true)).toBeUndefined();
+    });
   });
 });

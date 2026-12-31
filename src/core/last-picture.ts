@@ -2,6 +2,7 @@
 // second eye right after the first one, they do nothing, and that eye would stay black. So what the page has drawn last is noted, call
 // by call, and drawn again for an eye that got nothing: the same moment of the game, seen from where that eye is now.
 import { BufferLocks, type Locks } from './buffer-locks';
+import { isOnGlass } from './eye-middle';
 import { ClearColor, type Cleared } from './clear-color';
 import { ownDepth, turnDepth, type OwnDepth } from './reversed-depth';
 import type { InstancedMesh, Matrix4, Texture, Vector2, Vector3, Vector4 } from 'three';
@@ -752,6 +753,7 @@ export class LastPicture {
   private isAlike({ args, target, follows, side, shift, uniforms, worn, scene }: Call, drawn: Set<WebGLRenderTarget | null>, past: Set<WebGLRenderTarget>): boolean {
     const [object, camera] = args as [Object3D, PerspectiveCamera];
     if (camera.isPerspectiveCamera || follows || side || shift || !worn.length || target === this.screen?.()) return false; // in the headset's buffer each eye has its place
+    if (target && !target.depthBuffer && isOnGlass(object)) return false; // drawn where each eye looks
     const views = new Map<View, ReturnType<View>>(), kept = new Map(uniforms.map((u) => [u.uniform, u])), eyes = (v: unknown): boolean => !!this.hangs?.(v) || !!this.live?.(v) || !!viewIn(v, this.camera, views);
     const fine = (v: unknown): boolean => {
       if (typeof v !== 'object' || !v) return true;
