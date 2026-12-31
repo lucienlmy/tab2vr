@@ -4,6 +4,7 @@
 import { hookMath, type MathHooks, type MathWatcher } from './math-hooks';
 import type { Matrix4, Vector2, Vector3 } from 'three';
 import type { Way, Ways } from './head-blur';
+import { pageAspect } from './flat-aspect';
 import { placeIn, ScreenSpots, type Spot, spotFor } from './screen-spots';
 import type { PerspectiveCamera, Scene } from './three';
 
@@ -149,7 +150,7 @@ export class EyeNumbers {
   /** Places that the page's shader adds such a way to, and the numbers for that way. */
   private readonly eyes = new Map<Vector3, Matrix4>();
   /** The page's camera when it has last drawn a step: its axes, and those four numbers of its lens. */
-  private stands: { axes: readonly number[]; lens: readonly [number, number, number, number]; /** by its angle: we may have widened the lens with the zoom */ angle: readonly [number, number]; at: V3 } | null = null;
+  private stands: { axes: readonly number[]; lens: readonly [number, number, number, number]; /** by its angle: we may have widened the lens with the zoom */ angle: readonly [number, number]; /** and by the shape that the page reads from it before it draws */ flat: readonly [number, number]; at: V3 } | null = null;
   /** the axes as they were marked */
   private turned: readonly number[] = [];
   /** Where on the screen the page has put things of its world, for a step that draws over the whole picture. */
@@ -554,7 +555,7 @@ export class EyeNumbers {
     if (kind === 'rays') return isThree(t) ? this.raysOf(t) : null;
     if (kind === 'glass') return isMatrix(t) ? this.glassOf(t) : null;
     if (!this.stands || isMatrix(t)) return null;
-    const { axes, lens: [w, h, x, y], angle } = this.stands;
+    const { axes, lens: [w, h, x, y], angle, flat } = this.stands;
     if (kind === 'axis') {
       if (!isPlace(t)) return null;
       for (const column of [0, 1, 2] as const) {
@@ -578,7 +579,7 @@ export class EyeNumbers {
     if (!isPair(t)) return null;
     if (kind === 'reach') {
       const is = (a: number, b: number): boolean => Math.abs(t.x / a - 1) < 1e-9 && Math.abs(t.y / b - 1) < 1e-9;
-      for (const times of [1, 2] as const) if (is(times / w, times / h) || is(angle[0] * times, angle[1] * times)) return { op: 'reach', times };
+      for (const times of [1, 2] as const) if (is(times / w, times / h) || is(angle[0] * times, angle[1] * times) || is(flat[0] * times, flat[1] * times)) return { op: 'reach', times };
       return null;
     }
     const own = (t.x || t.y) && Math.abs(t.x) < SMALL && Math.abs(t.y) < SMALL && Math.abs(t.x + x - MARK[0]) < ALIKE && Math.abs(t.y + y - MARK[1]) < ALIKE;
@@ -591,7 +592,7 @@ export class EyeNumbers {
     if (!stands) return null;
     const [a, b, c] = [0, 3, 6].map((k): V3 => [e[k]!, e[k + 1]!, e[k + 2]!]) as [V3, V3, V3], long = Math.hypot(...c);
     if (Math.abs(long - 1) > 1e-5 || [dot(a, b), dot(b, c), dot(c, a)].some((n) => Math.abs(n) > 1e-5)) return null;
-    for (const [w, h] of [stands.angle, [1 / stands.lens[0], 1 / stands.lens[1]] as const]) for (const times of [1, 2] as const) {
+    for (const [w, h] of [stands.angle, [1 / stands.lens[0], 1 / stands.lens[1]] as const, stands.flat]) for (const times of [1, 2] as const) {
       if (Math.abs(Math.hypot(...a) / (w * times) - 1) > 1e-5 || Math.abs(Math.hypot(...b) / (h * times) - 1) > 1e-5) continue;
       const u = sum([a, 1 / (w * times)]), v = sum([b, 1 / (h * times)]), [p, q, r] = [0, 3, 6].map((k) => { const n = stands.axes.slice(k, k + 3) as unknown as V3; return sum([n, 1 / Math.hypot(...n)]); }) as [V3, V3, V3];
       const [x, y, z] = [0, 1, 2].map((k) => sum([u, p[k]!], [v, q[k]!], [c, -r[k]!])) as [V3, V3, V3];
@@ -612,9 +613,9 @@ export class EyeNumbers {
     const { stands, pictures } = this;
     if (!stands || !pictures || !e[0] || !e[10] || isUpright(e)) return null;
     const [x, y, z] = [0, 1, 2].map((k) => { const v = stands.axes.slice(k * 3, k * 3 + 3) as unknown as V3; return sum([v, 1 / Math.hypot(...v)]); }) as [V3, V3, V3];
-    const { angle, at, lens } = stands;
+    const { angle, at, lens, flat } = stands;
     // The page may count the zoom of its lens or not, and we may have widened the lens with that.
-    for (const [w, h] of [angle, [1 / lens[0], 1 / lens[1]] as const]) for (const size of pictures()) {
+    for (const [w, h] of [angle, [1 / lens[0], 1 / lens[1]] as const, flat]) for (const size of pictures()) {
       const [u, v, n] = [0, 4, 8].map((k) => {
         const a = (e[k]! * size[0]) / (2 * w), b = (-e[k + 1]! * size[1]) / (2 * h);
         return sum([x, a], [y, b], [z, h * b - w * a - e[k + 2]!]);
@@ -680,7 +681,7 @@ export class EyeNumbers {
     this.watches(false);
     if (watching && !this.lent) {
       const { projectionMatrix: { elements: p }, matrixWorld: { elements: m }, fov, aspect } = this.camera, up = Math.tan((fov * Math.PI) / 360);
-      this.stands = { axes: AXES.map((k) => m[k]!), lens: [p[0]!, p[5]!, p[8]!, p[9]!], angle: [up * aspect, up], at: [m[12]!, m[13]!, m[14]!] };
+      this.stands = { axes: AXES.map((k) => m[k]!), lens: [p[0]!, p[5]!, p[8]!, p[9]!], angle: [up * aspect, up], flat: [up * pageAspect(this.camera), up], at: [m[12]!, m[13]!, m[14]!] };
     }
     if (scene) this.findObjects(scene);
     const mine = this.mine ??= [...this.notes].filter(([t]) => this.ofObjects.get(t) === false);

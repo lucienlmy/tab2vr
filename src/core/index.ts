@@ -878,6 +878,7 @@ export class Tab2VR {
     }
 
     if (!v.gpu && !this.inXrFrame && info.toScreen && v.depth === 1) this.between?.note(() => { v.render.apply(r, args); });
+    if (this.inXrFrame) this.eyeFrames?.drawBegins();
     if (v.depth === 1 && info.toScreen) this.canvasCopies?.drew(args, this.frameStats.frames);
     if (v.depth === 1 && info.toScreen && this.inXrFrame) this.smallDraws?.drew(args, scene === v.selector.main || camera === v.camera, this.frameStats.frames);
     if (this.eyePipeline && !this.inXrFrame && this.eyeSize) {

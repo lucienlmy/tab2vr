@@ -783,6 +783,21 @@ test('a HUD that goes by the window, on a canvas made for the shape of an eye, f
   expect(errors).toEqual([]);
 });
 
+for (const mode of ['composer', 'hdr']) test(`${mode}: a camera that stands further away in a narrow window stays where it is in VR, and draws in the shape of an eye (Halflight)`, async ({ page }) => {
+  const errors = await open(page, `mode=${mode}&stage`);
+  await page.evaluate(() => addEventListener('resize', () => { if (innerWidth / innerHeight < 1.5) document.documentElement.dataset.told = 'eye'; }));
+  const state = () => page.evaluate(() => ({ ...document.documentElement.dataset }));
+  expect(await state()).toMatchObject({ stage: '3.0', drawn: 'window' });
+  await enterVr(page);
+  await expect.poll(state, { timeout: 20_000 }).toMatchObject({ told: 'eye', stage: '3.0', drawn: 'eye' });
+  await page.waitForTimeout(1000);
+  expect(await state(), 'it stays so').toMatchObject({ stage: '3.0', drawn: 'eye' });
+  await stereo(page);
+  await page.keyboard.press('Alt+v');
+  await expect.poll(state, 'on the monitor again').toMatchObject({ stage: '3.0', drawn: 'window' });
+  expect(errors).toEqual([]);
+});
+
 test('letters that show their background have no plate behind them, and a texture on a button keeps its colour', async ({ page }) => {
   const errors = await open(page, 'mode=composer');
   await page.evaluate(() => {

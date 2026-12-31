@@ -31,6 +31,7 @@ import { SizeReads } from './size-reads';
 import { apartBy, SeveralPlaces } from './several-places';
 import { withCameraAt, type Moved } from './skipped-frame';
 import { asScreen, type LensCheck } from './lens-check';
+import { FlatAspect } from './flat-aspect';
 import type { Seen } from './view-chain';
 import type { PerspectiveCamera, Scene, WebGLRenderer, WebGLRenderTarget } from './three';
 
@@ -355,6 +356,7 @@ export class EyeFrames {
   private readonly given: { pos: Vector3; quat: Quaternion };
   private posed = false;
   private seen = false;
+  private readonly aspect: FlatAspect;
   /** The page's own matrix while it sees the eye's. */
   private readonly kept: Matrix4;
   /** `matrixWorldAutoUpdate` of the camera is on only while an eye is drawn. */
@@ -397,6 +399,7 @@ export class EyeFrames {
     this.own = ['updateMatrixWorld', 'updateWorldMatrix', 'updateProjectionMatrix'].map((k) => [k, Object.getOwnPropertyDescriptor(camera, k)]);
     this.update = camera.updateMatrixWorld;
     this.project = camera.updateProjectionMatrix;
+    this.aspect = new FlatAspect(camera, win, () => this.told[0] / this.told[1]);
     const self = this;
     // The page has just placed its camera: from here to the end of the frame it is the eye.
     camera.updateMatrixWorld = function (this: PerspectiveCamera, force?: boolean) {
@@ -417,7 +420,7 @@ export class EyeFrames {
     };
     camera.updateProjectionMatrix = function (this: PerspectiveCamera) {
       if (self.eye) self.setProjection();
-      else self.project.call(this);
+      else self.aspect.whole(() => { self.project.call(this); });
     };
     if (turns) this.turnToEye();
     this.levels = new SameLevels(camera, () => (this.eye && this.applied ? this.index : null));
@@ -485,7 +488,7 @@ export class EyeFrames {
           this.index = i;
           this.eyes = eyes;
           if (i) shadowMap.autoUpdate = false; // shadows don't depend on the eye
-          this.stands = false;
+          this.stands = this.aspect.drawing = false;
           if (this.followed && this.poses === 'all') this.pose();
           else if (this.followed && this.poses === 'matrices') this.see(MARGIN);
           try {
@@ -523,7 +526,9 @@ export class EyeFrames {
             if (this.applied) drawMarks(this.win.document, this.renderer, target, real[i]!.viewport!, real[i]!.projectionMatrix, this.marks);
             if (this.applied && this.aiming) drawAim(this.renderer, target, real[i]!.viewport!, real[i]!.projectionMatrix, this.aiming === 'head' ? this.gaze(eyes) : this.aim(eye));
           } finally {
+            this.drawBegins();
             this.restore();
+            this.aspect.drawing = false;
             shadowMap.autoUpdate = autoUpdate;
           }
         });
@@ -948,6 +953,7 @@ export class EyeFrames {
     this.unturn?.();
     this.unview?.();
     this.gone = true;
+    this.aspect.dispose();
     for (const f of this.later.splice(0)) f();
     this.heardSize = this.ownSize?.asked; // these may have asked for a size just now
     this.heardSize?.dispose();
@@ -985,8 +991,12 @@ export class EyeFrames {
     this.update.call(c, true);
   }
 
+  /** From here to the end of the page's frame its camera has the shape of an eye, also for what the page reads. */
+  drawBegins(): void { if (this.eye) this.aspect.drawing = true; }
+
   private apply(): void {
     const { camera: c, early } = this;
+    this.drawBegins();
     // What the page hasn't touched is what it left there itself, not the head: or the head would push the camera away, frame by frame.
     // Each number for itself: a page that sets only `x` leaves the eye's `z` in there.
     if (this.posed) for (const k of ['x', 'y', 'z'] as const) if (c.position[k] === early.pos[k]) c.position[k] = this.pos[k];
@@ -1269,7 +1279,7 @@ export class EyeFrames {
     const limited = this.detail?.told.free ? () => withoutLimits(win.Math, [width, height], run, 1, this.shares, this.limits) : () => { withAreaLimit(win.Math, width * height, null, run, this.limits); };
     const tell = () => { withWindow(win, width, height, 1, () => withBox(this.boxes, width, height, limited)); }, { canvasSize } = this;
     const all = () => { if (canvasSize) canvasSize.during(this.told, tell); else tell(); }; // many ask their canvas as soon as the window has changed, and never again
-    try { if (this.lateSize) this.lateSize.tell(all); else all(); } finally {
+    try { this.aspect.whole(() => { if (this.lateSize) this.lateSize.tell(all); else all(); }); } finally {
       Object.assign(renderer, { getSize, getPixelRatio });
     }
   }

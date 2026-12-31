@@ -1,6 +1,7 @@
 // A page draws once more between two of its frames, for a picture to keep: a card with the player's result, made when a button is pressed. Then it takes
 // that picture from its canvas. In VR such a draw never reaches the canvas, and the picture was black. So the draw is remembered until the
 // next frame, and done again, on the canvas, only if the page does ask for the picture: a page that never asks pays nothing.
+import { realAspect } from './flat-aspect';
 import type { PerspectiveCamera, WebGLRenderer } from './three';
 
 type Sized = Pick<WebGLRenderer, 'domElement' | 'getPixelRatio' | 'getViewport' | 'setViewport' | 'getRenderTarget' | 'setRenderTarget'> & { xr: { enabled: boolean } };
@@ -41,8 +42,8 @@ export class BetweenFrames {
    */
   shape(camera: PerspectiveCamera, target: { width: number; height: number }, canvas: number): void {
     const set = target.width / target.height;
-    if (this.lens || camera.view?.enabled || !(Math.abs(set / canvas - 1) < 0.03) || !(Math.abs(set / camera.aspect - 1) > 0.03)) return;
-    this.lens = { camera, own: camera.aspect, set };
+    if (this.lens || camera.view?.enabled || !(Math.abs(set / canvas - 1) < 0.03) || !(Math.abs(set / realAspect(camera) - 1) > 0.03)) return;
+    this.lens = { camera, own: realAspect(camera), set };
     camera.aspect = set;
     camera.updateProjectionMatrix();
   }

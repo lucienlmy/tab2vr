@@ -1299,6 +1299,11 @@ function frame(time = 0): void {
   if (mode === 'game' || shooter) play(time);
   state.frames++;
   if (params.get('pad') !== 'off' && document.getElementById('map')?.hidden !== false) readPad(state, params.get('pad') === 'keys');
+  if (params.has('stage')) { // two fighters, both always in the picture: in a narrow one the camera stands further away
+    camera.position.z = 3 * Math.max(1, 1.6 / camera.aspect);
+    document.documentElement.dataset.stage = `${camera.position.z.toFixed(1)}`;
+    scene.onBeforeRender = (_, __, by) => { if (by === camera) document.documentElement.dataset.drawn = camera.aspect < 1.5 ? 'eye' : 'window'; };
+  }
   if (params.get('matrices') === 'world') {
     camera.matrixAutoUpdate = camera.matrixWorldAutoUpdate = false;
     camera.matrixWorld.makeTranslation(0, 1.6, 3);
