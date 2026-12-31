@@ -336,7 +336,7 @@ test('a stripe that a page lays over the picture of the chosen card, under its n
   await enterVr(page);
   const shares = () => page.evaluate(() => {
     const { ui } = window.__tab2vr as unknown as { ui: { screen: { pixels: { width: number; height: number }; tiles: Array<{ ctx: CanvasRenderingContext2D; part: { x: number; y: number } }> } | null } };
-    if (!ui.screen) return null;
+    if (!ui.screen?.pixels.width) return null; // it is there a moment before its first picture
     const o = document.createElement('canvas'), { width, height } = ui.screen.pixels, n = [0, 0, 0];
     Object.assign(o, { width, height });
     const c = o.getContext('2d', { willReadFrequently: true })!;

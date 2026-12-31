@@ -851,7 +851,7 @@ test('a screen or a window of the page that has the focus itself hides what is u
   await page.evaluate(() => document.body.insertAdjacentHTML('beforeend', `<b style="position:fixed;left:600px;top:340px;font-size:30px;z-index:10">Speed</b><div id="room" tabindex="-1" style="position:fixed;z-index:20"><button>Garage</button></div>`));
   await enterVr(page);
   const seen = () => page.evaluate(() => {
-    const { items, boxes } = (window.__tab2vr as unknown as { ui: { last: { items: Array<{ text: string }>; boxes: Array<{ kind: string; own: boolean }> } } }).ui.last;
+    const { items, boxes } = (window.__tab2vr as unknown as { ui: { last: { items: Array<{ text: string }>; boxes: Array<{ kind: string; own: boolean }> } | null } }).ui.last ?? { items: [], boxes: [] }; // the page has not been read yet
     return [items.map((i) => i.text).filter((t) => /Speed|Garage/.test(t)).sort().join(), boxes.filter((b) => !b.own && b.kind === 'selected').length];
   });
   const show = (css: string, focus: string, name = '') => page.evaluate(([css, focus, name]) => {
