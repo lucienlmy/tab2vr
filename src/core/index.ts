@@ -826,7 +826,7 @@ export class Tab2VR {
     if (this.drawingEyes) {
       const plain = (): void => { v.render.apply(v.renderer, args); }, blurs = (this.eyePipeline ?? this.frameSteps)?.blurs;
       const draw = blurs ? (): void => blurs.during(args[0], plain) : plain;
-      if (!this.eyePipeline) return draw();
+      if (!this.eyePipeline) return this.frameSteps ? this.frameSteps.inside(args, draw) : draw();
       this.noteInside(v, args);
       return this.eyePipeline.inside(args[0], args[1], v.camera, draw);
     }

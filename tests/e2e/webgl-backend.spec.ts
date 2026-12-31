@@ -46,3 +46,20 @@ for (const mode of ['raf', 'pipeline', 'steps']) for (const lenses of ['even', '
   await enterVr(page);
   expect(errors).toEqual([]);
 });
+
+// WebGPU itself is in `webgpu.spec.ts`; both go through the same steps.
+for (const lenses of ['even', 'uneven']) test(`a far world behind the page's own is as far away for both eyes, ${lenses} lenses`, async ({ page }) => {
+  const errors = await open(page, 'mode=steps&far');
+  if (lenses === 'uneven') await headsetLenses(page);
+  await enterVr(page);
+  // Whether that camera goes along with the player is seen when he moves.
+  for (const x of [0.02, 0.05, 0.03, 0]) { await page.evaluate((x) => { window.__xrDevice.position.set(x, 1.6, 0); }, x); await page.waitForTimeout(300); }
+  const far = async () => { const { left, right } = await eyes(page, 'magenta'); return left.count > 50 && right.count > 50 ? left.x - right.x : NaN; };
+  await expect.poll(async () => Math.abs((await far()) - (lenses === 'even' ? 0 : 0.2424))).toBeLessThan(0.006);
+  const at = (await eyes(page, 'magenta')).left;
+  // It turns with the head, and a step to the side does not bring it any nearer.
+  await page.evaluate(() => { window.__xrDevice.position.set(0.3, 1.6, 0); });
+  await page.waitForTimeout(300);
+  expect(Math.abs((await eyes(page, 'magenta')).left.x - at.x)).toBeLessThan(0.006);
+  expect(errors).toEqual([]);
+});

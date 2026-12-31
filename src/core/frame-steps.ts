@@ -14,6 +14,7 @@ import { boxesOf, withBox, withWindow, standsWith } from './eye-frames';
 import { EyeMemory, isSummary, type PageTexture } from './eye-memory';
 import { shiftOfLens, type LensMiddle, type Shift } from './lens-middle';
 import { eyeLens, EyeNumbers, shiftOf, type Made, type Target, widerBy } from './eye-numbers';
+import { InnerViews, seesAsMuch } from './inner-views';
 import { OwnPlace, type Updated } from './own-place';
 import type { Material, Mesh, Object3D, PerspectiveCamera, Scene, WebGLRenderer, WebGLRenderTarget } from './three';
 import type { GpuRenderer } from './webgpu';
@@ -50,7 +51,10 @@ interface Step {
   toScreen: boolean;
   /** The world of a page with a flat camera, see `FlatWorld`. */
   flat?: boolean;
+  /** Pictures of what lies behind this world, drawn from inside its draw, see `InnerViews`. */
+  inner?: Inner[];
 }
+interface Inner { draw(): void; object: unknown; camera: PerspectiveCamera; layers: number; state: State; way: Matrix4 }
 
 const STATE = ['toneMapping', 'toneMappingExposure', 'outputColorSpace', 'autoClear', 'autoClearColor', 'autoClearDepth', 'autoClearStencil'] as const;
 /** How the page has set up its renderer for a step. */
@@ -60,6 +64,7 @@ interface State { own: Record<string, unknown>; color: Color; alpha: number; tar
   /** Many pages draw all their steps with one and the same quad, and only change its material. */
   look: { object: { material: unknown }; material: unknown } | null }
 
+const INNER = ['contextNode', 'transparent', 'opaque'] as const; // what three.js's own passes set besides
 const FEW_DRAWS = 16; // more is a world, not a full-screen step: its numbers stay as they are for the whole frame
 const STEADY = 30; // drawn frames in a row: the page skips none
 const RETELL = 1000; // ms
@@ -109,6 +114,9 @@ export class FrameSteps {
   private readonly numbers: EyeNumbers;
   private readonly memory: EyeMemory;
   private readonly homes = new OwnPlace();
+  private readonly inner = new InnerViews();
+  /** Those that three.js draws again for each eye by itself. */
+  private readonly eachEye = new WeakSet<PerspectiveCamera>();
   readonly blurs: BlurWidth;
   /** Copies of the page's camera that see more, and how strong their lenses are next to its own. */
   private readonly wider = new Map<PerspectiveCamera, number>();
@@ -627,14 +635,57 @@ export class FrameSteps {
   private drawing = false;
 
   private drawFor(i: number, step: Step): void {
-    const outer = this.drawing;
+    const outer = this.drawing, { at } = this;
     this.drawing = true;
-    try { this.drawThrough(i, step); } finally { this.drawing = outer; }
+    this.at = { i, step };
+    try { this.drawThrough(i, step); } finally { this.drawing = outer; this.at = at; }
+  }
+
+  /** What is being drawn, and for which eye. */
+  private at: { i: number; step: Step } | null = null;
+
+  /** The page or three.js draws something while a step is being drawn. `draw`: as it is. */
+  inside(args: RenderArgs, draw: () => void): void {
+    const { at } = this, [object] = args, camera = args[1] as PerspectiveCamera, outer = at?.step.camera;
+    if (!outer || this.window || this.lensOf.looking || !seesAsMuch(camera, outer)) return draw();
+    const target = this.renderer.getRenderTarget() as WebGLRenderTarget | null, way = target && this.inner.way(camera, outer, at.step.home);
+    if (!way) return draw();
+    const { i, step } = at, live = this.noting?.step === step;
+    if (!live) this.eachEye.add(camera);
+    const state = this.stateNow(object, target), r = this.renderer as unknown as Record<string, unknown>;
+    for (const k of INNER) if (k in r) state.own[k] = r[k];
+    const inner: Inner = { draw: () => { this.render.apply(this.renderer, args); }, object, camera, layers: camera.layers.mask, state, way };
+    if (live) (step.inner ??= []).push(inner);
+    this.innerFor(i, inner, draw);
+  }
+
+  private innerFor(i: number, { camera, way }: Inner, draw: () => void): void {
+    const { matrixWorld, projectionMatrix } = this.eyes[i]!, at = this.at;
+    const back = this.through(camera, { matrixWorld: way.clone().multiply(matrixWorld), projectionMatrix }, null);
+    this.at = null; // what is drawn from inside of that is not the player's view
+    try { this.apart(draw); } finally { this.at = at; back(); }
+  }
+
+  /** The step is drawn once more: three.js would show it what lies behind the world as the first eye has seen it. */
+  private behind(i: number, step: Step): void {
+    const again = step.inner?.filter((v) => !this.eachEye.has(v.camera));
+    if (!again?.length) return;
+    const now = this.stateNow(null, this.renderer.getRenderTarget() as WebGLRenderTarget | null), r = this.renderer as unknown as Record<string, unknown>;
+    for (const k of INNER) if (k in r) now.own[k] = r[k];
+    try {
+      for (const v of again) {
+        const { layers } = v.camera, { mask } = layers;
+        this.setState(v.state);
+        layers.mask = v.layers;
+        try { this.innerFor(i, v, v.draw); } finally { layers.mask = mask; }
+      }
+    } finally { this.setState(now); }
   }
 
   private drawThrough(i: number, step: Step): void {
     if (this.lensOf.looking && step.camera && !step.toScreen && step.object === this.world()) return this.lensOf.paint(step.state.target);
     const { camera } = step, more = camera && this.wider.get(camera), eye = more && this.numbers.looksUp(camera) ? withLens(this.eyes[i]!, more) : this.eyes[i]!;
+    if (step.inner && this.noting?.step !== step) this.behind(i, step);
     const back = camera ? this.through(camera, eye, this.window ? step.home : null) : null;
     const { quad: sheet, look } = step.state, quad = sheet?.material, own = quad?.vertexNode, worn = look?.object.material;
     const draw = camera || !step.object ? step.draw : () => { this.middle.during(() => this.shiftOf(i, step), step.draw); };

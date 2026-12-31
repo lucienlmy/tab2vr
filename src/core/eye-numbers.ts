@@ -29,6 +29,10 @@ interface Reach { op: 'reach'; /** 2: from edge to edge */ times: 1 | 2 }
  */
 interface Glass { op: 'glass'; right: V3; down: V3; corner: V3; size: readonly [number, number]; rest: readonly number[] }
 type V3 = readonly [number, number, number];
+/** The camera's right or up, as long as the lens reaches one step ahead of it: from these and the way ahead a page works out where a point of its picture looks to. */
+interface Span { op: 'span'; column: 0 | 1; /** 2: from edge to edge; below 0: the other way */ times: number }
+/** Where the camera stands. */
+interface Stand { op: 'stand' }
 /**
  * From a place in the picture, counted from its middle, to the way that the player looks there, in directions of the page's own: along a wave in the
  * air and across it. `x`, `y`, `z`: where those of the world lie among them. `times`: 2 from edge to edge.
@@ -36,11 +40,13 @@ type V3 = readonly [number, number, number];
 interface Rays { op: 'rays'; x: V3; y: V3; z: V3; times: 1 | 2 }
 /** Where the camera is, in the same directions: the page adds the way that `rays` tells to it. */
 interface Eye { op: 'eye'; rays: Rays; at: V3; from: V3 }
-type Sight = Middle | Axis | Reach | Glass | Rays | Eye | Spot;
+type Sight = Middle | Axis | Reach | Span | Stand | Glass | Rays | Eye | Spot;
 /** What an eye sees. `sides`: through the page's other cameras. */
 export interface EyeView { world: Matrix4; projection: Matrix4; sides?: readonly EyeView[] }
 /** `cameras`: whose views the `sides` are. A recipe is asked again later on, and by then the page's picture may have other parts. */
 interface Known extends EyeView { cameras: readonly PerspectiveCamera[]; /** where the player's body was, without the head */ body?: Matrix4 }
+/** What such a number says about the camera. */
+type Kind = 'axis' | 'reach' | 'span' | 'stand' | 'shift' | 'glass' | 'rays';
 export type Target = Matrix4 | Vector3 | Vector2;
 /** How the page made a matrix. `place`: only where that matrix puts things. */
 export interface Made { recipe: Recipe | Sight; place: boolean }
@@ -139,7 +145,7 @@ export class EyeNumbers {
   private middle: readonly [number, number] = [0, 0];
   private readonly middles = new Set<Vector2>();
   /** Pages that work out by hand where a point of their picture looks to: the camera's axes, the reach of its lens and the shift of the picture. */
-  private readonly sights = new Map<Target, 'axis' | 'reach' | 'shift' | 'glass' | 'rays'>();
+  private readonly sights = new Map<Target, Kind>();
   /** Places that the page's shader adds such a way to, and the numbers for that way. */
   private readonly eyes = new Map<Vector3, Matrix4>();
   /** The page's camera when it has last drawn a step: its axes, and those four numbers of its lens. */
@@ -512,7 +518,9 @@ export class EyeNumbers {
     if (flat && this.spots.any && (isPair(value) || isPlace(value)) && !this.notes.has(value)) this.spots.look(value);
     if (flat && (value as { isMatrix4?: boolean } | null)?.isMatrix4 && !this.sights.has(value as Matrix4) && !this.notes.has(value as Matrix4) && this.glassOf(value as Matrix4)) this.sights.set(value as Matrix4, 'glass');
     if ((!isPair(value) && !isPlace(value)) || this.sights.has(value) || this.notes.has(value) || this.middles.has(value as Vector2)) return;
-    for (const kind of ['axis', 'reach', 'shift'] as const) if (this.sightOf(value, kind)) { this.sights.set(value, kind); return; }
+    for (const kind of ['axis', 'reach', 'span', 'shift'] as const) if (this.sightOf(value, kind)) { this.sights.set(value, kind); return; }
+    // In the world that may be a thing that goes along with the camera, like a sky.
+    if (flat && this.sightOf(value, 'stand')) this.sights.set(value, 'stand');
   }
 
   /** The page is about to draw a sheet over its picture, with these numbers. */
@@ -538,11 +546,11 @@ export class EyeNumbers {
   /** The page works out by hand where a point of its picture looks to, and only knows lenses that look straight ahead: it has nothing that says how far theirs is off. */
   get evenOnly(): boolean {
     const { sights } = this;
-    return !this.middles.size && [...sights].some(([t, kind]) => kind === 'reach' && isPair(t)) && ![...sights.values()].includes('shift');
+    return !this.middles.size && [...sights].some(([t, kind]) => (kind === 'reach' && isPair(t)) || kind === 'span') && ![...sights.values()].includes('shift');
   }
 
   /** Is this the camera's axis, the reach of its lens, or the shift of the picture, as the page has them now? */
-  private sightOf(t: Target, kind: 'axis' | 'reach' | 'shift' | 'glass' | 'rays'): Sight | null {
+  private sightOf(t: Target, kind: Kind): Sight | null {
     if (kind === 'rays') return isThree(t) ? this.raysOf(t) : null;
     if (kind === 'glass') return isMatrix(t) ? this.glassOf(t) : null;
     if (!this.stands || isMatrix(t)) return null;
@@ -553,6 +561,17 @@ export class EyeNumbers {
         const [a, b, c] = [axes[column * 3]!, axes[column * 3 + 1]!, axes[column * 3 + 2]!], long = Math.hypot(a, b, c);
         const is = (k: number): boolean => Math.abs(t.x - a * k) < ALIKE && Math.abs(t.y - b * k) < ALIKE && Math.abs(t.z - c * k) < ALIKE;
         for (const sign of [1, -1] as const) if (is(sign) || is(sign / long)) return { op: 'axis', column, sign };
+      }
+      return null;
+    }
+    if (kind === 'stand') return isPlace(t) && (t.x || t.y || t.z) && [t.x, t.y, t.z].every((n, k) => n === this.stands!.at[k]) ? { op: 'stand' } : null;
+    if (kind === 'span') {
+      if (!isPlace(t)) return null;
+      for (const column of [0, 1] as const) {
+        const [a, b, c] = [axes[column * 3]!, axes[column * 3 + 1]!, axes[column * 3 + 2]!], long = Math.hypot(a, b, c);
+        for (const reach of [angle[column], 1 / this.stands.lens[column]!]) for (const times of [1, -1, 2, -2]) for (const k of [reach * times, (reach * times) / long]) {
+          if (Math.abs(t.x - a * k) < ALIKE && Math.abs(t.y - b * k) < ALIKE && Math.abs(t.z - c * k) < ALIKE) return { op: 'span', column, times };
+        }
       }
       return null;
     }
@@ -630,10 +649,12 @@ export class EyeNumbers {
     }
     if (recipe.op === 'glass') return EyeNumbers.glassFor(recipe, this.views[i]!.now);
     if (recipe.op === 'spot') return spotFor(recipe, this.views[i]!.now.world, this.views[i]!.now.projection);
-    if (recipe.op === 'middle' || recipe.op === 'reach' || recipe.op === 'axis') {
+    if (recipe.op === 'middle' || recipe.op === 'reach' || recipe.op === 'axis' || recipe.op === 'span' || recipe.op === 'stand') {
       const { projection: { elements: e }, world: { elements: m } } = this.views[i]!.now;
       if (recipe.op === 'reach') return [recipe.times / e[0]!, recipe.times / e[5]!];
       if (recipe.op === 'middle') { const { shift: [x, y], sign = 1 } = recipe; return [(e[8]! + x) * sign, (e[9]! + y) * sign]; }
+      if (recipe.op === 'stand') return [m[12]!, m[13]!, m[14]!];
+      if (recipe.op === 'span') return sum([axisOf(m, recipe.column), recipe.times / e[recipe.column * 5]!]);
       const at = recipe.column * 4, long = Math.hypot(m[at]!, m[at + 1]!, m[at + 2]!) * recipe.sign;
       return [m[at]! / long, m[at + 1]! / long, m[at + 2]! / long];
     }

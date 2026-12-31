@@ -418,6 +418,40 @@ it('a page may know the reach of its lens from edge to edge, and not that a lens
   n.dispose();
 });
 
+it('a page may have the way ahead, right and up of its camera as long as its lens reaches, and where it stands: they are those of each eye, with an even lens', () => {
+  const camera = new PerspectiveCamera(55, 1.6, 0.08, 1200), n = new EyeNumbers(camera), scene = new Scene();
+  const right = new Vector3(), up = new Vector3(), ahead = new Vector3(), at = new Vector3(), sky = new Vector3(), other = new Vector3(0.3, 0.1, 0.2), numbers = [right, up, ahead, at, other];
+  camera.position.set(5, 88, 13);
+  camera.rotation.set(0.2, 0.7, 0, 'YXZ');
+  n.watch(true);
+  camera.updateMatrixWorld();
+  const e = camera.matrixWorld.elements, t = Math.tan((camera.fov * Math.PI) / 360) / camera.zoom;
+  const take = (v: Vector3, k: number, by: number) => v.set(e[k]! * by, e[k + 1]! * by, e[k + 2]! * by);
+  take(right, 0, t * camera.aspect); take(up, 4, t); take(ahead, 8, -1); take(at, 12, 1); take(sky, 12, 1);
+  n.pause();
+  n.watch(false);
+  const eye = view(0.03), even = evenLens(eye.projection.clone(), eye.projection), own = numbers.map((v) => v.toArray());
+  n.look(0, eye.world, even);
+  n.toEye(0, scene)();
+  expect(n.evenOnly).toBe(false);
+  for (const v of numbers) n.seen(v, true);
+  n.seen(sky); // of a thing in the world: it goes along with the page's camera
+  expect(n.evenOnly).toBe(true);
+  n.pause();
+  const back = n.toEye(0, scene), stood = new Vector3().setFromMatrixPosition(eye.world);
+  expect(at.distanceTo(stood)).toBeLessThan(1e-9);
+  for (const [x, y] of [[-1, -1], [0, 0], [0.3, -0.7]] as const) {
+    const ray = ahead.clone().addScaledVector(right, x).addScaledVector(up, y).normalize();
+    const real = new Vector3(x, y, 0.5).applyMatrix4(even.clone().invert()).applyMatrix4(eye.world).sub(stood).normalize();
+    expect(ray.distanceTo(real)).toBeLessThan(1e-6);
+  }
+  expect(sky.toArray()).toEqual([5, 88, 13]);
+  expect(other.toArray()).toEqual([0.3, 0.1, 0.2]);
+  back();
+  expect(numbers.map((v) => v.toArray())).toEqual(own);
+  n.dispose();
+});
+
 it('a page that only blurs what moves is not told that the head has turned, just where the body has gone', () => {
   const head = (yaw: number, x: number) => ({ ...view(0), world: new Matrix4().makeRotationY(yaw).setPosition(x + 0.03, 1.6, 0) });
   const seen = (blurs: boolean, body: number) => {

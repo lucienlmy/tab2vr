@@ -53,9 +53,11 @@
 //   ?slant=build                        such a world with flat ground, whose camera takes the shape of the window again whenever that changes; a click puts a magenta
 //                                       block where the mouse is
 //   ?pad=off                            never asks for a gamepad
+//   ?far                                behind its world the page shows another one, with a magenta tower far ahead: drawn from inside the draw of the world, with a camera
+//                                       made from the place, the turn and the angle of the page's
 //   ?webgl                              WebGPURenderer without WebGPU
 import * as THREE from 'three/webgpu';
-import { Fn, cameraPosition, float, getViewPosition, ivec2, length, mix, modelWorldMatrix, mrt, normalize, output, velocity, pass, positionView, positionWorld, reflector, rtt, sampler, screenCoordinate, screenSize, screenUV, select, smoothstep, texture, uniform, uv, vec2, vec3, vec4, wgslFn } from 'three/tsl';
+import { Fn, cameraPosition, float, getViewPosition, ivec2, length, mix, modelWorldMatrix, mrt, normalize, output, velocity, pass, positionGeometry, positionView, positionWorld, reflector, rtt, sampler, screenCoordinate, screenSize, screenUV, select, smoothstep, texture, uniform, uv, vec2, vec3, vec4, wgslFn } from 'three/tsl';
 import { afterImage } from 'three/examples/jsm/tsl/display/AfterImageNode.js';
 import { bloom } from 'three/examples/jsm/tsl/display/BloomNode.js';
 import { gaussianBlur } from 'three/examples/jsm/tsl/display/GaussianBlurNode.js';
@@ -111,6 +113,35 @@ if (params.has('planes')) {
   };
   own(red);
   own(box(0xc000c0, 0, 1.6, 40));
+}
+if (params.has('far')) {
+  const city = new THREE.Scene(), eye = new THREE.PerspectiveCamera(), toCity = new THREE.Matrix4().makeRotationY(1).setPosition(300, 40, -200);
+  const tower = new THREE.Mesh(new THREE.BoxGeometry(600, 600, 600), new THREE.MeshBasicMaterial({ color: 0xc000c0 }));
+  city.background = new THREE.Color(0x203040);
+  tower.position.set(0, 1600, -4000).applyMatrix4(toCity);
+  city.add(tower);
+  eye.matrixAutoUpdate = false;
+  class Far extends THREE.PassNode {
+    constructor() { super(THREE.PassNode.COLOR, city, eye); }
+    override updateBefore(frame: THREE.NodeFrame) {
+      const from = frame.camera as THREE.PerspectiveCamera;
+      Object.assign(eye, { fov: from.fov, aspect: from.aspect, near: 6, far: 4e4, coordinateSystem: from.coordinateSystem });
+      eye.updateProjectionMatrix();
+      eye.matrix.multiplyMatrices(toCity, from.matrixWorld);
+      eye.matrix.decompose(eye.position, eye.quaternion, eye.scale);
+      eye.updateMatrixWorld(true);
+      return super.updateBefore(frame);
+    }
+  }
+  const corners = new THREE.BufferGeometry();
+  corners.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3));
+  const material = new THREE.MeshBasicNodeMaterial({ depthWrite: false, fog: false });
+  material.vertexNode = vec4(positionGeometry.xy, 0.999999, 1);
+  material.colorNode = new Far().getTextureNode().sample(screenUV);
+  const backdrop = new THREE.Mesh(corners, material);
+  backdrop.frustumCulled = false;
+  backdrop.renderOrder = -999;
+  scene.add(backdrop);
 }
 if (params.has('behind')) box(0x000020, 0, 1.6, 0.2).scale.set(8, 8, 1); // a dark wall behind the red one
 const spinner = box(0x00c000, -1.5, 1.6, 0);
