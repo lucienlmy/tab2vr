@@ -67,12 +67,13 @@ for (const steps of [100, 0]) test(`each eye sees everything where it is at spee
   expect(errors).toEqual([]);
 });
 
-for (const three of ['three', 'three-r150', 'three-r128']) test(`${three}: what the page draws about the middle of its picture is straight ahead of each eye, and gone from there on the page again`, async ({ page }) => {
-  const errors = await open(page, `/?three=${three}&mode=composer&spot=on`), flat = await eyes(page, 'magenta');
+for (const spot of ['on', 'drops']) for (const three of ['three', 'three-r150', 'three-r128']) test(`${three}: what the page draws about the middle of its picture${spot === 'drops' ? ', drops on the glass,' : ''} is straight ahead of each eye, and gone from there on the page again`, async ({ page }) => {
+  const errors = await open(page, `/?three=${three}&mode=composer&spot=${spot}`), flat = await eyes(page, 'cyan');
+  expect(Math.min(flat.left.count, flat.right.count), 'the page draws it').toBeGreaterThan(100);
   await enterVr(page);
-  await expect.poll(async () => { const { left, right } = await eyes(page, 'magenta'); return Math.min(left.count, right.count) < 100 ? 0 : +(left.x - right.x).toFixed(2); }, { timeout: 20_000 }).toBeCloseTo(0.24, 1);
+  await expect.poll(async () => { const { left, right } = await eyes(page, 'cyan'); return Math.min(left.count, right.count) < 100 ? 0 : +(left.x - right.x).toFixed(2); }, { timeout: 20_000 }).toBeCloseTo(0.24, 1);
   await page.evaluate(() => window.__tab2vr.exit());
-  await expect.poll(async () => { const { left, right } = await eyes(page, 'magenta'); return Math.abs(left.x - flat.left.x) + Math.abs(right.x - flat.right.x); }).toBeLessThan(0.02);
+  await expect.poll(async () => { const { left, right } = await eyes(page, 'cyan'); return Math.abs(left.x - flat.left.x) + Math.abs(right.x - flat.right.x); }).toBeLessThan(0.02);
   expect(errors).toEqual([]);
 });
 

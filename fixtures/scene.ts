@@ -55,7 +55,8 @@
 //   ?pad=off | keys                     never asks for a gamepad; keys: asks, but its pause is only on the keyboard
 //   ?sun=angle | project                composer: draws a glare around its sun, and works out where that is on the screen by the angle of its lens, or asks three.js
 //   ?blur=on                            composer: smears its picture by how far each point has moved since the last frame
-//   ?spot=on                            composer: its last step draws a spot in the middle of the picture
+//   ?spot=on                            composer: its last step draws a cyan spot in the middle of the picture
+//   ?spot=drops                         the same out of drops on the glass, which it draws into a small buffer of their own first
 //   ?corners                            composer: the player stands before the corner of a room, and a step looks around each point for what stands before it,
 //                                       by the depth alone, as shadows in corners do. Magenta: a lot does, which is so along the corner and nowhere else
 //   ?shine=live                         raf: a metal ball shows what is around it now, and is drawn before all else
@@ -541,8 +542,35 @@ if (mode === 'composer' || mode === 'normals' || mode === 'game' || shooter) {
     composer.addPass(new ClearMaskPass());
   }
   composer.addPass(new ShaderPass(CopyShader));
+  if (params.get('spot') === 'drops') {
+    const of = new THREE.PlaneGeometry(2, 2), shape = new THREE.InstancedBufferGeometry(), drops = new THREE.WebGLRenderTarget(640, 360, { depthBuffer: false }), glass = new THREE.Scene(), none = new THREE.Camera();
+    shape.index = of.index;
+    shape.setAttribute('position', of.attributes.position!);
+    shape.setAttribute('aAt', new THREE.InstancedBufferAttribute(new Float32Array([-0.02, 0, 0.05, 0.02, 0, 0.05]), 3));
+    shape.instanceCount = 2;
+    const mesh = new THREE.Mesh(shape, new THREE.ShaderMaterial({ depthTest: false, depthWrite: false, uniforms: { wide: { value: 1.78 } }, vertexShader: 'attribute vec3 aAt; uniform float wide; void main() { vec2 p = position.xy * aAt.z + aAt.xy; gl_Position = vec4(p.x / wide, p.y, 0.0, 1.0); }', fragmentShader: 'void main() { gl_FragColor = vec4(1.0); }' }));
+    mesh.frustumCulled = false;
+    glass.add(mesh);
+    const step = new ShaderPass({ uniforms: { tDiffuse: { value: null }, tDrops: { value: null } }, vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+      fragmentShader: 'uniform sampler2D tDiffuse, tDrops; varying vec2 vUv; void main() { gl_FragColor = texture2D(tDrops, vUv).a > 0.5 ? vec4(0.0, 1.0, 1.0, 1.0) : texture2D(tDiffuse, vUv); }' }), draw = step.render, was = new THREE.Color(), size = new THREE.Vector2();
+    step.uniforms.tDrops!.value = drops.texture; // a step makes copies of what it is given, and that of a buffer is empty
+    step.render = function (r, write, read, ...more) {
+      const into = r.getRenderTarget(), alpha = r.getClearAlpha();
+      r.getDrawingBufferSize(size);
+      drops.setSize(Math.ceil(size.x / 2), Math.ceil(size.y / 2));
+      r.getClearColor(was);
+      r.setRenderTarget(drops);
+      r.setClearColor(0, 0);
+      r.clear();
+      r.render(glass, none);
+      r.setClearColor(was, alpha);
+      r.setRenderTarget(into);
+      draw.call(this, r, write, read, ...more);
+    };
+    composer.addPass(step);
+  }
   if (params.get('spot') === 'on') composer.addPass(new ShaderPass({ uniforms: { tDiffuse: { value: null } }, vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-    fragmentShader: 'uniform sampler2D tDiffuse; varying vec2 vUv; void main() { vec2 r = vUv - 0.5; gl_FragColor = dot(r, r) < 0.004 ? vec4(1.0, 0.0, 1.0, 1.0) : texture2D(tDiffuse, vUv); }' }));
+    fragmentShader: 'uniform sampler2D tDiffuse; varying vec2 vUv; void main() { vec2 r = vUv - 0.5; gl_FragColor = dot(r, r) < 0.004 ? vec4(0.0, 1.0, 1.0, 1.0) : texture2D(tDiffuse, vUv); }' }));
 }
 
 // The same grey as on the wall comes out of the page's own shaders too, which know nothing about colour spaces.
