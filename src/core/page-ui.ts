@@ -1195,7 +1195,7 @@ export function guessMenu(win: Window & typeof globalThis, l: Layout): boolean |
   if (covered[0] || n >= 4) return true;
   if (findStartAsk(win)) return true;
   if (hasPanel(win, width, height)) return true;
-  if (hasChoice(win) || hasList(win, width, height) || hasTitledButton(win, width, height)) return true;
+  if (hasChoice(win) || hasList(win, width, height) || hasTitledButton(win, width, height) || isKeyScreen(win, height)) return true;
   if (SIDES.some(([x, points]) => points.every((i) => covered[i]) && hasRows(win, x * width, height, width))) return true;
   // The mouse may go through the game's picture too: then it is not among what lies under a point.
   if (!games && ![...win.document.querySelectorAll('canvas')].some((c) => c.clientWidth > width * 0.5 && c.clientHeight > height * 0.5 && c.checkVisibility({ opacityProperty: true, visibilityProperty: true }))) return undefined;
@@ -1303,6 +1303,27 @@ function hasTitledButton(win: Window & typeof globalThis, width: number, height:
     return t.bottom > 0 && t.bottom <= r.top + 1 && r.top - t.bottom < height * TITLED.apart && (Math.abs(t.x - r.x) < Math.max(near, r.height) || Math.abs(t.x + t.width / 2 - x) < near);
   });
 }
+
+/**
+ * A page's list of its keys, opened from a menu: a large heading, the keys, and the one word that leads back. The keys look like the hints of a game that goes on, but
+ * a game that shows its keys during play has no large way back below them.
+ */
+function isKeyScreen(win: Window & typeof globalThis, height: number): boolean {
+  const { document: doc } = win, shows = (e: Element) => e.checkVisibility({ opacityProperty: true, visibilityProperty: true });
+  if (doc.querySelectorAll('kbd').length < KEYS) return false;
+  return [...doc.querySelectorAll('button:enabled,a[href],[role="button"]')].some((b) => {
+    if (!WORD.test(b.textContent ?? '') || !BACK.test(saysOf(b)) || b.closest('[inert]') || !shows(b)) return false;
+    const r = b.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2;
+    if (r.height < height * TITLED.button || !b.contains(doc.elementsFromPoint(x, y).find((e) => e.localName !== PANEL_TAG) ?? null)) return false;
+    let screen = b.parentElement;
+    while (screen && screen !== doc.body && !screen.querySelector('h1,h2,h3,[role="heading"]')) screen = screen.parentElement;
+    if (!screen || screen === doc.body) return false;
+    const above = (e: Element) => { const { height: h, bottom } = e.getBoundingClientRect(); return h > 0 && bottom <= r.top + 1 && shows(e); };
+    return [...screen.querySelectorAll('h1,h2,h3,[role="heading"]')].some((h) => above(h) && parseFloat(win.getComputedStyle(h).fontSize) >= height * TITLED.title)
+      && [...screen.querySelectorAll('kbd')].filter(above).length >= KEYS;
+  });
+}
+const KEYS = 4;
 
 const CHOICES = 3; // two are a switch, which may stand in the HUD
 const MANY = 5; // texts

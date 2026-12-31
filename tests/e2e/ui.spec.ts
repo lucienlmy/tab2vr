@@ -491,6 +491,30 @@ test('a large heading over the button that has the keys is a menu, small words o
   expect(await errors(page)).toEqual([]);
 });
 
+test('a screen with the page\'s keys and a way back under them is a menu that the ray can leave, the same keys during play are not', async ({ page }) => {
+  await open(page, 'ui=none');
+  await enterVrByKey(page);
+  const show = (size: number, button: string) => page.evaluate(([size, button]) => {
+    document.getElementById('keys')?.remove();
+    const rows = [['A', 'left'], ['D', 'right'], ['W', 'pump for speed'], ['C', 'camera'], ['R', 'start over'], ['M', 'sound']].map(([key, says]) => `<dt style="float:left;clear:left"><kbd>${key}</kbd></dt><dd style="margin:0 0 14px 60px">${says}</dd>`).join('');
+    document.body.insertAdjacentHTML('beforeend', `<div id="keys" style="position:fixed;inset:0;z-index:1000;color:#fff;pointer-events:none;padding:40px 60px;font-size:17px"><h2 style="margin:0 0 30px;font-size:${size}px;line-height:1">controls</h2><dl>${rows}</dl>${button}</div>`);
+    document.querySelector('#keys button')?.addEventListener('click', () => { document.getElementById('keys')!.remove(); });
+  }, [size, button] as const);
+  const back = (says: string, height: number) => `<button style="pointer-events:auto;height:${height}px;width:160px;padding:0;border:0;font-size:12px">${says}</button>`;
+  for (const [size, button] of [[60, ''], [14, back('back', 44)], [60, back('back', 16)], [60, back('horn', 44)]] as const) {
+    await show(size, button);
+    await page.waitForTimeout(700);
+    expect(await screen(page), `${size} ${button}`).toMatchObject({ state: 'hud' });
+  }
+  await show(60, back('back', 44));
+  await expect.poll(() => screen(page)).toMatchObject({ state: 'menu' });
+  await aimAt(page, page.locator('#keys button'));
+  await pull(page);
+  await expect.poll(() => page.evaluate(() => !document.getElementById('keys')), 'back has been pressed').toBe(true);
+  await expect.poll(async () => (await screen(page))!.state, 'no menu is left').not.toBe('menu');
+  expect(await errors(page)).toEqual([]);
+});
+
 test('the menu goes as soon as the game has caught the mouse, not after a reading of the page, and the HUD comes after it without the menu', async ({ page }) => {
   await open(page, 'ui=none');
   await enterVrByKey(page);
