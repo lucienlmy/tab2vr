@@ -503,6 +503,8 @@ test('a pipeline for each eye: in a fight, where who is hit gets another materia
   const late = () => page.evaluate(() => { const { late } = window.__tab2vr as unknown as { late: { told: { late: number; before: number; longest: number } } | null }; return { ...late!.told }; });
   await crowd(false);
   await putCardsAway(page);
+  // Our own buttons go a while after VR has begun, later on a busy computer: in the first picture only, they would count as somebody who is there.
+  await expect.poll(() => page.evaluate(() => !!(window.__tab2vr as unknown as { ui: { visible: unknown } }).ui.visible), { message: 'our buttons have gone from VR', timeout: 30_000 }).toBe(false);
   await page.waitForTimeout(800);
   const none = (await page.screenshot()).toString('base64');
   await crowd(true);
