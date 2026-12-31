@@ -440,3 +440,12 @@ it('a key that the page has on a button of its gamepad, too, is named by what pr
 it('has a shorter name for a place that is too narrow', () => {
   expect(['press right stick ↙', 'Press right stick ←', 'right stick ↑', 'left trigger', 'hold right grip', 'A'].map(brief)).toEqual(['stick ↙', 'stick ←', 'R stick ↑', 'L trigger', 'hold R grip', 'A']);
 });
+
+it('the keys of a duel, named in a line and in a list where each has a box of its own (Halflight)', () => {
+  const h = new Hints({ keys: { 'left-stick-down': 'KeyS', 'left-stick-left': 'KeyA', 'left-stick-right': 'KeyD', 'left-trigger': 'Button2', 'left-grip': 'Space', 'right-lower': 'KeyE', 'right-upper': 'KeyC', x: 'KeyP' } } as never);
+  expect(says(h, 'Draw a shape and release · S to crouch · Right click to guard')).toBe('Draw a shape and release · left stick ↓ to crouch · left trigger to guard');
+  expect(says(h, 'From A to B · S to N')).toBe('From A to B · S to N');
+  expect(h.cap('E Q')).toBe(null);
+  expect(h.cap('E C')).toBe(`${h.cap('E')} / ${h.cap('C')}`);
+  expect([h.cap('Right click', false), h.cap('Right click', true)]).toEqual([null, 'Left trigger']);
+});

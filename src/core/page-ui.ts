@@ -13,7 +13,7 @@ import { linearOf, outlineOf, polygonOf, slantOf, STRAIGHT, traceOutline, type L
 import { movedLabel } from './far-marks';
 import { overlap } from './hud-pieces';
 import { hasNumber, liveNumber, tidy, type LiveNumber } from './live-numbers';
-import { brief, isLikelyKey, keyCapOf, makeRoom, type Aside, type Edit, type Hints } from './hints';
+import { brief, inKeyList, isLikelyKey, keyCapOf, makeRoom, type Aside, type Edit, type Hints } from './hints';
 import { findStartAsk } from './start-ask';
 
 export const PANEL_TAG = 'tab2vr-panel';
@@ -174,7 +174,7 @@ export function* readingPageUi(win: Window & typeof globalThis, cover?: string, 
 
   const editsOf = (raw: string, el: Element): Edit[] => {
     const caught = !!doc.pointerLockElement, listed = hints!.lists(el), cap = listed ? 'yes' : keyCapOf(el, caught);
-    const name = cap !== 'no' && (el.localName === 'kbd' || listed || isLikelyKey(raw, cap)) ? hints!.cap(raw, listed || caught) : null;
+    const name = cap !== 'no' && (el.localName === 'kbd' || listed || isLikelyKey(raw, cap)) ? hints!.cap(raw, listed || caught || inKeyList(el)) : null;
     if (name) return [{ start: raw.search(/\S/), end: raw.trimEnd().length, text: name }];
     const button = el.closest('button,a,[role="button"]');
     if (button && !shaped && game && isKeyOn(button, el, raw)) { const pressed = hints!.presses(raw); if (pressed) return [{ start: raw.search(/\S/), end: raw.trimEnd().length, text: pressed }]; }

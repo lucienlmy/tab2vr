@@ -77,7 +77,11 @@ export class Hints {
   cap(text: string, mouse = true): string | null {
     const label = this.label(text, true);
     if (!mouse && /^(?:rmb|right.(?:click|mouse)|.*wheel$)/i.test(text.trim())) return null;
-    return label && capital(spoken(label));
+    if (!label) { // "E C  Kicks", "Y / 6  Ice / Fire"; "S E" are ways of a stick
+      const two = /^\s*([B-CE-RT-VX-Z]) ?(?:\/ ?| )([B-CE-RT-VX-Z\d])\s*$/.exec(text)?.slice(1).map((k) => this.presses(k) ?? (/\d/.test(k) ? this.cap(k) : null));
+      return two?.every(Boolean) ? two.join(' / ') : null;
+    }
+    return capital(spoken(label));
   }
 
   /** What presses the key of this name, a letter as well. Null: it is no key, or nothing does. */
@@ -119,7 +123,7 @@ export class Hints {
     for (const m of text.matchAll(PHRASE)) {
       const key = m[2]!, start = m.index + m[1]!.replace(/the\s+$/, '').length;
       const rest = text.slice(m.index + m[0].length), does = this.byDeed(key, rest);
-      if (!does && /^[WASD]$/.test(key)) continue; // "A to B"
+      if (!does && /^[WASD]$/.test(key) && !(/[·•|]/.test(m[1]!) && /^\s+to\s+\p{Ll}{3}/u.test(rest))) continue; // "A to B", but "release · S to crouch"
       if (/^arrow(?:s| keys)$/i.test(key)) { // the same as the letters named before them
         const last = found.find((e) => e.end <= start && JOINED.test(text.slice(e.end, start)));
         const stick = !last && /^ARROW/.test(key) && (this.stickOf(['ArrowLeft', 'ArrowRight']) ?? this.stickOf(['KeyA', 'KeyD']));
@@ -243,7 +247,15 @@ export function keyCapOf(el: Element, caught = false): 'yes' | 'maybe' | 'no' {
   if (does?.includes((el.textContent ?? '').trim().toLowerCase())) return 'yes';
   if (!/^(?:b|strong|dt)$/.test(el.localName) || !/^\s*[a-z]/i.test(textAfter(el)) || UNIT.test(textAfter(el))) return 'no';
   // "<b>W</b> pump · <b>space</b> crouch": where the others are keys, so is a single letter.
-  return [...el.parentElement?.children ?? []].some((o) => o !== el && o.localName === el.localName && SURELY.test((o.textContent ?? '').trim())) ? 'yes' : 'maybe';
+  return [...el.parentElement?.children ?? []].some((o) => o !== el && o.localName === el.localName && SURELY.test((o.textContent ?? '').trim())) || inKeyList(el) ? 'yes' : 'maybe';
+}
+
+/** "<span><b>S</b> Crouch</span><span><b>Space</b> Dash</span>": one of the page's keys with what they do in play, each in a box of its own. */
+export function inKeyList(el: Element): boolean {
+  const row = el.parentElement;
+  if (!row || row.firstElementChild !== el || row.childElementCount > 1) return false;
+  const others = [...row.parentElement?.children ?? []].filter((o) => o !== row && o.localName === row.localName && o.firstElementChild?.localName === el.localName);
+  return others.length > 1 && others.some((o) => SURELY.test((o.firstElementChild!.textContent ?? '').trim()));
 }
 
 function textAfter(el: Element): string {
