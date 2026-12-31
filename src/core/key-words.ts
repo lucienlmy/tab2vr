@@ -108,7 +108,7 @@ const ACTS: Array<[Act, RegExp]> = ([
   ['aim', 'aim|zoom|scope|sights?|прицел\\p{L}*'],
   ['use', 'use|interact|pick ?up|open|grab|take|loot|buy|act(?:ion)?|enter|talk|speak|revive|board|действ\\p{L}*|взаимод\\p{L}*|использ\\p{L}*'],
   ['brake', 'brakes?|reverse|тормоз'],
-  ['gas', 'accelerate|gas|throttle|thrust|pedal|газ'],
+  ['gas', 'accelerate|gas|throttle|thrust|pedal|(?:main |engine )?burn|main engine|газ'],
   ['move', 'move(?:ment)?|walk|drive|steer(?:ing)?|fly|flight|pitch|yaw|turn|climb|dive|swim(?:ming)?|strafe|glide|ход\\p{L}*|движ\\p{L}*|рул\\p{L}*|пол[её]т|лет\\p{L}*'],
 ] as Array<[Act, string]>).map(([act, words]) => [act, new RegExp(`(?<![\\p{L}])(?:${words})(?![\\p{L}])${HAN[act] ? '|' + HAN[act] : ''}`, 'iu')]);
 const FLIES = /飞行|(?<!\p{L})(?:fly|flying|flight|pitch|yaw|roll|nose|(?:steer|turn|bank|control) (?:the |your )?(?:glider|plane|jet|ship|aircraft|spaceship)|пол[её]т|лет\p{L}*)(?!\p{L})/iu;
@@ -213,6 +213,12 @@ export class KeyWords {
   get pedals(): boolean {
     const on = (act: Act, codes: RegExp) => this.words.some((w) => w.act === act && codes.test(w.code));
     return on('gas', /^(?:KeyW|ArrowUp)$/) && on('brake', /^(?:KeyS|ArrowDown)$/) && !this.onFoot && !this.alsoOnFoot && !this.words.some((w) => w.act === 'car');
+  }
+  /** An engine with a key of its own, and the keys for moving only steer: a rocket, a lander. Null where the key ahead is the gas, as in a car. */
+  get engine(): string | null {
+    if (this.words.some((w) => w.act === 'gas' && /^(?:KeyW|ArrowUp)$/.test(w.code))) return null;
+    const code = this.way && this.way !== 'walk' ? this.codeOf('gas') : undefined;
+    return code && !/^(?:Button|Wheel|Arrow|Key[WASD]$)/.test(code) ? code : null;
   }
   /** What has turned out to be the pause, whatever the page says. */
   pauseBy: 'escape' | 'key' | null = null;

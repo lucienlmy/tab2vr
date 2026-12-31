@@ -127,6 +127,7 @@ export function layoutOf(channel: Channel | null, { menu, arrows, wheel, flies, 
   }
   // The gas stays on its trigger whatever the page says about other keys.
   if (slots === ANY && (words?.walks || words?.swings || (sidles && !wheel && !words?.car && words?.way !== 'drive'))) { map[TRIGGER] = 'Button0'; if (map['left-trigger'] === 'KeyS') delete map['left-trigger']; } // to click something is not to walk off
+  else if (slots === ANY && words?.engine) { map[TRIGGER] = words.engine; if (map['left-trigger'] === 'KeyS') delete map['left-trigger']; } // ahead and back only lean it, and the stick does that
   else if (slots === ANY) { map[TRIGGER] = 'Button0+KeyW'; map['left-trigger'] = 'KeyS'; }
   const extra = (w: Word, from: KeyWords) => !from.ofMenu(w.code) && !taken.has(w.code) && !/^(?:none|pause|again)$/.test(w.act) && !/^(?:Button|Wheel)/.test(w.code);
   const more = (words?.words ?? []).filter((w) => extra(w, words!) && (!w.code.startsWith('Arrow') || words!.spareArrows.includes(w)) && !(w.act !== 'other' && [...acts.values()].includes(w.act)));

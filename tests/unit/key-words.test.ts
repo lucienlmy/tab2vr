@@ -19,6 +19,21 @@ function dom(html: string): Element {
 const read = (html: string) => { const w = new KeyWords(); w.read(dom(html)); return w; };
 const list = (html: string) => Object.fromEntries(read(html).words.map((w) => [w.code.replace(/^Key/, ''), w.act]));
 
+it('an engine with a key of its own is on the trigger, and ahead and back only lean the rocket; a car keeps its gas', () => {
+  const rows = (all: Array<[string, string]>) => read(all.map(([k, d]) => `<p>${[...k.split(' ')].map((c) => `<kbd>${c}</kbd>`).join('')}<span>${d}</span></p>`).join(''));
+  const rocket = rows([['W A S D', 'Steer'], ['Space', 'Burn'], ['X', 'Cut'], ['C', 'Camera']]);
+  expect(rocket.engine).toBe('Space');
+  const map = layoutOf('keys', { words: rocket });
+  expect(map).toMatchObject({ 'right-trigger': 'Space', 'left-stick-up': 'KeyW', 'left-stick-down': 'KeyS', b: 'KeyC' });
+  expect(map['left-trigger']).toBeUndefined();
+  expect(Object.values(map)).toContain('KeyX');
+  for (const car of [[['W A S D', 'Steer'], ['Space', 'Handbrake'], ['C', 'Camera']], [['W', 'Gas'], ['A D', 'Steer'], ['S', 'Brake'], ['Space', 'Handbrake'], ['C', 'Camera']]] as Array<Array<[string, string]>>) {
+    const words = rows(car);
+    expect(words.engine).toBeNull();
+    expect(layoutOf('keys', { words })).toMatchObject({ 'right-trigger': 'Button0+KeyW', 'left-trigger': 'KeyS', 'right-grip': 'Space' });
+  }
+});
+
 it('"Y  Get out" under "RT  Accelerate" is a button of a gamepad, no key (Ruhrside)', () => {
   const row = (cls: string) => (cap: string, does: string) => `<div>${cap.split('/').map((c) => `<kbd${cls}>${c}</kbd>`).join('<i>/</i>')}<span>${does}</span></div>`;
   const rows = [['RT/LT', 'Accelerate / brake'], ['Left stick', 'Steer'], ['A', 'Handbrake'], ['B', 'Horn'], ['D-pad ↑', 'Change the view'], ['Y', 'Get out']] as const;
