@@ -505,6 +505,16 @@ test('how far he came, large, and "Run again" under it is a menu for the ray, a 
   }
   await show(250, '22 m', 50, 'Run again');
   await expect.poll(() => screen(page)).toMatchObject({ state: 'menu' });
+  // The page has drawn all its letters, and says in the labels what they are (Wrong Way Chicken).
+  const draw = (tall: number) => page.evaluate((tall) => {
+    document.getElementById('end')?.remove();
+    const plate = (w: number, h: number) => `<svg viewBox="0 0 ${w} ${h}" style="display:block;width:${w}px;height:${h}px"><rect width="${w}" height="${h}" fill="#fff"/></svg>`;
+    document.body.insertAdjacentHTML('beforeend', `<div id="end" style="position:fixed;inset:0;z-index:1000;pointer-events:none;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding-top:90px"><span role="img" aria-label="22 metres">${plate(120, tall)}</span><button aria-label="Run again" style="pointer-events:auto;padding:0;border:0;background:none">${plate(230, 44)}</button></div>`);
+  }, tall);
+  await draw(14);
+  await expect.poll(() => screen(page)).toMatchObject({ state: 'hud' });
+  await draw(60);
+  await expect.poll(() => screen(page)).toMatchObject({ state: 'menu' });
   expect(await errors(page)).toEqual([]);
 });
 

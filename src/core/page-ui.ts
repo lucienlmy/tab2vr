@@ -1300,12 +1300,20 @@ function hasList(win: Window & typeof globalThis, width: number, height: number)
 }
 
 const LAST = 0.8; // of the window's height: what is lower belongs to the HUD
+/** What a button says, or its label where the page has drawn the letters: such letters are no text. */
+const namedBy = (b: Element): string => (/\p{L}{2}/u.test(b.textContent ?? '') ? saysOf(b) : b.getAttribute('aria-label') ?? '');
 /** "22 m", large, and "Run again" right under it: the run is over, also where no panel lies behind the words and the keys' focus is elsewhere. */
 function hasNewTry(win: Window & typeof globalThis, l: Layout): boolean {
-  const { width, height } = l, b = askingButton(win, width, height);
-  if (!b || !AGAIN.test(saysOf(b))) return false;
-  const r = b.getBoundingClientRect(), x = r.x + r.width / 2;
-  return r.bottom < height * LAST && l.items.some((i) => !i.own && !b.contains(l.from?.get(i) ?? null) && i.size >= height * TITLED.title && i.y + i.h <= r.top + 1 && r.top - i.y < height * TITLED.apart && Math.abs(i.x + i.w / 2 - x) < width * ASKS.aside);
+  const { width, height } = l, b = askingButton(win, width, height, (b) => AGAIN.test(namedBy(b)));
+  if (!b) return false;
+  const r = b.getBoundingClientRect(), mid = r.x + r.width / 2;
+  if (r.bottom >= height * LAST) return false;
+  const heads = (x: number, y: number, w: number, h: number) => y + h <= r.top + 1 && r.top - y < height * TITLED.apart && Math.abs(x + w / 2 - mid) < width * ASKS.aside;
+  if (l.items.some((i) => !i.own && !b.contains(l.from?.get(i) ?? null) && i.size >= height * TITLED.title && heads(i.x, i.y, i.w, i.h))) return true;
+  return [...win.document.querySelectorAll('[role="img"][aria-label],h1[aria-label],h2[aria-label],h3[aria-label]')].some((e) => {
+    const t = e.getBoundingClientRect();
+    return t.height >= height * TITLED.title && t.width < width * 0.9 && /[\p{L}\d]/u.test(e.getAttribute('aria-label') ?? '') && heads(t.x, t.y, t.width, t.height) && e.checkVisibility({ opacityProperty: true, visibilityProperty: true });
+  });
 }
 
 const TITLED = { title: 0.04, button: 0.04, apart: 0.5, aligned: 0.02 }; // of the window's height, the last one of its width
@@ -1399,11 +1407,11 @@ export function sightOf(win: Window & typeof globalThis, l: Layout): Sight {
 
 const ASKS = { wide: 0.08, tall: 0.03, above: 0.25, aside: 0.12 }; // of the window; what is at its edges belongs to the HUD
 /** A button of the page with words on it, about the middle from side to side, that a click would reach. */
-function askingButton(win: Window & typeof globalThis, width: number, height: number): Element | null {
+function askingButton(win: Window & typeof globalThis, width: number, height: number, asks = (b: Element) => /\p{L}{2}/u.test(b.textContent ?? '')): Element | null {
   for (const b of win.document.querySelectorAll<HTMLElement>('button:enabled,[role="button"]:not([aria-disabled="true"])')) {
     const r = b.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2;
     if (r.width < width * ASKS.wide || r.height < height * ASKS.tall || Math.abs(x / width - 0.5) > ASKS.aside || y < height * ASKS.above || y > height) continue;
-    if (!/\p{L}{2}/u.test(b.textContent ?? '') || !b.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
+    if (!asks(b) || !b.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
     if (b.contains(win.document.elementsFromPoint(x, y).find((e) => e.localName !== PANEL_TAG) ?? null)) return b;
   }
   return null;
