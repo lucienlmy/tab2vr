@@ -178,8 +178,8 @@ export function codesOf(text: string): string[] {
 }
 
 /** A piece of the page: a key, a text, or the end of what belongs together. */
-type Piece = { keys: string[]; held?: boolean; /** "or" stands after it */ or?: boolean; /** "E / H": each by itself */ each?: string } | { text: string } | null;
-interface Pair { keys: string[]; does: string; /** several keys in a row with one text: nobody knows which of them it is about */ many?: boolean; /** the part of the page that says so */ el?: Element; /** on a button of a menu, where the mouse does the same */ pressed?: boolean; held?: boolean; unsure?: boolean; told?: boolean; /** from the tooltip of a button, which can be read in one way only */ named?: boolean }
+type Piece = { keys: string[]; held?: boolean; /** "or" stands after it */ or?: boolean; /** "E / H": each by itself */ each?: string; /** in a `<kbd>`: a key, and no letter that means something else */ cap?: boolean } | { text: string } | null;
+interface Pair { keys: string[]; does: string; /** several keys in a row with one text: nobody knows which of them it is about */ many?: boolean; /** the part of the page that says so */ el?: Element; /** on a button of a menu, where the mouse does the same */ pressed?: boolean; held?: boolean; unsure?: boolean; told?: boolean; /** from the tooltip of a button, which can be read in one way only */ named?: boolean; /** one letter in a `<kbd>`, its text right beside it */ cap?: boolean }
 /** Keys and texts that take turns: what a key does stands after it or before it. `sure`: there is only one way to read them. */
 interface Turns { after: Pair[]; before: Pair[]; sure: 'after' | 'before' | null; pressed: boolean; el?: Element }
 
@@ -382,7 +382,8 @@ export class KeyWords {
     this.asks = first?.keys.find((k) => go.test(k)) ?? null;
     this.skips = !!first && first === skip;
     const known = pairs.filter((p) => !/^(?:other|none)$/.test(actOf(p.does))).length;
-    for (const p of pairs) this.add(p, (known >= 3 && !p.pressed) || !!p.named);
+    // In a language that is not known here no word vouches for another. A letter in a `<kbd>` is a key all the same, where the text beside it can be about nothing else.
+    for (const p of pairs) this.add(p, ((known >= 3 || (!!p.cap && !p.unsure && /\p{L}{3}/u.test(p.does))) && !p.pressed) || !!p.named);
     for (const p of pairs) if (p.keys.includes('Button0') && /^(?:fire|melee)$/.test(actOf(p.does))) this.place('strike', p.el);
     if (this.swings && !this.pulls) this.pulls = PULLS.test(root.textContent ?? '');
     // "Shift: hover and land" in the air, "Shift: sprint" on the ground: only one of the two is shown, and which one changes.
@@ -535,6 +536,8 @@ export class KeyWords {
     if (el.localName === 'dl') skip = otherColumns(el);
     const pieces = this.walk(el, out, inside, skip);
     if (el.localName === 'table') this.others = around;
+    const sign = el.localName === 'kbd' && pieces.length === 1 ? pieces[0] : null;
+    if (sign && 'keys' in sign && sign.keys.length === 1 && /^Key[A-Z]$/.test(sign.keys[0]!)) sign.cap = true;
     return pieces;
   }
 
@@ -893,11 +896,11 @@ function inTurn(run: Piece[]): Piece[] {
 /** Null: there are only keys, or only texts. */
 function pairUp(pieces: Piece[]): Omit<Turns, 'pressed'> | null {
   const run = inTurn(pieces);
-  const row: Array<{ keys: string[]; held?: boolean; or?: boolean; many?: boolean } | { texts: string[] }> = [];
+  const row: Array<{ keys: string[]; held?: boolean; or?: boolean; many?: boolean; cap?: boolean } | { texts: string[] }> = [];
   for (const p of run) {
     const last = row.at(-1);
     if (!p) continue;
-    if ('keys' in p) { if (last && 'keys' in last) { if (!last.or && last.keys.length && p.keys.length) last.many = true; last.keys.push(...p.keys); last.or = p.or; } else row.push({ keys: [...p.keys], or: p.or, ...(p.held && { held: true }) }); }
+    if ('keys' in p) { if (last && 'keys' in last) { if (!last.or && last.keys.length && p.keys.length) last.many = true; last.keys.push(...p.keys); last.or = p.or; delete last.cap; } else row.push({ keys: [...p.keys], or: p.or, ...(p.held && { held: true }), ...(p.cap && { cap: true }) }); }
     else if (last && 'texts' in last) last.texts.push(p.text);
     else row.push({ texts: [p.text] });
   }
@@ -909,7 +912,7 @@ function pairUp(pieces: Piece[]): Omit<Turns, 'pressed'> | null {
     // Only the text right beside it: what is further on belongs to something that we don't know as a key.
     const near = way > 0 ? other.texts : [...other.texts].reverse(), long = near.findIndex((t) => t.length > SHORT) + 1 || near.length;
     const does = (way > 0 ? near.slice(0, long) : near.slice(0, long).reverse()).join(' ');
-    return [{ keys: p.keys, does, many: p.many, held: !!p.held || (!!said && 'texts' in said && HELD.test(said.texts.join(' '))) }];
+    return [{ keys: p.keys, does, many: p.many, held: !!p.held || (!!said && 'texts' in said && HELD.test(said.texts.join(' '))), ...(p.cap && { cap: true }) }];
   });
   // Every key has its text in a list that begins with the one and ends with the other.
   const sure = 'keys' in first! === 'keys' in end! ? null : 'keys' in first! ? 'after' : 'before';

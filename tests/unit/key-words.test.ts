@@ -486,7 +486,7 @@ it('a page that waits for a key before it begins gets it from A, for as long as 
   const sign = read('<p>press <kbd>enter</kbd> to start</p><p>created by <button>Somebody</button> © 2026</p>');
   expect(sign.asks).toBe('Enter');
   expect(layoutOf('keys', { words: sign }).a).toBe('Enter');
-  expect(list('<p>Press <kbd>E</kbd> to open doors</p><p><kbd>Q</kbd> Drop</p>')).toEqual(list('<p>Press E to open doors</p><p>Q Drop</p>'));
+  expect(list('<p>Press <kbd>E</kbd> to open doors</p><p><b>Q</b> Drop</p>')).toEqual(list('<p>Press E to open doors</p><p>Q Drop</p>'));
   words.read(dom('<p>Ball 1</p>'));
   expect(words.asks).toBe(null);
   expect(layoutOf('keys', { words }).a).not.toBe('Enter');
@@ -697,4 +697,14 @@ it('blows that are drawn with the mouse: the trigger draws, and the other one is
   expect(layoutOf('keys', { words, points: true })).toMatchObject({ 'right-trigger': 'Button0', 'left-trigger': 'Button2', 'left-grip': 'Space', 'left-stick-down': 'KeyS' });
   for (const text of ['Draw a shape and release', 'Drag to slash', 'Swipe: attack', 'Draw your rune']) expect(read(`<p>${text}</p>`).draws, text).toBe(true);
   for (const text of ['Hold to draw and release to shoot', 'Drag to look around', 'Draw distance', 'Draw a card', 'Drag the block to the exit']) expect(read(`<p>${text}</p>`).draws, text).toBe(false);
+});
+
+it('a letter in a <kbd> is a key in any language, with one text beside it (Istanbul Ferry Captain)', () => {
+  const codes = (html: string) => read(html).words.map((w) => w.code);
+  expect(codes('<div><svg></svg><span>Baş itici</span><kbd>B</kbd></div>')).toEqual(['KeyB']);
+  expect(read('<div><span>Baş itici</span><kbd>B</kbd></div>').labelOf('KeyB')).toBe('Baş itici');
+  const help = '<div><kbd>W</kbd> <kbd>S</kbd> <span>Makine telgrafı: bir kademe ileri / geri</span><kbd>E</kbd> <span>Halatları çöz</span><kbd>B</kbd> <span>Baş itici ve yanaşma yardımı (düşük hızda)</span><kbd>Boşluk</kbd> <span>Düdük: kalkışta</span><kbd>Y</kbd> <span>Yakıt biterse çağır</span></div>';
+  expect(codes(help)).toEqual(['KeyE', 'KeyB', 'KeyY']);
+  // No <kbd>, a number beside it, a button of a menu, two keys to one text: as before.
+  for (const html of ['<div><span>Baş itici</span><b>B</b></div>', '<div><kbd>N</kbd><span>080°</span></div>', '<button><span>Baş itici</span><kbd>B</kbd></button>', '<div><kbd>L</kbd><kbd>F</kbd><span>Liderlik tablosu</span></div>']) expect(codes(html), html).toEqual([]);
 });

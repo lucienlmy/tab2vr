@@ -136,7 +136,7 @@ export function layoutOf(channel: Channel | null, { menu, arrows, wheel, flies, 
   const timed = (c: Control, kind: 'tap' | 'hold') => `${c}-${kind}` as Control;
   const tapped = (c: Control) => TAPPED.test(acts.get(c)!) && !words?.words.some((w) => w.code === map[c] && w.held);
   // A key that is only usual, and that no script of the page reads, gives its button to one that the page names, once nothing else is free.
-  const reads = (late ?? words)?.scripted.reads;
+  const reads = (late ?? words)?.scripted?.reads;
   const idle = (c: Control) => !!reads && /^(?:Key[A-Z]|ShiftLeft)$/.test(map[c] ?? '') && !reads.includes(map[c]!) && !words!.actOf(map[c]!) && !late?.actOf(map[c]!);
   const instead = (): Control | undefined => (['left-grip', 'right-grip', timed('x', 'hold')] as const).find(idle);
   for (const { code, act, held } of more) {
