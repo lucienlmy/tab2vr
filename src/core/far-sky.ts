@@ -12,7 +12,7 @@ import type { V3 } from './orbit';
 
 /** Degrees over the horizon, and under it. */
 const ABOVE = [0.1, 3, 8, 18], BELOW = [-0.1, -0.3, -0.5, -0.7, -0.9, -1.1, -1.3, -1.5, -1.7, -2];
-const SURE = 4; // rows under the horizon: a world may end a little before it, but not that far
+const SURE = 6; // rows under the horizon: a world may end a little before it, but not that far
 const WIDE = 64, HIGH = ABOVE.length + BELOW.length, BYTES = WIDE * HIGH * 4;
 const EVERY = 20, SELDOM = 240; // frames
 const LOOKS = 3; // that all say so
@@ -188,7 +188,7 @@ export class FarSky {
     const color = this.end.take(said);
     if (color) this.seen = color;
     if (this.ground) return;
-    this.yes = said.empty ? this.yes + 1 : 0;
+    this.yes = said.empty ? this.yes + 1 : Math.max(0, this.yes - 0.5); // towers in front of the emptiness, for one street
     if (this.yes < LOOKS || !this.seen) return;
     this.ground = this.seen;
     this.say('the ground goes to the horizon, and the page has nothing above it: a sky in its colours goes there');

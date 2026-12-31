@@ -12,6 +12,7 @@ describe('is there nothing above the horizon', () => {
   it('the ground goes up to it, and above it everything is the same dark: yes', () => {
     expect(lookedAt(picture((y) => (y < 4 ? BLACK : SEA)))?.empty).toBe(true);
     expect(lookedAt(picture((y, x) => (y < 2 && x < 28 ? ROAD : y < 4 ? BLACK : SEA)))?.empty, 'towers in front of it').toBe(true);
+    expect(lookedAt(picture((y) => (y < 9 ? BLACK : SEA)))?.empty, 'the sea ends a degree below it, seen from a low height').toBe(true);
   });
   it('a board in the dark, or a dungeon whose floor is lost in the dark: no', () => {
     expect(lookedAt(picture(() => BLACK))?.empty).toBe(false);
