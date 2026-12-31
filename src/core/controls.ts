@@ -71,7 +71,7 @@ function shotAtLeft(words: KeyWords): boolean {
 
 /** The page says which key fires, and nothing of driving: the trigger is no gas there. */
 function firesOnly(words: KeyWords): boolean {
-  return !words.way && words.words.some((w) => w.act === 'fire' && w.told && !w.code.startsWith('Button')) && !words.words.some((w) => /^(?:gas|brake|handbrake|gear|horn|car)$/.test(w.act));
+  return words.marksFirst || (!words.way && words.words.some((w) => w.act === 'fire' && w.told && !w.code.startsWith('Button')) && !words.words.some((w) => /^(?:gas|brake|handbrake|gear|horn|car)$/.test(w.act)));
 }
 
 /** The page says how to drive and names no shot: caught by a click, the mouse only looks around there, and the gas stays on its trigger. */
@@ -107,6 +107,7 @@ export function layoutOf(channel: Channel | null, { menu, arrows, wheel, flies, 
     if (map[control] || !code || taken.has(code) || (code === 'Button2' && !clicks(code))) continue;
     if (code === 'KeyE' && slots === ANY && words?.car && !words.actOf(code)) continue; // nobody gets out here: it would do what no player expects
     const said = words?.actOf(code);
+    if (!said && words?.marksFirst) continue; // it has named all its keys: these would do nothing
     if (!said || said === 'other' || wanted.includes(said)) put(control, code === 'Button0' && !clicks(code) ? words?.either[code] ?? 'Space' : code, wanted[0]!);
   }
   // In the air nothing fires there, and a click is only for the map or for nothing: the trigger speeds up, too, as everybody tries it first.
@@ -129,8 +130,9 @@ export function layoutOf(channel: Channel | null, { menu, arrows, wheel, flies, 
   if (slots === ANY && (words?.walks || words?.swings || (sidles && !wheel && !words?.car && words?.way !== 'drive'))) { map[TRIGGER] = 'Button0'; if (map['left-trigger'] === 'KeyS') delete map['left-trigger']; } // to click something is not to walk off
   else if (slots === ANY && words?.engine) { map[TRIGGER] = words.engine; if (map['left-trigger'] === 'KeyS') delete map['left-trigger']; } // ahead and back only lean it, and the stick does that
   else if (slots === ANY) { map[TRIGGER] = 'Button0+KeyW'; map['left-trigger'] = 'KeyS'; }
+  const apart = !!words?.marksFirst; // a periscope and binoculars, a gun and torpedoes: such a page has a key for each of its places
   const extra = (w: Word, from: KeyWords) => !from.ofMenu(w.code) && !taken.has(w.code) && !/^(?:none|pause|again)$/.test(w.act) && !/^(?:Button|Wheel)/.test(w.code);
-  const more = (words?.words ?? []).filter((w) => extra(w, words!) && (!w.code.startsWith('Arrow') || words!.spareArrows.includes(w)) && !(w.act !== 'other' && [...acts.values()].includes(w.act)));
+  const more = (words?.words ?? []).filter((w) => extra(w, words!) && (!w.code.startsWith('Arrow') || words!.spareArrows.includes(w)) && !(w.act !== 'other' && [...acts.values()].includes(w.act) && !(apart && w.code !== map[TRIGGER])));
   // What has to be held comes first: a button that is only tapped for the page would let it go at once.
   more.sort((a, b) => +!!b.held - +!!a.held || +(a.act === 'other') - +(b.act === 'other'));
   const lot = (words?.words.filter((w) => !/^(?:other|none)$/.test(w.act)).length ?? 0) >= SAYS_A_LOT;

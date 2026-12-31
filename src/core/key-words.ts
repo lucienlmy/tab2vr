@@ -105,7 +105,7 @@ const ACTS: Array<[Act, RegExp]> = ([
   ['boost', 'boost|turbo|nitro|after ?burner|ускор\\p{L}*'],
   ['sprint', 'sprint|run|dash|бег\\p{L}*'],
   ['fire', 'fire|shoot|attack|guns?|lasers?|огонь|стрел\\p{L}*'],
-  ['aim', 'aim|zoom|scope|sights?|прицел\\p{L}*'],
+  ['aim', 'aim|zoom|(?:peri)?scope|binoculars|spyglass|sights?|прицел\\p{L}*'],
   ['use', 'use|interact|pick ?up|open|grab|take|loot|buy|act(?:ion)?|enter|talk|speak|revive|board|действ\\p{L}*|взаимод\\p{L}*|использ\\p{L}*'],
   ['brake', 'brakes?|reverse|тормоз'],
   ['gas', 'accelerate|gas|throttle|thrust|pedal|(?:main |engine )?burn|main engine|газ'],
@@ -157,6 +157,8 @@ const NEAR = 24; // letters: what stands further on belongs to something else
 
 /** To the other players, where many play: what a person in the world says is behind the key that uses things. */
 const CHATS = /^\W*(?:talk|speak)\W*$/i, CHAT_KEY = /^(?:Key[TVY]|Enter|Slash)$/;
+
+const SHOOTS = /^\W*(?:fire|shoot|attack)(?!\p{L})/iu;
 
 export function actOf(text: string): Act {
   let act: Act = 'other', at = NEAR;
@@ -364,7 +366,18 @@ export class KeyWords {
   }
 
   actOf(code: string): Act | undefined { return this.words.find((w) => w.code === code)?.act; }
-  codeOf(act: Act): string | undefined { return this.words.find((w) => w.act === act && (!w.code.startsWith('Arrow') || this.spareArrows.includes(w)))?.code; }
+  codeOf(act: Act): string | undefined {
+    // "G  Gun", "Space  Fire": the gun is something to go to where another key says that it fires.
+    if (act === 'fire') { const said = this.words.find((w) => w.act === act && SHOOTS.test(this.labels.get(w.code) ?? '')); if (said) return said.code; }
+    return this.wordOf(act);
+  }
+  /** A target is marked with a key first, and another one fires: a ship or a tank. Its speed is an order, and is on no trigger. */
+  get marksFirst(): boolean {
+    const fires = this.codeOf('fire');
+    return !!fires && !fires.startsWith('Button') && this.way !== 'drive' && this.way !== 'fly' && !this.car && SHOOTS.test(this.labels.get(fires) ?? '')
+      && this.words.some((w) => w.act === 'target' && w.code !== fires && !w.code.startsWith('Button')) && !this.words.some((w) => /^(?:gas|brake|handbrake|gear|horn|car|jump|sprint|crouch|reload)$/.test(w.act));
+  }
+  private wordOf(act: Act): string | undefined { return this.words.find((w) => w.act === act && (!w.code.startsWith('Arrow') || this.spareArrows.includes(w)))?.code; }
 
   /** The page has said so in a sentence, not only side by side. */
   told(code: string): boolean { return !!this.words.find((w) => w.code === code)?.told; }
@@ -473,7 +486,8 @@ export class KeyWords {
       for (const [i, code] of keys.entries()) this.words.some((w) => w.code === code) || this.words.push({ code, act: (i === 0) === UP_DOWN.test(does) ? 'up' : 'down', held: true });
       return;
     }
-    const each = many ? does.split(/\s+[·•|]\s+/) : [];
+    // "[F][Space] Lock target, fire": a word for each, in their order. With one key among them that moves the player it is something else.
+    const own = many ? does.split(/\s+[·•|]\s+/) : [], each = own.length < 2 && (many || pair) && list && !told ? does.split(/\s*,\s+/) : own;
     if (each.length === keys.length && each.length > 1 && !keys.some((k) => /^Key[WASD]$|^Arrow/.test(k))) { keys.forEach((k, i) => this.add({ keys: [k], does: each[i]!, held, unsure, pressed, told }, list)); return; }
     const what = act === 'move' ? 'other' : act === 'other' && keys.includes('ShiftLeft') && QUICKER.test(does) ? 'sprint' : act; // "Shift to fly" is one more thing to press, no way to move about
     if (what === 'other' && list && keys.length === 1 && /^Button[02]$/.test(keys[0]!) && !pressed && does.split(/[,;(]/)[0]!.length < 19 && !/mouse|start|continue|select|play|resume|lock|click/i.test(does) && !this.labels.has(keys[0]!)) this.labels.set(keys[0]!, labelFrom(does));

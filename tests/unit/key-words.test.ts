@@ -724,3 +724,21 @@ it('a letter in a <kbd> is a key in any language, with one text beside it (Istan
   // No <kbd>, a number beside it, a button of a menu, two keys to one text: as before.
   for (const html of ['<div><span>Baş itici</span><b>B</b></div>', '<div><kbd>N</kbd><span>080°</span></div>', '<button><span>Baş itici</span><kbd>B</kbd></button>', '<div><kbd>L</kbd><kbd>F</kbd><span>Liderlik tablosu</span></div>']) expect(codes(html), html).toEqual([]);
 });
+
+it('a page that marks a target with one key and fires with another: the trigger fires and leaves the engines alone, and each place has its button', () => {
+  const row = (keys: string, does: string) => `<div><span>${keys.split(' ').map((k) => `<kbd>${k}</kbd>`).join('')}</span><span>${does}</span></div>`;
+  const all = [['W S', 'Engine telegraph'], ['A D', 'Rudder'], ['Q E', 'Shallower, deeper'], ['C', 'Crash dive'], ['X', 'Periscope, at 12 m or less'], ['F Space', 'Lock target, fire'], ['B G', 'Binoculars, deck gun'], ['M', 'Map']] as const;
+  const strip = [['W S', 'Engines'], ['A D', 'Rudder'], ['E', 'Dive'], ['B', 'Glasses'], ['G', 'Gun'], ['F', 'Lock'], ['Space', 'Fire'], ['M', 'Map']] as const;
+  for (const rows of [all, strip]) {
+    const words = read(`<div>${rows.map(([k, d]) => row(k, d)).join('')}</div>`), map = layoutOf('keys', { words });
+    expect(words.marksFirst).toBe(true);
+    expect(map).toMatchObject({ 'right-trigger': 'Space', 'left-stick-up': 'KeyW', 'left-stick-left': 'KeyA' });
+    for (const code of rows.flatMap(([k]) => codesOf(k)).filter((c) => !/^Key[WASD]$/.test(c))) expect(Object.values(map), code).toContain(code);
+    expect(Object.values(map)).not.toContain('ShiftLeft');
+  }
+  // A car that shoots keeps its gas, and one who walks and shoots keeps what he had.
+  const car = read(`<div>${row('W S', 'Gas, brake')}${row('A D', 'Steer')}${row('F', 'Lock target')}${row('Space', 'Fire')}</div>`);
+  expect(car.marksFirst).toBe(false);
+  expect(layoutOf('keys', { words: car })['right-trigger']).toBe('Button0+KeyW');
+  expect(read(`<div>${row('Space', 'Jump')}${row('F', 'Next target')}${row('E', 'Fire')}</div>`).marksFirst).toBe(false);
+});
