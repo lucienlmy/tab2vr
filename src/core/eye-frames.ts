@@ -159,10 +159,18 @@ function keepsHtml(canvas: HTMLElement, run: () => void): void {
     for (const { target, oldValue } of watch.takeRecords()) if (!before.has(target as Element)) before.set(target as Element, oldValue);
     watch.disconnect();
     for (const [el, style] of before) {
+      // Left at the size of an eye, the canvas no longer fills the window: its texts would pass for a menu, and a drag would end beside it.
+      if (el === canvas) { sizeBack(canvas, style); continue; }
       if (el.localName === 'canvas' || (el.contains(canvas) && !holdsMenus(el))) continue;
       if (style === null) el.removeAttribute('style'); else el.setAttribute('style', style);
     }
   }
+}
+
+/** The page has given its canvas a width and a height in px: those it had before, and the rest of its style stays as it is now. */
+function sizeBack(canvas: HTMLElement, before: string | null): void {
+  const was = (name: string) => new RegExp(`(?:^|;)\\s*${name}\\s*:\\s*([^;]+)`, 'i').exec(before ?? '')?.[1]?.trim() ?? '';
+  for (const name of ['width', 'height'] as const) if (/px$/.test(canvas.style?.[name] ?? '') && canvas.style[name] !== was(name)) canvas.style[name] = was(name);
 }
 
 /** Words or buttons of the page are in it, not only a canvas. */
