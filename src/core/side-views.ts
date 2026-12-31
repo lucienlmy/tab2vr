@@ -57,31 +57,53 @@ export function put(to: Matrix4, from: Matrix4): Matrix4 { for (let i = 0; i < 1
 
 export const SIDE = 0.4, WIDE = 1.2, BEHIND = 0.15; // meters
 
-/** Is the player inside of it, as in a cockpit? What is held is in front only. `meter`: scene units. */
-export function surrounds(scene: Scene, camera: PerspectiveCamera, place: Matrix4, meter = 1): boolean {
-  const back = place.clone().invert(), { mask } = camera.layers;
-  let left = 0, right = 0, behind = 0;
-  scene.traverseVisible((o) => {
+type Spot = { x: number; y: number; z: number };
+type Room = { left: number; right: number; behind: number; /** in any direction */ far: number };
+
+/** How far all of it reaches from the camera, scene units. */
+function reachOf(scenes: readonly Scene[], camera: PerspectiveCamera, place: Matrix4): Room {
+  const back = place.clone().invert(), { mask } = camera.layers, room: Room = { left: 0, right: 0, behind: 0, far: 0 };
+  const add = (min: Spot, max: Spot): void => {
+    if (!Number.isFinite(min.x + max.x + max.z)) return;
+    room.left = Math.max(room.left, -min.x);
+    room.right = Math.max(room.right, max.x);
+    room.behind = Math.max(room.behind, max.z);
+    room.far = Math.max(room.far, -min.x, max.x, -min.y, max.y, -min.z, max.z);
+  };
+  for (const scene of scenes) scene.traverseVisible((o) => {
     const { geometry, isMesh, skeleton } = o as Mesh & { skeleton?: { bones: Object3D[] } };
     if (!isMesh || !geometry?.attributes['position'] || !(o.layers.mask & mask)) return;
     if (skeleton) { // its own shape is that of a model at rest, which may be anywhere
       const at = o.position.clone();
       for (const b of skeleton.bones) if (b) {
-        const { x, z } = at.setFromMatrixPosition(b.matrixWorld).applyMatrix4(back);
-        if (!Number.isFinite(x + z)) continue;
-        left = Math.min(left, x); right = Math.max(right, x); behind = Math.max(behind, z);
+        at.setFromMatrixPosition(b.matrixWorld).applyMatrix4(back);
+        add(at, at);
       }
       return;
     }
     const own = boxOf(geometry);
     if (!own) return;
-    const box = own.clone().applyMatrix4(o.matrixWorld).applyMatrix4(back);
-    if (!Number.isFinite(box.min.x + box.max.x + box.max.z)) return;
-    left = Math.min(left, box.min.x);
-    right = Math.max(right, box.max.x);
-    behind = Math.max(behind, box.max.z);
+    const { min, max } = own.clone().applyMatrix4(o.matrixWorld).applyMatrix4(back);
+    add(min, max);
   });
-  return -left > SIDE * meter && right > SIDE * meter && right - left > WIDE * meter && behind > BEHIND * meter;
+  return room;
+}
+
+/** Is the player inside of it, as in a cockpit? What is held is in front only. `meter`: scene units. */
+export function surrounds(scene: Scene, camera: PerspectiveCamera, place: Matrix4, meter = 1): boolean {
+  const { left, right, behind } = reachOf([scene], camera, place);
+  return left > SIDE * meter && right > SIDE * meter && right + left > WIDE * meter && behind > BEHIND * meter;
+}
+
+const AT_HAND = 0.4, ARM = 0.9; // meters: hands are never this close to the eyes with all they hold; what they hold reaches about that far
+
+/**
+ * The player has no hands there, but is a small animal that sees its own beak and feathers, or the page has made all of it small and put it close.
+ * Moved as far as a weapon in the hands, the eye would be behind its head. How large it is next to such a weapon; 1: as large, or nobody can tell.
+ */
+export function sizeAtEyes(scenes: readonly Scene[], camera: PerspectiveCamera, place: Matrix4, meter = 1): number {
+  const { far } = reachOf(scenes, camera, place);
+  return far > 0 && far < AT_HAND * meter ? far / (ARM * meter) : 1;
 }
 
 /** Such a camera. While the page runs, it calculates with what the first eye sees, as it does with its first camera. */
@@ -91,6 +113,8 @@ export class SideView {
   /** The page's own lens. */
   readonly lens: Matrix4;
   around = false;
+  /** `sizeAtEyes` */
+  small = 1;
   private checked = -Infinity;
   /** What the camera had to hold for the eye: unless the page has written something else since. */
   private readonly given: Matrix4;
@@ -174,6 +198,7 @@ export class SideView {
     if (this.around || now - this.checked < 2000) return;
     this.checked = now;
     this.around = this.scenes.some((s) => surrounds(s, this.camera, this.page, meter));
+    this.small = this.around ? 1 : sizeAtEyes(this.scenes, this.camera, this.page, meter);
   }
 
   /** The page has both in one place: they show the same world. */

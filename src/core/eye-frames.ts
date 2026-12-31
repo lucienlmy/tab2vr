@@ -713,10 +713,10 @@ export class EyeFrames {
 
   /** Where the eye stands around another camera of the page, if the page has put that one where `v.page` is. */
   private besideEye(v: SideView, sky = false): Matrix4 {
-    const { at } = this, eye = this.eye!.matrixWorld, { weaponParallax, weaponSize } = this.settings, raised = v.around ? 0 : this.raised;
+    const { at } = this, eye = this.eye!.matrixWorld, { weaponParallax, weaponSize } = this.settings, raised = v.around || v.small < 1 ? 0 : this.raised;
     const from = raised ? sightAt(at.clone(), at, eye, this.pos, this.quat, raised, AIM_AT) : at;
-    const place = eyeApart(at.clone(), v.page, this.unbobbed(from, raised), eye, sky ? 0 : v.around ? 1 : weaponParallax), size = weaponSize + (1 - weaponSize) * raised;
-    return v.around || sky || size === 1 ? place : smaller(place, v.page, HANDS, size);
+    const place = eyeApart(at.clone(), v.page, this.unbobbed(from, raised), eye, sky ? 0 : v.around ? 1 : weaponParallax * v.small), size = weaponSize + (1 - weaponSize) * raised;
+    return v.around || sky || v.small < 1 || size === 1 ? place : smaller(place, v.page, HANDS, size);
   }
 
   /** The view does not bob, and so what the player holds does not either. A sight before the eye is in line with the shots as it is. */

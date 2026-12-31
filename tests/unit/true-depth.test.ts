@@ -2,7 +2,7 @@ import { BufferGeometry, Float32BufferAttribute, type BufferAttribute, Matrix4, 
 import { describe, expect, it } from 'vitest';
 import { comesTo, lensIn, SPOTS, strengthOf, asScreen } from '../../src/core/lens-check';
 import { netOf, stepOf, straight, worthIt } from '../../src/core/lens-grid';
-import { lensFor, openedFrom, put, SideView, surrounds } from '../../src/core/side-views';
+import { lensFor, openedFrom, put, SideView, sizeAtEyes, surrounds } from '../../src/core/side-views';
 import { ViewChain, worldOf } from '../../src/core/view-chain';
 import { aroundBoth, roundEye } from '../../src/core/eye-frames';
 
@@ -159,6 +159,17 @@ it('surrounds: a cockpit is around the player, a weapon is not', () => {
   const camera = new PerspectiveCamera(), place = new Matrix4().makeTranslation(-0.3, 1.1, 0.2);
   expect(surrounds(new Scene().add(box(2, 0.1, 3, 0, 0.3, 0)) as never, camera as never, place as never)).toBe(true);
   expect(surrounds(new Scene().add(box(0.1, 0.1, 0.8, 0, 0.9, -0.5)) as never, camera as never, place as never)).toBe(false);
+});
+
+it('sizeAtEyes: the beak and the feathers of a hen are no weapon in the hands', () => {
+  const box = (w: number, h: number, d: number, x: number, y: number, z: number) => { const m = new Mesh(new BoxGeometry(w, h, d), new MeshBasicMaterial()); m.position.set(x, y, z); m.updateMatrixWorld(); return m; };
+  const camera = new PerspectiveCamera(), at = (...of: Mesh[]) => [new Scene().add(...of)] as never, size = (scenes: never, meter = 1) => sizeAtEyes(scenes, camera as never, new Matrix4() as never, meter);
+  const hen = [box(0.02, 0.02, 0.025, 0, -0.035, -0.048), box(0.13, 0.2, 0.3, 0, -0.2, 0.05)];
+  expect(size(at(...hen))).toBeCloseTo(0.3 / 0.9);
+  expect(size(at(box(0.1, 0.1, 0.8, 0.1, -0.2, -0.5))), 'a weapon').toBe(1);
+  expect(size(at(box(0.05, 0.05, 0.1, 0.1, -0.2, -0.5))), 'something small in the hands').toBe(1);
+  expect(size(at(...hen), 0.1), 'a world of dolls').toBe(1);
+  expect(size([new Scene()] as never)).toBe(1);
 });
 
 it('SideView: the page finds in its camera what the eye sees, and gets its own place back', () => {
