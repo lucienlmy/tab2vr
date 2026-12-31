@@ -15,6 +15,9 @@ const GAINS = [0.0008, 0.03] as const;
 const WINDOW = 350; // ms: a view that follows slowly keeps up with the mouse by then
 const ELSEWHERE = 15; // m
 const AGAIN = 2; // times
+const STUCK = 450; // ms, and LEAST: a view that turned until now would have moved. The next scene of the page may listen for a press of its own
+const REGRIPS = 3; // times, each after twice as long: some views turn only so far
+const STIRS = 0.01; // radians
 const FAR = 3000; // px: a mouse has to be lifted some time
 
 export type DragMove = { do: 'down' | 'move' | 'up'; button: 0 | 2; dx: number };
@@ -32,6 +35,9 @@ export class DragTurn {
   private way = -1;
   private gain = GAIN;
   private time = 0;
+  /** How often the button was pressed again for a view that no longer follows, since it did or since the stick was let go. */
+  private regrips = 0;
+  private quiet: { at: number; path: number; turned: number } | null = null;
   private held: { button: 0 | 2; x: number; path: number; since: number; yaw: number; turned: number } | null = null;
   private mark: { path: number; turned: number; at: number; way: number; fresh: boolean } | null = null;
 
@@ -51,15 +57,17 @@ export class DragTurn {
       this.deafAt ??= [...spot];
       if (this.again < AGAIN && Math.hypot(spot[0] - this.deafAt[0], spot[1] - this.deafAt[1], spot[2] - this.deafAt[2]) > ELSEWHERE) { this.again++; this.deaf = false; this.deafAt = null; this.button = 0; }
     }
+    if (!may || Math.abs(stick) < DEADZONE) this.regrips = 0;
     if (!may || Math.abs(stick) < DEADZONE || !(this.works || (alone && !this.deaf)) || (held && Math.abs(held.x) > FAR)) return this.leave();
     if (!held) {
       this.held = { button: this.button, x: 0, path: 0, since: now, yaw, turned: 0 };
-      this.mark = null;
+      this.mark = this.quiet = null;
       return { do: 'down', button: this.button, dx: 0 };
     }
     held.turned += wrap(yaw - held.yaw);
     held.yaw = yaw;
     if (this.back || (!this.works && this.judge(held, now))) return this.leave();
+    if (this.works && this.stuck(held, now)) { this.regrips++; return this.leave(); }
     if (this.works) this.measure(held, Math.sign(stick), alone, now);
     const dx = this.works ? (-curve(stick) * speed * dt) / 1000 / (this.way * this.gain) : Math.sign(stick) * TRY * dt;
     held.x += dx;
@@ -95,6 +103,17 @@ export class DragTurn {
     if (far < ENOUGH || now - held.since < LATE) return false;
     if (this.button === 0) this.button = 2; else this.deaf = true;
     return true;
+  }
+
+  /** The view has stopped following the button that is still down. */
+  private stuck(held: { path: number; turned: number }, now: number): boolean {
+    const { quiet } = this;
+    if (!quiet || Math.abs(held.turned - quiet.turned) > STIRS) {
+      if (quiet) this.regrips = 0;
+      this.quiet = { at: now, path: held.path, turned: held.turned };
+      return false;
+    }
+    return this.regrips < REGRIPS && held.path - quiet.path >= LEAST && now - quiet.at >= STUCK * 2 ** this.regrips;
   }
 
   private measure(held: { path: number; turned: number }, way: number, alone: boolean, now: number): void {

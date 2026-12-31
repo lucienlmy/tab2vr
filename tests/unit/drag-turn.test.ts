@@ -55,6 +55,36 @@ describe('the right stick as a drag of the picture', () => {
     expect(late.works).toBe(true);
   });
 
+  it('takes hold again when the next scene of the page listens for a press of its own (Arrakeen), and not for ever where the view is at its end', () => {
+    const d = new DragTurn(), downs: number[] = [];
+    let now = 0, yaw = 0, scene = 0, heard = -1;
+    const run = (ms: number, stick = 1, end = false) => {
+      for (const until = now + ms; now < until;) {
+        now += 1000 / HZ;
+        const m = d.poll(stick, yaw, true, true, SPEED, now);
+        if (m?.do === 'down') { heard = scene; downs.push(now); }
+        if (m?.do === 'up') heard = -1;
+        if (m?.do === 'move' && heard === scene && !end) yaw -= m.dx * 0.0018;
+      }
+    };
+    run(1800);
+    expect([d.works, downs.length]).toEqual([true, 1]);
+    scene = 1;
+    run(700);
+    expect(downs.length).toBe(2);
+    const from = yaw;
+    run(1000);
+    expect(yaw - from).toBeLessThan(-SPEED * 0.6);
+    const before = downs.length;
+    run(20000, 1, true);
+    const late = downs.slice(before).slice(4); // only the mouse that is lifted after a long way
+    for (let i = 1; i < late.length; i++) expect(late[i]! - late[i - 1]!).toBeGreaterThan(1000);
+    run(200, 0);
+    const again = yaw;
+    run(500);
+    expect(yaw).toBeLessThan(again - 0.5);
+  });
+
   it('tries each button once on a page that does not turn, lets go of it, and never presses again', () => {
     const p = page(0);
     p.run(5000, 1);

@@ -1351,8 +1351,9 @@ const KEYS = 4;
 const CHOICES = 3; // two are a switch, which may stand in the HUD
 const MANY = 5; // texts
 const NOTE = 0.1; // of the window: a message is smaller
+const ROW = 0.2; // of its height: a row of hints with the picture of each key above its word
 /** The button or the key that a hint begins with: "RT Punch", "D-pad ↑ Hook", "L stick Walk". */
-const SIGN = /^(?:[a-z0-9]|[lr][bt123]|[lr]s|[lr] ?stick|d-?pad.{0,3}|view|menu|select|start|esc|tab|shift|ctrl|alt|space|enter|wasd|[lrm]mb|f\d\d?|[↑↓←→△○□✕ ]+)$/i;
+const SIGN = /^(?:[a-z0-9]|[lr][bt123]|[lr]s|[lr] ?stick|d-?pad.{0,3}|view|menu|select|start|esc|tab|shift|ctrl|alt|space|enter|wasd|[lrm]mb|f\d\d?|[↑↓←→△○□✕ ]+|(?:left|right) (?:stick|grip|trigger)|(?:(?:left|right|hold|mouse) ?)?(?:click|drag|mouse)(?: ?(?:[+&]|and) ?(?:drag|move))?)$/i;
 /** Part of a row of hints, "RT Punch  A Jump  Y Get in" on one line: a game shows it for a while during play, and there are as many words in it as in a menu. */
 function isHint(el: Element, height: number): boolean {
   for (let row = el.parentElement, up = 0; row && up < 3; row = row.parentElement, up++) {
@@ -1362,7 +1363,10 @@ function isHint(el: Element, height: number): boolean {
       const sign = first.textContent!.trim();
       return first.nodeType === 3 && SIGN.test(sign) && WORD.test(c.textContent!.trim().slice(sign.length));
     });
-    if (hints.length > 2 && hints.length > row.childElementCount / 2) return row.getBoundingClientRect().height < height * NOTE;
+    if (hints.length > 2 && hints.length > row.childElementCount / 2) {
+      const r = row.getBoundingClientRect();
+      return r.height < height * NOTE || (r.height < height * ROW && r.width > r.height * 4);
+    }
   }
   return false;
 }

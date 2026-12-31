@@ -1366,6 +1366,20 @@ test('a row of hints on one line, low in the window, is no menu; the same hints 
   await expect.poll(async () => (await screen()).state).toBe('menu');
 });
 
+test('a card of hints with the keys above their words, one of them the mouse, is no menu (Arrakeen)', async ({ page }) => {
+  await open(page, 'mode=composer');
+  await page.evaluate(() => {
+    const card = [['<kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd>', 'Fly', ''], ['<kbd>Click + drag</kbd>', 'Look &amp; turn', ''], ['<kbd>Space</kbd><i>/</i><kbd>Shift</kbd>', 'Ascend / Dive', ''], ['<svg viewBox="0 0 24 24" width="24"><path d="M4 4h16v16H4z"/></svg>', 'Hold low over spice', '<em>refill fuel</em> &amp; build score']]
+      .map(([keys, does, more]) => `<li style="display:grid;gap:8px"><span>${keys}</span><b>${does}</b><small>${more}</small></li>`).join('');
+    document.body.insertAdjacentHTML('beforeend', `<ul id="card" style="position:fixed;left:263px;top:190px;width:754px;height:121px;box-sizing:border-box;margin:0;padding:14px;list-style:none;display:flex;justify-content:space-around;pointer-events:none;color:#fff;font:14px sans-serif">${card}</ul>`);
+  });
+  await enterVr(page);
+  await page.waitForTimeout(4000); // the mouse has just been used
+  const screen = () => page.evaluate(() => (window.__tab2vr.report() as unknown as { menuScreen: { state: string; texts: number } }).menuScreen);
+  expect((await screen()).texts).toBeGreaterThan(5);
+  expect((await screen()).state).toBe('hud');
+});
+
 for (const query of ['mode=game', 'mode=shooter']) {
   test(`a page that looks itself for what is in view, before it places its camera, does so for both eyes: ${query}`, async ({ page }) => {
     const errors = await open(page, query + '&culls=early');
