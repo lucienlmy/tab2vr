@@ -1,7 +1,7 @@
 // The player goes into VR from the title of a page, and the game draws with a renderer of another kind. A session takes pictures either of WebGL or of WebGPU:
 // it can't go on with the other, and the player must not be left in the dark.
 import { expect, test, type Page } from '@playwright/test';
-import { enterVr, eyes, frames } from './helpers';
+import { enterVr, eyes, frames, xrFrames } from './helpers';
 
 // WebGPU on the processor: works on any machine, slowly.
 test.use({ launchOptions: { args: ['--enable-unsafe-webgpu', '--enable-features=Vulkan', '--use-webgpu-adapter=swiftshader', '--use-vulkan=swiftshader', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] } });
@@ -56,8 +56,11 @@ test('gl to gpu in a browser that shows no WebGPU in VR: VR closes and says what
 for (const kind of ['gpu', 'gl']) for (const how of closes(kind)) test(`${kind} to ${kind}, ${how}: VR goes on in the game`, async ({ page }) => {
   const errors = await open(page, `title=${kind}&game=${kind}&how=${how}`);
   await play(page);
+  // The page shows the game at once, VR a moment later.
+  await expect.poll(() => log(page), { timeout: 15_000 }).toContainEqual(expect.stringContaining('VR goes on in the new 3D view'));
+  const from = await xrFrames(page);
+  await expect.poll(() => xrFrames(page), { timeout: 15_000 }).toBeGreaterThan(from + 10);
   await both(page, 'red');
   expect(await inVr(page), 'still in VR').toBe(true);
-  expect(await log(page)).toContainEqual(expect.stringContaining('VR goes on in the new 3D view'));
   expect(errors.filter(real)).toEqual([]);
 });
