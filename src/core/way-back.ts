@@ -10,6 +10,7 @@ const ASKED_MS = 600_000; // to type a name, choose, and load
 const LOOK_MS = 100;
 const NEVER_MS = 3000; // a page may look hopeless for a moment while it loads
 export const BACK = 'Another page of the game has opened: click anywhere to go back into VR';
+export const OTHER_KIND = 'The game has started, and draws in another way than its title, so VR had to close: click anywhere to open VR again';
 export const ASKED = 'VR will open when the 3D world is there: start the game here as usual, then put on the headset';
 export const ASKED_READY = 'The 3D world is there: click anywhere to open VR';
 
@@ -34,6 +35,7 @@ export class WayBack {
   private until = 0;
   private asked = false;
   private starts = false;
+  private why = BACK;
   /** `ready`: is there something to go into; `own`: the tag of our panel, its buttons do what they say. */
   constructor(private readonly win: Win, private readonly ready: () => boolean, private readonly enter: () => void, private readonly own: string) {
     const at = this.storage((s) => { const v = s.getItem(KEY); s.removeItem(KEY); return v; });
@@ -63,8 +65,12 @@ export class WayBack {
     this.win.addEventListener('pointerdown', this.press, true);
   }
 
+  /** VR had to close, the next press opens it again. `why`: for the panel. */
+  again(why: string): void { this.wait(WAIT_MS); this.why = why; }
+
   private stop(): void {
     this.until = 0;
+    this.why = BACK;
     this.asked = false;
     this.win.removeEventListener('pointerdown', this.press, true);
     this.win.removeEventListener('keydown', this.key, true);
@@ -106,7 +112,7 @@ export class WayBack {
   leaves(inVr: boolean): void { if (inVr || this.waits) this.storage((s) => s.setItem(KEY, String(Date.now()))); }
 
   /** What the panel says instead of `usual`. */
-  advice(usual: string): string { return this.asks ? (this.ready() ? ASKED_READY : ASKED) : usual === READY && this.waits ? BACK : usual; }
+  advice(usual: string): string { return this.asks ? (this.ready() ? ASKED_READY : ASKED) : usual === READY && this.waits ? this.why : usual; }
 
   /** Of this tab only. Some pages may not have one. */
   private storage<T>(use: (s: Storage) => T): T | null { try { return use(this.win.sessionStorage); } catch { return null; } }

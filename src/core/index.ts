@@ -14,7 +14,7 @@ import { EyeNumbers, widerBy } from './eye-numbers';
 import { EyePipeline } from './eye-pipeline';
 import { CanvasPicture, type HeldPicture } from './held-picture';
 import { FirstPose } from './first-pose';
-import { WayBack } from './way-back';
+import { OTHER_KIND, WayBack } from './way-back';
 import { NextPage, lentTo, type Lent } from './next-page';
 import { FreshStart } from './fresh-start';
 import { FlatWorld, laidOnPage, openingOf } from './flat-world';
@@ -220,6 +220,8 @@ interface View {
   drawnInto: WebGLRenderTarget | null;
   /** when the page itself last drew anything with this renderer, ms: a last picture that we show again does not count */
   usedAt: number;
+  /** `usedAt` when the page had gone on in another view: until it draws with this one again, there is nothing to go into. */
+  leftAt: number | null;
   /** when that scene became the main one */
   foundAt: number;
   /** render() calls we are inside of, and how many of them draw scenes */
@@ -709,7 +711,7 @@ export class Tab2VR {
     const v: View = {
       renderer, gpu, render: gpu ? eyeByEye(turnedMirrors(renderer.render)) : renderer.render, setAnimationLoop: renderer.setAnimationLoop,
       pageLoop: (how === 'late' && gpu?.getAnimationLoop?.()) || null, still: null, finished: null, xrLoop: null, selector: new SceneSelector(), plain: new WeakSet(), cameras: new CameraSelector(), slant: new SlantWorlds(renderer), reflections: new WeakSet(), camera: null,
-      canvasWidth: renderer.domElement.width, usedAt: 0, drawnInto: null, shape: 1, warmedUp: null, buffered: false, inside: false, copied: false, mirrored: false, chain: gpu || !this.picksPicture ? null : new ViewChain(), finish: gpu ? null : new PageFinish(this.win, renderer.domElement), warm: false, sample: null, flat: false, window: null, drawnAt: -Infinity, foundAt: 0, depth: 0, scenes: 0, toScreen: false, open: null, device: null, lost: false, dropped: false, adapting: false, graphics: new Graphics(renderer),
+      canvasWidth: renderer.domElement.width, usedAt: 0, leftAt: null, drawnInto: null, shape: 1, warmedUp: null, buffered: false, inside: false, copied: false, mirrored: false, chain: gpu || !this.picksPicture ? null : new ViewChain(), finish: gpu ? null : new PageFinish(this.win, renderer.domElement), warm: false, sample: null, flat: false, window: null, drawnAt: -Infinity, foundAt: 0, depth: 0, scenes: 0, toScreen: false, open: null, device: null, lost: false, dropped: false, adapting: false, graphics: new Graphics(renderer),
     };
     this.views.push(v);
     this.log.info('renderer #' + ++this.found + ' found (' + how + '), ' + (gpu ? 'WebGPU, ' : '') + 'three r' + threeRevision(this.win));
@@ -1249,7 +1251,7 @@ export class Tab2VR {
   private pickView(lostToo = false, not: View | null = null): View | null {
     let best: View | null = null;
     for (const v of this.views) {
-      if (v !== not && (lostToo || !isLost(v)) && v.selector.main && v.camera && (!best || goesBefore(v, best))) best = v;
+      if (v !== not && (v.leftAt === null || v.usedAt > v.leftAt) && (lostToo || !isLost(v)) && v.selector.main && v.camera && (!best || goesBefore(v, best))) best = v;
     }
     return best;
   }
@@ -2168,10 +2170,27 @@ export class Tab2VR {
    */
   private seeNext(v: View): void {
     const { active } = this, now = v.usedAt;
-    if (!active || this.changing || this.exitReason || !!active.gpu !== !!v.gpu) return;
+    if (!active || this.changing || this.exitReason) return;
     if (now - active.usedAt < LEFT_MS || !v.selector.main || !v.camera || now - v.drawnAt > RECENT || isLost(v)) return;
     if (inWindow(active) || inWindow(v) < (this.win.innerWidth * this.win.innerHeight) / 2) return;
-    this.win.setTimeout(() => { if (this.active === active && !this.changing) void this.changeRenderer(active, 'the page has gone on in another 3D view'); }); // the page is in the middle of a frame
+    this.win.setTimeout(() => { // the page is in the middle of a frame
+      if (this.active !== active || this.changing || this.exitReason) return;
+      if (takesGpu(v.gpu) !== takesGpu(active.gpu)) this.leaveFor(v); else void this.changeRenderer(active, 'the page has gone on in another 3D view');
+    });
+  }
+
+  /** A session takes pictures either of WebGL or of WebGPU, for as long as it lasts, and the browser opens another one only on a press of the player. */
+  private leaveFor(next: View): void {
+    const { session, active } = this, problem = this.gpuTrouble(next);
+    if (!session) return;
+    if (active) active.leftAt = active.usedAt;
+    session.addEventListener('end', () => { this.win.setTimeout(() => { // after everything else has heard of it
+      if (this.session || this.entering) return;
+      if (problem) this.refuse(problem); else { this.asked = false; this.back.again(OTHER_KIND); } // not a try yet: the panel says what to do
+      this.panel.show();
+      this.panel.refresh();
+    }); }, { once: true });
+    this.exit(`the page goes on with ${takesGpu(next.gpu) ? 'WebGPU' : 'WebGL'}, this session can't show that`);
   }
 
   /** The game starts again: its renderers would keep the old world on the graphics card. */
@@ -2203,6 +2222,7 @@ export class Tab2VR {
       this.log.info('VR goes on in the new 3D view');
     } catch (e) {
       if (entry.cancelled) return;
+      if (e instanceof OtherKind) return this.leaveFor(e.view);
       this.log.error('the next 3D view', e);
       this.exit('the page has closed its 3D view');
     } finally {
@@ -2218,15 +2238,17 @@ export class Tab2VR {
    * itself is a next one only when the page draws with it again.
    */
   private nextView(entry: Entry, left: View | null = null): Promise<View> {
-    const since = left?.drawnAt ?? 0, used = left?.usedAt ?? 0;
+    const since = left?.drawnAt ?? 0, used = left?.usedAt ?? 0, webgpu = !!(this.lent?.session ?? this.session)?.enabledFeatures?.includes('webgpu');
     return new Promise((resolve, reject) => {
       const look = () => {
         if (this.changing !== entry) return;
         const v = this.pickView(false, left && left.usedAt <= used ? left : null);
         const now = this.win.performance.now();
-        if (v && this.lent && takesGpu(v.gpu) !== !!this.lent.session.enabledFeatures?.includes('webgpu')) return reject(new Error('one of the two pages draws with WebGPU, the other does not'));
+        const other = !!v && takesGpu(v.gpu) !== webgpu;
+        if (other && this.lent) return reject(new Error('one of the two pages draws with WebGPU, the other does not'));
         const shows = !!v && (now - v.drawnAt < RECENT || v.drawnAt > since && now - v.drawnAt > QUIET);
-        if (shows && v?.gpu && this.lent && now - v.foundAt > WARM_AFTER) return resolve(v); // its shaders are compiled while it draws
+        if (shows && other) return reject(new OtherKind(v));
+        if (shows && v?.gpu && now - v.foundAt > WARM_AFTER) return resolve(v); // its shaders are compiled while it draws
         if (shows && v && !v.gpu) {
           if (v.warm && v.warmedUp === v.selector.main) return resolve(v);
           if (now - v.foundAt > WARM_AFTER) void this.warmUp(v); // the page made it while VR was still in the old one
@@ -3178,6 +3200,8 @@ function endOf(session: XRSession): () => boolean {
   session.addEventListener('end', () => { ended = true; });
   return () => ended;
 }
+/** The next 3D view of a page needs another session. */
+class OtherKind extends Error { constructor(readonly view: View) { super('the next 3D view needs another session'); } }
 /** How much of the window its canvas takes, px². 0: the page has hidden it, or taken it out. */
 function inWindow({ renderer: { domElement: c } }: View): number { return Math.min(c.clientWidth ?? 0, innerWidth) * Math.min(c.clientHeight ?? 0, innerHeight); }
 /** three.js can't draw with it until the browser gives its context back. A WebGPU page says itself what is wrong. */

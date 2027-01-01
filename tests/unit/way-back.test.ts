@@ -46,6 +46,15 @@ describe('the way back into VR', () => {
     q.clock.now = 200_000; q.press();
     expect([q.state.entered, q.back.advice(READY)]).toEqual([0, READY]);
   });
+  it('is there again after VR had to close, with the reason for it, for one press', () => {
+    const p = page(null);
+    p.back.again('because');
+    expect([p.back.advice(READY), p.back.asks]).toEqual(['because', false]);
+    p.press(); p.press();
+    expect([p.state.entered, p.back.advice(READY)]).toEqual([1, READY]);
+    p.back.again('because'); p.clock.now += 200_000; p.press();
+    expect([p.state.entered, p.back.advice(READY)]).toEqual([1, READY]);
+  });
   it('is only for a player who was in VR', () => {
     const p = page(null);
     p.press();
